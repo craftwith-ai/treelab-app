@@ -8,7 +8,7 @@ public struct LaneBanner: View {
     private let model: LanesModel
     private let directory: String?
     @State private var host = HostWindow()
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     /// The banner's height when shown.
@@ -53,7 +53,7 @@ public struct LaneBanner: View {
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.amber)
+                    .foregroundStyle(palette.waiting)
                 }
             }
             .padding(.horizontal, 12)

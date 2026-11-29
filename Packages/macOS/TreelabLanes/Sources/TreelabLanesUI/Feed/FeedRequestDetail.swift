@@ -7,7 +7,7 @@ struct FeedRequestDetail: View {
     @Bindable var model: LanesModel
     @FocusState private var answerFocused: Bool
     @FocusState private var detailFocused: Bool
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     var body: some View {
@@ -47,7 +47,7 @@ struct FeedRequestDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 StatusGlyph(.waitingForYou, size: 10)
-                Text(text.kind(request.kind)).font(.system(size: 12, weight: .bold)).tracking(1.5).foregroundStyle(palette.amber)
+                Text(text.kind(request.kind)).font(.system(size: 12, weight: .bold)).tracking(1.5).foregroundStyle(palette.waiting)
                 if let since = request.record.waitingSince {
                     Text(text.waitingSince(FeedDuration.short(since: since))).font(.system(size: 11)).foregroundStyle(palette.textSecondary)
                 }
@@ -88,7 +88,7 @@ struct FeedRequestDetail: View {
                 }
             case let .message(message) where model.questionLaneID == request.id:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(text.lastMessage).font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(palette.cyan)
+                    Text(text.lastMessage).font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(palette.accent)
                     Text(verbatim: message).font(.system(size: 13, design: .monospaced)).foregroundStyle(palette.text)
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
@@ -112,7 +112,7 @@ struct FeedRequestDetail: View {
                             HStack(spacing: 6) {
                                 Text(verbatim: option.label).font(.system(size: 13, weight: .semibold))
                                 if item.recommended == "\(option.number)" || item.recommended == option.label {
-                                    Text(text.recommended).font(.system(size: 10)).foregroundStyle(palette.cyan)
+                                    Text(text.recommended).font(.system(size: 10)).foregroundStyle(palette.accent)
                                 }
                             }
                             if !option.detail.isEmpty {
@@ -124,8 +124,8 @@ struct FeedRequestDetail: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(chosen ? palette.cardRaised : palette.card, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(chosen ? palette.cyan : palette.lineBright))
+                    .background(chosen ? palette.cardRaised : palette.card, in: RoundedRectangle(cornerRadius: palette.radius(4)))
+                    .overlay(RoundedRectangle(cornerRadius: palette.radius(4)).stroke(chosen ? palette.accent : palette.lineBright))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -142,8 +142,8 @@ struct FeedRequestDetail: View {
                 .focused($answerFocused)
                 .onSubmit(sendText)
                 .padding(10)
-                .background(palette.card, in: RoundedRectangle(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.lineBright))
+                .background(palette.card, in: RoundedRectangle(cornerRadius: palette.radius(4)))
+                .overlay(RoundedRectangle(cornerRadius: palette.radius(4)).stroke(palette.lineBright))
             actionButton(text.send, key: "↵", prominent: false, disabled: model.draftAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy(request), action: sendText)
         }
     }
@@ -157,7 +157,7 @@ struct FeedRequestDetail: View {
                 Spacer()
                 if let next = nextRequest(after: request) {
                     Text(text.nextRequest).font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(palette.textSecondary)
-                    Text(text.kind(next.kind)).font(.system(size: 10, weight: .bold)).foregroundStyle(palette.amber)
+                    Text(text.kind(next.kind)).font(.system(size: 10, weight: .bold)).foregroundStyle(palette.waiting)
                     Text(verbatim: "\(next.record.project) › \(next.record.lane)").font(.system(size: 11)).foregroundStyle(palette.textSecondary)
                 }
             }
@@ -165,7 +165,7 @@ struct FeedRequestDetail: View {
                 let refused = { if case .refused = notice { return true } else { return false } }()
                 Text(text.notice(notice))
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(refused ? palette.red : palette.cyan)
+                    .foregroundStyle(refused ? palette.error : palette.accent)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -179,9 +179,9 @@ struct FeedRequestDetail: View {
                 Text(title).font(.system(size: 12, weight: .semibold))
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .foregroundStyle(disabled ? palette.textSecondary : palette.cyan)
-            .background(prominent ? palette.buttonFill : palette.card, in: RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(prominent ? palette.cyan : palette.lineBright))
+            .foregroundStyle(disabled ? palette.textSecondary : palette.accent)
+            .background(prominent ? palette.buttonFill : palette.card, in: RoundedRectangle(cornerRadius: palette.radius(4)))
+            .overlay(RoundedRectangle(cornerRadius: palette.radius(4)).stroke(prominent ? palette.accent : palette.lineBright))
         }
         .buttonStyle(.plain)
         .disabled(disabled)

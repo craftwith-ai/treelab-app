@@ -9,7 +9,7 @@ public import TreelabGinkgo
 public struct GinkgoVoiceScreen: View {
     @Bindable private var model: GinkgoModel
     private let onShowRequest: (GinkgoAbout) -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
     @State private var host = HostWindow()
     /// The screen holds the keyboard focus, like the Feed: without it Escape never reaches it.
@@ -50,7 +50,7 @@ public struct GinkgoVoiceScreen: View {
         }
         .background(palette.background)
         .foregroundStyle(palette.text)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, palette.colorScheme)
         .background(HostWindowReader(host: host))
         .onExitCommand { model.escape() }
         .onAppear { model.setScreenVisible(true) }
@@ -80,7 +80,7 @@ struct GinkgoScreenSize {
 /// "‹ Lanes", GINKGO and its line, the microphone and the listening mode.
 struct GinkgoScreenHeader: View {
     let model: GinkgoModel
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
     private let lanesText = LanesText()
 
@@ -88,14 +88,14 @@ struct GinkgoScreenHeader: View {
         HStack(spacing: 20) {
             Button { model.dismissScreen() } label: {
                 HStack(spacing: 8) {
-                    Text(verbatim: "‹ \(lanesText.back)").font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.cyan)
+                    Text(verbatim: "‹ \(lanesText.back)").font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.accent)
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(lanesText.back)
             Rectangle().fill(palette.line).frame(width: 1, height: 24).accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(verbatim: "GINKGO").font(.system(size: 20, weight: .bold)).tracking(3.2)
+                Text(verbatim: "GINKGO").font(palette.titleFont(size: 20, weight: .bold)).tracking(3.2)
                     .accessibilityAddTraits(.isHeader)
                 Text(text.subtitle).font(.system(size: 13)).foregroundStyle(palette.textSecondary)
             }
@@ -119,7 +119,7 @@ struct GinkgoScreenHeader: View {
 /// The microphone, always said: red and filled while open, hollow while closed.
 struct GinkgoMicrophonePill: View {
     let microphone: GinkgoMicrophone
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     private var open: Bool { microphone != .off }
@@ -136,9 +136,9 @@ struct GinkgoMicrophonePill: View {
         HStack(spacing: 10) {
             ZStack {
                 if open {
-                    Circle().fill(palette.red)
+                    Circle().fill(palette.error)
                 } else {
-                    Circle().stroke(palette.steel, lineWidth: 1.5)
+                    Circle().stroke(palette.stopped, lineWidth: 1.5)
                 }
             }
             .frame(width: 9, height: 9)
@@ -149,7 +149,7 @@ struct GinkgoMicrophonePill: View {
         .lineLimit(1)
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(palette.card)
-        .overlay(Rectangle().stroke(open ? palette.red : palette.line))
+        .overlay(Rectangle().stroke(open ? palette.error : palette.line))
         .accessibilityElement(children: .combine)
     }
 }
@@ -160,27 +160,27 @@ struct GinkgoMicrophonePill: View {
 struct GinkgoStateColumn: View {
     let model: GinkgoModel
     let size: GinkgoScreenSize
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         let state = model.presence == .connected ? model.session.state : .closed
         let words = text.state(state, awaitingYes: model.session.pendingClose != nil)
         VStack(spacing: 14) {
-            GinkgoHeart(levels: model.levels, state: state)
+            GinkgoHeart(levels: model.levels, state: state).id(HUDPalette.current.key)
                 .frame(width: size.heart, height: size.heart)
                 .accessibilityElement()
                 .accessibilityLabel(Self.sentenceCase(words.title))
                 .accessibilityAddTraits(.isImage)
             VStack(spacing: 4) {
                 Text(words.title)
-                    .font(.system(size: size.stateTitle, weight: .bold))
+                    .font(palette.titleFont(size: size.stateTitle, weight: .bold))
                     .tracking(size.stateTitle * 0.2)
                     .foregroundStyle(color(of: state))
                 Text(words.detail).font(.system(size: 13)).foregroundStyle(palette.textSecondary)
             }
             .multilineTextAlignment(.center)
-            GinkgoVoiceLine(levels: model.levels, flowing: model.isSubscribedToLevels)
+            GinkgoVoiceLine(levels: model.levels, flowing: model.isSubscribedToLevels).id(HUDPalette.current.key)
                 .frame(width: 48 * 6, height: 36)
                 .accessibilityHidden(true)
             Spacer(minLength: 8)
@@ -199,7 +199,7 @@ struct GinkgoStateColumn: View {
         switch state {
         case .speaking: palette.text
         case .closed, .paused, .nameListening: palette.textSecondary
-        case .listening, .thinking, .connecting: palette.cyan
+        case .listening, .thinking, .connecting: palette.accent
         }
     }
 }
@@ -207,7 +207,7 @@ struct GinkgoStateColumn: View {
 /// The four states of the mock-up, the current one raised.
 struct GinkgoStatesRow: View {
     let current: GinkgoVoiceState
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
@@ -241,14 +241,14 @@ struct GinkgoStatesRow: View {
 /// What stands in the way, in plain words: Ginkgo absent or to update, its refusals and errors.
 struct GinkgoMessage: View {
     let model: GinkgoModel
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         if let message {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: isProblem ? "exclamationmark.triangle" : "info.circle")
-                    .foregroundStyle(isProblem ? palette.amber : palette.cyan)
+                    .foregroundStyle(isProblem ? palette.waiting : palette.accent)
                     .accessibilityHidden(true)
                 Text(message).fixedSize(horizontal: false, vertical: true)
             }
@@ -256,7 +256,7 @@ struct GinkgoMessage: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(palette.cardRaised)
-            .overlay(Rectangle().stroke(isProblem ? palette.amber : palette.line))
+            .overlay(Rectangle().stroke(isProblem ? palette.waiting : palette.line))
             .accessibilityElement(children: .combine)
         }
     }
@@ -286,14 +286,14 @@ struct GinkgoConversationCard: View {
     /// Less motion asked by the Mac: whole lines only, no line written as it is said (§6).
     let wholeOnly: Bool
     let size: GinkgoScreenSize
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         let lines = session.shownLines(wholeOnly: wholeOnly)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(text.conversationTitle).font(.system(size: 12, weight: .bold)).tracking(1.9).foregroundStyle(palette.cyan)
+                Text(text.conversationTitle).font(.system(size: 12, weight: .bold)).tracking(1.9).foregroundStyle(palette.accent)
                     .accessibilityAddTraits(.isHeader)
                 Text(text.conversationDetail).font(.system(size: 12)).foregroundStyle(palette.textSecondary)
             }
@@ -338,7 +338,7 @@ struct GinkgoConversationCard: View {
 struct GinkgoLineRow: View {
     let line: GinkgoLine
     let size: GinkgoScreenSize
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
@@ -346,13 +346,13 @@ struct GinkgoLineRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(line.who == .ginkgo ? "GINKGO" : text.you)
                     .font(.system(size: 11, weight: .bold)).tracking(1.8)
-                    .foregroundStyle(line.who == .ginkgo ? palette.cyan : palette.textSecondary)
+                    .foregroundStyle(line.who == .ginkgo ? palette.accent : palette.textSecondary)
                 if let at = line.at {
                     Text(at, format: .dateTime.hour().minute())
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.textSecondary)
                 }
             }
-            (Text(line.text) + Text(verbatim: line.final ? "" : "▍").foregroundColor(palette.cyan))
+            (Text(line.text) + Text(verbatim: line.final ? "" : "▍").foregroundColor(palette.accent))
                 .font(.system(size: size.line))
                 .lineSpacing(size.line * 0.3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -367,7 +367,7 @@ struct GinkgoActivity: View {
     let model: GinkgoModel
     let size: GinkgoScreenSize
     let onShowRequest: (GinkgoAbout) -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
@@ -396,12 +396,12 @@ struct GinkgoActivity: View {
 /// One thing Ginkgo did.
 struct GinkgoDidRow: View {
     let did: GinkgoDid
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark").foregroundStyle(palette.cyan).accessibilityHidden(true)
+            Image(systemName: "checkmark").foregroundStyle(palette.accent).accessibilityHidden(true)
             Text(text.did(did.kind)).fontWeight(.semibold)
             Text(verbatim: did.lane.map { "\(did.project) › \($0)" } ?? did.project).fontWeight(.semibold)
             Text(did.text).foregroundStyle(palette.textSecondary).lineLimit(1).truncationMode(.tail)
@@ -423,19 +423,19 @@ struct GinkgoDidRow: View {
 struct GinkgoAboutCard: View {
     let about: GinkgoAbout
     let onShow: () -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(text.aboutTitle).font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.cyan)
+                Text(text.aboutTitle).font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.accent)
                 Text(verbatim: "\(about.project.value) › \(about.lane.value)").font(.system(size: 14, weight: .semibold))
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             Button(action: onShow) {
-                Text(text.aboutOpen).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.cyan)
+                Text(text.aboutOpen).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.accent)
                     .padding(.horizontal, 12).frame(height: 30)
                     .overlay(Rectangle().stroke(palette.lineBright))
                     .contentShape(Rectangle())
@@ -453,15 +453,15 @@ struct GinkgoConfirmCard: View {
     let close: GinkgoPendingClose
     let size: GinkgoScreenSize
     let onCancel: () -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: "exclamationmark.bubble").font(.system(size: 20)).foregroundStyle(palette.amber)
+            Image(systemName: "exclamationmark.bubble").font(.system(size: 20)).foregroundStyle(palette.waiting)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(text.confirmTitle).font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.amber)
+                Text(text.confirmTitle).font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.waiting)
                 Text(text.confirmWhat("\(close.project) › \(close.lane)")).font(.system(size: 13, weight: .semibold))
                 Text(text.confirmDetail).font(.system(size: 12)).foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -473,7 +473,7 @@ struct GinkgoConfirmCard: View {
             Text(timerInterval: now...max(now, close.until), countsDown: true)
                 .font(.system(size: size.countdown, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(palette.amber)
+                .foregroundStyle(palette.waiting)
                 .fixedSize()
                 .accessibilityLabel(text.timeLeft)
             Button(action: onCancel) {
@@ -486,14 +486,14 @@ struct GinkgoConfirmCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(palette.cardRaised)
-        .overlay(HUDCorners(color: palette.amber, length: 14))
+        .overlay(HUDCorners(color: palette.waiting, length: 14))
     }
 }
 
 /// "Close the microphone" (Escape) or "Talk", "Keep Ginkgo active" and the help.
 struct GinkgoScreenFooter: View {
     let model: GinkgoModel
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
     var body: some View {
@@ -504,7 +504,7 @@ struct GinkgoScreenFooter: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .tint(palette.cyan)
+                .tint(palette.accent)
                 // The switch itself carries its name: VoiceOver otherwise reads a bare "0".
                 .accessibilityLabel(text.keepActive)
                 Text(model.keepActive ? text.keepActiveOn : text.keepActiveOff)
@@ -537,16 +537,16 @@ struct GinkgoScreenFooter: View {
 
 /// The look of "Close the microphone" and "Talk".
 struct GinkgoMainButton: ViewModifier {
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
 
     func body(content: Content) -> some View {
         content
             .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(palette.cyan)
+            .foregroundStyle(palette.accent)
             .padding(.horizontal, 18)
             .frame(height: 44)
             .background(palette.buttonFill)
-            .overlay(Rectangle().stroke(palette.cyan))
+            .overlay(Rectangle().stroke(palette.accent))
             .contentShape(Rectangle())
             .fixedSize()
     }

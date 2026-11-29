@@ -586,7 +586,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }()
     /// Treelab: the account and its two windows (welcome, settings), read from lab and acted on by lab.
     /// `-TreelabAccountDemo <folder>` on this launch's arguments shows invented accounts and runs no program.
-    lazy var treelabAccount = TreelabAccountCenter.make(home: FileManager.default.homeDirectoryForCurrentUser)
+    lazy var treelabAccount = TreelabAccountCenter.make(
+        home: FileManager.default.homeDirectoryForCurrentUser,
+        themesFolder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
+            AppBranding.current.applicationSupportDirectory(in: $0).appendingPathComponent("Themes", isDirectory: true)
+        }
+    )
     let cloudBannerDismissalStore: CloudBannerDismissalStore
     /// Composition-root owner for the persisted per-SSH-machine clipboard-write policy.
     let sshClipboardWriteTrustStore: SSHClipboardWriteTrustStore

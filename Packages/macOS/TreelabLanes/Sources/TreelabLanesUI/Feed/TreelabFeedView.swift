@@ -8,7 +8,7 @@ public import TreelabLanes
 public struct TreelabFeedView: View {
     @Bindable private var model: LanesModel
     private let onClose: () -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     /// Creates the Feed.
@@ -37,7 +37,7 @@ public struct TreelabFeedView: View {
         }
         .background(palette.background)
         .foregroundStyle(palette.text)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, palette.colorScheme)
         .onExitCommand(perform: close)
         .onKeyPress(.upArrow) { model.moveSelection(-1); return .handled }
         .onKeyPress(.downArrow) { model.moveSelection(1); return .handled }
@@ -53,7 +53,7 @@ public struct TreelabFeedView: View {
 struct FeedHeader: View {
     let model: LanesModel
     let onClose: () -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     var body: some View {
@@ -62,14 +62,14 @@ struct FeedHeader: View {
         HStack(spacing: 14) {
             Button(action: onClose) {
                 HStack(spacing: 6) {
-                    Text(verbatim: "‹ \(text.back)").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.cyan)
+                    Text(verbatim: "‹ \(text.back)").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.accent)
                     KeyCap("esc")
                 }
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel(text.back)
-            Text(verbatim: "FEED").font(.system(size: 15, weight: .bold)).tracking(2.5)
+            Text(verbatim: "FEED").font(palette.titleFont(size: 15, weight: .bold)).tracking(2.5)
             Text(verbatim: "\(text.lanes(laneCount)) · \(text.projects(snapshot.projects.count))")
                 .font(.system(size: 11)).foregroundStyle(palette.textSecondary)
             Spacer()
@@ -83,9 +83,9 @@ struct FeedHeader: View {
                 Text(verbatim: "\(text.relaunchAll) · \(stopped)")
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .foregroundStyle(stopped > 0 ? palette.cyan : palette.textSecondary)
-                    .background(palette.buttonFill, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.lineBright))
+                    .foregroundStyle(stopped > 0 ? palette.accent : palette.textSecondary)
+                    .background(palette.buttonFill, in: RoundedRectangle(cornerRadius: palette.radius(4)))
+                    .overlay(RoundedRectangle(cornerRadius: palette.radius(4)).stroke(palette.lineBright))
             }
             .buttonStyle(.plain)
             .disabled(stopped == 0)
@@ -112,8 +112,8 @@ struct KeyCap: View {
             .font(.system(size: 10, weight: .semibold, design: .monospaced))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(HUDPalette().textSecondary)
+            .foregroundStyle(HUDPalette.current.textSecondary)
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(HUDPalette().lineBright))
+            .overlay(RoundedRectangle(cornerRadius: HUDPalette.current.radius(3)).stroke(HUDPalette.current.lineBright))
     }
 }

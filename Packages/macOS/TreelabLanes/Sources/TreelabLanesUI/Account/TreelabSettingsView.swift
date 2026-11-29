@@ -8,7 +8,7 @@ struct TreelabSettingsView: View {
     let model: AccountModel
     @Bindable var state: AccountWindowsState
     let close: () -> Void
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -52,7 +52,7 @@ private struct SettingsHeader: View {
     let model: AccountModel
     let section: TreelabSettingsSection
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -76,7 +76,7 @@ private struct SettingsHeader: View {
 private struct SettingsNavigation: View {
     @Bindable var state: AccountWindowsState
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
 
     static func name(_ section: TreelabSettingsSection) -> String {
         let text = AccountText()
@@ -110,8 +110,8 @@ private struct SettingsNavigation: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(selected ? palette.cardRaised : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(selected ? palette.cyan.opacity(0.8) : Color.clear))
+                    .background(selected ? palette.cardRaised : Color.clear, in: RoundedRectangle(cornerRadius: palette.radius(5)))
+                    .overlay(RoundedRectangle(cornerRadius: palette.radius(5)).stroke(selected ? palette.accent.opacity(0.8) : Color.clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -128,16 +128,16 @@ private struct SettingsNavigation: View {
 struct AccountNoticeLine: View {
     let model: AccountModel
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
 
     var body: some View {
         if let notice = model.notice {
             let said = AccountPresentation().notice(notice)
             HStack(spacing: 10) {
                 Image(systemName: said.isProblem ? "exclamationmark.triangle" : "checkmark.circle")
-                    .foregroundStyle(said.isProblem ? palette.red : palette.cyan)
+                    .foregroundStyle(said.isProblem ? palette.error : palette.accent)
                     .accessibilityHidden(true)
-                Text(said.text).font(.system(size: size.body)).foregroundStyle(said.isProblem ? palette.red : palette.text)
+                Text(said.text).font(.system(size: size.body)).foregroundStyle(said.isProblem ? palette.error : palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if case let .exported(path) = notice {
@@ -148,8 +148,8 @@ struct AccountNoticeLine: View {
                 }
             }
             .padding(12)
-            .background(palette.card, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(said.isProblem ? palette.red.opacity(0.7) : palette.cyan.opacity(0.6)))
+            .background(palette.card, in: RoundedRectangle(cornerRadius: palette.radius(6)))
+            .overlay(RoundedRectangle(cornerRadius: palette.radius(6)).stroke(said.isProblem ? palette.error.opacity(0.7) : palette.accent.opacity(0.6)))
             .accessibilityElement(children: .combine)
         }
     }
@@ -159,7 +159,7 @@ struct AccountNoticeLine: View {
 struct AccountUnavailableCard: View {
     let model: AccountModel
     let message: String
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -168,7 +168,7 @@ struct AccountUnavailableCard: View {
             HUDNote(text: text.settingsReading)
         } else if let title = presentation.unavailableTitle(model.status),
                   let note = presentation.unavailableNote(model.status, nextVersion: message) {
-            HUDCard(title: title, accent: palette.amber) { HUDNote(text: note, color: palette.text) }
+            HUDCard(title: title, accent: palette.waiting) { HUDNote(text: note, color: palette.text) }
         }
     }
 }
@@ -229,7 +229,7 @@ private struct AccountCard: View {
     @State private var email = ""
     @State private var confirming = false
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
     private let presentation = AccountPresentation()
 
@@ -252,7 +252,7 @@ private struct AccountCard: View {
                 HUDNote(text: text.accountSignOutEverywhereDetail)
             } else {
                 Text(text.accountSignedOut).font(.system(size: size.body, weight: .semibold))
-                if account.activation == .key { HUDNote(text: text.accountActivationKey, color: palette.cyan) }
+                if account.activation == .key { HUDNote(text: text.accountActivationKey, color: palette.accent) }
                 SignInForm(model: model, email: $email, button: text.accountSendLink)
                 if let detail = presentation.signInDetail(account) { HUDNote(text: detail) }
             }
@@ -270,7 +270,7 @@ struct SignInForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(text.accountEmail).font(.system(size: size.small, weight: .medium)).foregroundStyle(HUDPalette().textSecondary)
+            Text(text.accountEmail).font(.system(size: size.small, weight: .medium)).foregroundStyle(HUDPalette.current.textSecondary)
             HStack(spacing: 10) {
                 TextField(text.accountEmail, text: $email)
                     .textContentType(.emailAddress)
@@ -309,7 +309,7 @@ struct SubscriptionCard: View {
     let model: AccountModel
     let account: AccountSnapshot?
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
     private let presentation = AccountPresentation()
 
@@ -319,10 +319,10 @@ struct SubscriptionCard: View {
                 let plan = presentation.plan(account)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(plan.title).font(.system(size: size.big, weight: .semibold))
-                        .foregroundStyle(account.standing == .unpaid ? palette.amber : palette.text)
+                        .foregroundStyle(account.standing == .unpaid ? palette.waiting : palette.text)
                     if let detail = plan.detail {
                         Text(detail).font(.system(size: size.body, weight: .medium))
-                            .foregroundStyle(account.plan == .trial ? palette.cyan : palette.textSecondary)
+                            .foregroundStyle(account.plan == .trial ? palette.accent : palette.textSecondary)
                     }
                     if let role = presentation.roleLine(account) { HUDNote(text: role) }
                 }
@@ -339,7 +339,7 @@ struct SubscriptionCard: View {
                 .disabled(model.isBusy || model.status == .unknown)
             HUDNote(text: text.accountCardOnStripe)
             HUDNote(text: text.accountInvoices)
-            HUDNote(text: text.accountStopAnytime, color: palette.cyan)
+            HUDNote(text: text.accountStopAnytime, color: palette.accent)
         }
     }
 }
@@ -348,7 +348,7 @@ struct SubscriptionCard: View {
 private struct OfferRows: View {
     let offer: AccountOffer
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
     private let presentation = AccountPresentation()
 
@@ -375,8 +375,8 @@ private struct OfferRows: View {
             Text(price).font(.system(size: size.body)).foregroundStyle(palette.textSecondary)
         }
         .padding(10)
-        .background(palette.bar, in: RoundedRectangle(cornerRadius: 5))
-        .overlay(RoundedRectangle(cornerRadius: 5).stroke(palette.line))
+        .background(palette.bar, in: RoundedRectangle(cornerRadius: palette.radius(5)))
+        .overlay(RoundedRectangle(cornerRadius: palette.radius(5)).stroke(palette.line))
         .accessibilityElement(children: .combine)
     }
 }
@@ -406,7 +406,7 @@ struct PrivacySettingsSection: View {
 /// WHAT LEAVES YOUR MAC: to whom, what and when; no one else.
 private struct LeavesCard: View {
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -423,9 +423,9 @@ private struct LeavesCard: View {
                 row("OpenAI", text.privacyOpenaiWhat, text.privacyOpenaiWhen)
                 row("Stripe", text.privacyStripeWhat, text.privacyStripeWhen)
                 GridRow {
-                    Text(text.privacyNobody).font(.system(size: size.body, weight: .semibold)).foregroundStyle(palette.cyan)
-                    cell(text.privacyNobodyWhat, palette.cyan)
-                    cell(text.privacyNobodyWhen, palette.cyan)
+                    Text(text.privacyNobody).font(.system(size: size.body, weight: .semibold)).foregroundStyle(palette.accent)
+                    cell(text.privacyNobodyWhat, palette.accent)
+                    cell(text.privacyNobodyWhen, palette.accent)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -471,7 +471,7 @@ struct ListeningChoices: View {
                 .disabled(model.isBusy || !model.speaksContract)
             }
             if let note = AccountPresentation().unavailableNote(model.status, nextVersion: text.settingsNextVersionSetting) {
-                HUDNote(text: note, color: HUDPalette().amber)
+                HUDNote(text: note, color: HUDPalette.current.waiting)
             }
         }
     }
@@ -530,7 +530,7 @@ struct SpeechCard: View {
     @State private var from = SpeechCard.time("21:00")
     @State private var to = SpeechCard.time("08:00")
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -583,7 +583,7 @@ struct SpeechCard: View {
                 HUDNote(text: text.privacyQuietDetail)
             }
             if let note = AccountPresentation().unavailableNote(model.status, nextVersion: text.settingsNextVersionSetting) {
-                HUDNote(text: note, color: palette.amber)
+                HUDNote(text: note, color: palette.waiting)
             }
         }
         .onAppear(perform: load)
@@ -642,14 +642,14 @@ struct OpenAIKeyCard: View {
     @State private var editing = false
     @State private var key = ""
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: model.key == .present ? "key.fill" : "key")
-                    .foregroundStyle(model.key == .present ? palette.cyan : palette.textSecondary)
+                    .foregroundStyle(model.key == .present ? palette.accent : palette.textSecondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     if model.key == .present {
@@ -710,7 +710,7 @@ private struct SafeguardsCard: View {
     private let text = AccountText()
 
     var body: some View {
-        HUDCard(title: text.privacyCardSafeguards) { HUDNote(text: text.privacySafeguards, color: HUDPalette().text) }
+        HUDCard(title: text.privacyCardSafeguards) { HUDNote(text: text.privacySafeguards, color: HUDPalette.current.text) }
     }
 }
 
@@ -718,7 +718,7 @@ private struct SafeguardsCard: View {
 private struct DataCard: View {
     let model: AccountModel
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
@@ -730,7 +730,7 @@ private struct DataCard: View {
             HUDNote(text: text.privacyExportDetail)
             if let pending = model.pendingErase {
                 VStack(alignment: .leading, spacing: 8) {
-                    HUDNote(text: pending.readback.isEmpty ? text.privacyEraseReady : text.privacyEraseReadback(pending.readback), color: palette.amber)
+                    HUDNote(text: pending.readback.isEmpty ? text.privacyEraseReady : text.privacyEraseReadback(pending.readback), color: palette.waiting)
                     HStack(spacing: 10) {
                         Button(text.privacyEraseConfirm) { Task { await model.confirmErase() } }
                             .buttonStyle(HUDSecondaryButtonStyle(danger: true))
@@ -740,7 +740,7 @@ private struct DataCard: View {
                     }
                 }
                 .padding(10)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(palette.red.opacity(0.6)))
+                .overlay(RoundedRectangle(cornerRadius: palette.radius(5)).stroke(palette.error.opacity(0.6)))
             } else {
                 Button(text.privacyErase) { Task { await model.beginErase() } }
                     .buttonStyle(HUDSecondaryButtonStyle(danger: true))
@@ -748,7 +748,7 @@ private struct DataCard: View {
             }
             HUDNote(text: text.privacyEraseDetail)
             if let note = AccountPresentation().unavailableNote(model.status, nextVersion: text.settingsNextVersionSetting) {
-                HUDNote(text: note, color: palette.amber)
+                HUDNote(text: note, color: palette.waiting)
             }
         }
     }
@@ -768,22 +768,19 @@ private struct DataCard: View {
 
 // MARK: Appearance
 
-/// The HUD theme chosen ("Black" soon, not selectable), motion that follows the Mac, the language.
+/// The theme, its mode and accent, installing a theme file (lot 16), motion that follows the Mac, the language.
 struct AppearanceSettingsSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     var body: some View {
         HUDCard(title: text.appearanceCardTheme) {
-            HStack(alignment: .top, spacing: size.cardSpacing) {
-                ThemeOption(name: "HUD", mark: text.appearanceSelected, markColor: palette.cyan, detail: text.appearanceHudDetail,
-                            selected: true, available: true, background: palette.background, line: palette.cyan)
-                ThemeOption(name: text.appearanceBlack, mark: text.appearanceSoon, markColor: palette.amber, detail: text.appearanceBlackDetail,
-                            selected: false, available: false, background: .black, line: Color(white: 0.55))
-            }
+            HUDNote(text: ThemeText().stepDetail)
         }
+        ThemePicker()
+        ThemeInstallCard()
         HUDCard(title: text.appearanceCardMotion) {
             HUDChoiceRow(
                 name: text.appearanceMotionFollow,
@@ -811,48 +808,5 @@ struct AppearanceSettingsSection: View {
     private func open(_ address: String) {
         guard let url = URL(string: address) else { return }
         NSWorkspace.shared.open(url)
-    }
-}
-
-/// One theme: a small preview, its name, its mark and a line of detail.
-private struct ThemeOption: View {
-    let name: String
-    let mark: String
-    let markColor: Color
-    let detail: String
-    let selected: Bool
-    let available: Bool
-    let background: Color
-    let line: Color
-    @Environment(\.accountScreenSize) private var size
-    private let palette = HUDPalette()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 5).fill(background)
-                VStack(alignment: .leading, spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).fill(line.opacity(0.9)).frame(width: 60, height: 6)
-                    RoundedRectangle(cornerRadius: 2).fill(line.opacity(0.5)).frame(width: 90, height: 6)
-                    RoundedRectangle(cornerRadius: 2).fill(line.opacity(0.3)).frame(width: 40, height: 6)
-                }
-                .padding(12)
-            }
-            .frame(height: size.isLarge ? 110 : 80)
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(line.opacity(0.6)))
-            .accessibilityHidden(true)
-            HStack(spacing: 4) {
-                Text(name).font(.system(size: size.body, weight: .semibold))
-                Text(mark).font(.system(size: size.body)).foregroundStyle(markColor)
-            }
-            HUDNote(text: detail)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? palette.cardRaised : palette.bar, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? palette.cyan : palette.line))
-        .opacity(available ? 1 : 0.75)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

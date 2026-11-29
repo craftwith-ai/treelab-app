@@ -8,7 +8,7 @@ public import TreelabLanes
 public struct LaneCounterCard: View {
     private let model: LanesModel
     @State private var host = HostWindow()
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     /// The card's height, reserved at the top of the sidebar.
@@ -34,7 +34,7 @@ public struct LaneCounterCard: View {
                     if let problem = model.state.problem {
                         Text(text.problem(problem))
                             .font(.system(size: 9))
-                            .foregroundStyle(palette.red)
+                            .foregroundStyle(palette.error)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .help(text.problem(problem))
@@ -45,7 +45,7 @@ public struct LaneCounterCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: Self.height - 12, maxHeight: Self.height - 12, alignment: .leading)
-            .background(palette.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
+            .background(palette.card.opacity(0.92), in: RoundedRectangle(cornerRadius: palette.radius(6)))
             .overlay(HUDCorners(color: palette.lineBright))
             .contentShape(Rectangle())
         }
@@ -77,7 +77,7 @@ public struct LaneCounterCard: View {
             }
             Text(verbatim: "\(total.waitingForYou)")
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
-                .foregroundStyle(total.waitingForYou > 0 ? palette.amber : palette.text)
+                .foregroundStyle(total.waitingForYou > 0 ? palette.waiting : palette.text)
                 .monospacedDigit()
         }
         .frame(width: 52, height: 52)

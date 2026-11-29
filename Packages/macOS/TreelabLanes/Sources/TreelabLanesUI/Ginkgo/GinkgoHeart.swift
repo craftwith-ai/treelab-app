@@ -148,7 +148,7 @@ final class GinkgoHeartView: NSView {
         arcs.addArc(center: CGPoint(x: 200, y: 200), radius: 196, startAngle: -.pi / 2, endAngle: -.pi / 2 + 0.78, clockwise: false)
         arcs.move(to: CGPoint(x: 200, y: 396))
         arcs.addArc(center: CGPoint(x: 200, y: 200), radius: 196, startAngle: .pi / 2, endAngle: .pi / 2 + 0.78, clockwise: false)
-        outerRing.addSublayer(shape(arcs, stroke: palette.cyan, width: 2.4))
+        outerRing.addSublayer(shape(arcs, stroke: palette.accent, width: 2.4))
         box.addSublayer(outerRing)
     }
 
@@ -175,7 +175,7 @@ final class GinkgoHeartView: NSView {
             centered(holder)
             holder.transform = CATransform3DMakeRotation(CGFloat(index) * 2 * .pi / 64, 0, 0, 1)
             let bar = CALayer()
-            bar.backgroundColor = palette.cyan.cgColor
+            bar.backgroundColor = palette.accent.cgColor
             bar.cornerRadius = 1.2
             // Anchored at its foot, on the circle of radius 116, growing outwards.
             bar.anchorPoint = CGPoint(x: 0.5, y: 1)
@@ -190,7 +190,7 @@ final class GinkgoHeartView: NSView {
 
     private func buildWaves() {
         for _ in 0..<3 {
-            let wave = shape(circle(86), stroke: palette.cyan, width: 1.6)
+            let wave = shape(circle(86), stroke: palette.accent, width: 1.6)
             centered(wave)
             wave.opacity = 0
             box.addSublayer(wave)
@@ -198,21 +198,21 @@ final class GinkgoHeartView: NSView {
         }
         let arc = CGMutablePath()
         arc.addArc(center: CGPoint(x: 200, y: 200), radius: 104, startAngle: -.pi / 2, endAngle: -.pi / 2 + 0.67, clockwise: false)
-        thinking.addSublayer(shape(arc, stroke: palette.cyan, width: 3))
+        thinking.addSublayer(shape(arc, stroke: palette.accent, width: 3))
         centered(thinking)
         box.addSublayer(thinking)
     }
 
     private func buildCore() {
         centered(core)
-        core.shadowColor = palette.cyan.cgColor
+        core.shadowColor = palette.accent.cgColor
         core.shadowOffset = .zero
         core.shadowRadius = 6
         core.shadowOpacity = 0.35
         coreDisc.path = circle(86)
         coreDisc.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
         coreDisc.fillColor = palette.card.cgColor
-        coreDisc.strokeColor = palette.cyan.cgColor
+        coreDisc.strokeColor = palette.accent.cgColor
         coreDisc.lineWidth = 2
         core.addSublayer(coreDisc)
         core.addSublayer(shape(circle(74), stroke: palette.line, width: 1))
@@ -234,19 +234,17 @@ final class GinkgoHeartView: NSView {
         let stem = CGMutablePath()
         stem.move(to: CGPoint(x: 32, y: 44))
         stem.addLine(to: CGPoint(x: 32, y: 56))
-        core.addSublayer(shape(leaf.copy(using: [place]) ?? leaf, stroke: palette.cyan, width: 3))
+        core.addSublayer(shape(leaf.copy(using: [place]) ?? leaf, stroke: palette.accent, width: 3))
         core.addSublayer(shape(stem.copy(using: [place]) ?? stem, stroke: palette.text, width: 3))
         box.addSublayer(core)
     }
 
-    /// The HUD colors as AppKit colors (same tokens as ``HUDPalette``).
-    static let colors = (
-        cyan: NSColor(srgbRed: 0x4F / 255, green: 0xDC / 255, blue: 0xFF / 255, alpha: 1),
-        card: NSColor(srgbRed: 0x0A / 255, green: 0x18 / 255, blue: 0x26 / 255, alpha: 1),
-        line: NSColor(srgbRed: 0x1B / 255, green: 0x3F / 255, blue: 0x55 / 255, alpha: 1),
-        lineBright: NSColor(srgbRed: 0x3D / 255, green: 0x7F / 255, blue: 0xA0 / 255, alpha: 1),
-        text: NSColor(srgbRed: 0xE4 / 255, green: 0xF6 / 255, blue: 0xFF / 255, alpha: 1)
-    )
+    /// The chosen theme's colors as AppKit colors (same tokens as ``HUDPalette``), read when the
+    /// heart is built: the voice screen rebuilds it when the theme changes (``HUDPalette/key``).
+    static var colors: (accent: NSColor, card: NSColor, line: NSColor, lineBright: NSColor, text: NSColor) {
+        let palette = HUDPalette.current
+        return (NSColor(palette.accent), NSColor(palette.card), NSColor(palette.line), NSColor(palette.lineBright), NSColor(palette.text))
+    }
 }
 
 /// The voice line under the heart: the last 48 levels, newest in the middle-right, drawn only
@@ -282,7 +280,7 @@ final class GinkgoVoiceLineView: NSView {
         wantsLayer = true
         for _ in 0..<48 {
             let bar = CALayer()
-            bar.backgroundColor = GinkgoHeartView.colors.cyan.cgColor
+            bar.backgroundColor = GinkgoHeartView.colors.accent.cgColor
             layer?.addSublayer(bar)
             bars.append(bar)
         }

@@ -5,7 +5,7 @@ public import SwiftUI
 /// (⌘, keeps the terminal's settings).
 public struct AccountBarEntry: View {
     private let center: TreelabAccountCenter
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = AccountText()
 
     /// The entry's height, reserved at the bottom of the sidebar.

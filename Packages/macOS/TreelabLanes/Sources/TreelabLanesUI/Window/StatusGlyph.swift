@@ -6,7 +6,7 @@ public import TreelabLanes
 public struct StatusGlyph: View {
     private let status: LaneStatus
     private let size: CGFloat
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
 
     /// Creates the glyph.
     /// - Parameters:
@@ -21,14 +21,14 @@ public struct StatusGlyph: View {
         ZStack {
             switch status {
             case .working:
-                Circle().fill(palette.cyan)
+                Circle().fill(palette.accent)
             case .waitingForYou:
-                Circle().stroke(palette.amber, lineWidth: max(1, size / 6))
-                Circle().fill(palette.amber).padding(size * 0.28)
+                Circle().stroke(palette.waiting, lineWidth: max(1, size / 6))
+                Circle().fill(palette.waiting).padding(size * 0.28)
             case .stopped:
-                Circle().stroke(palette.steel, lineWidth: max(1, size / 7))
+                Circle().stroke(palette.stopped, lineWidth: max(1, size / 7))
             case .offCounter:
-                Circle().stroke(palette.steel.opacity(0.8), style: StrokeStyle(lineWidth: max(1, size / 7), dash: [2, 2]))
+                Circle().stroke(palette.stopped.opacity(0.8), style: StrokeStyle(lineWidth: max(1, size / 7), dash: [2, 2]))
             }
         }
         .frame(width: size, height: size)
@@ -36,11 +36,11 @@ public struct StatusGlyph: View {
     }
 
     /// The color of a status.
-    public static func color(_ status: LaneStatus, _ palette: HUDPalette = HUDPalette()) -> Color {
+    public static func color(_ status: LaneStatus, _ palette: HUDPalette = .current) -> Color {
         switch status {
-        case .working: palette.cyan
-        case .waitingForYou: palette.amber
-        case .stopped, .offCounter: palette.steel
+        case .working: palette.working
+        case .waitingForYou: palette.waiting
+        case .stopped, .offCounter: palette.stopped
         }
     }
 }
