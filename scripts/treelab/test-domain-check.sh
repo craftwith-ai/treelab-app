@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Tests scripts/treelab/domain-check.py against a fake registry served on 127.0.0.1 (no network):
+#   A. registered (200) is "taken", unregistered (404) is "free", for .com and .ai separately;
+#   B. a 429 answer is retried and the next answer counts;
+#   C. a lasting server error gives "unknown" and exit 1;
+#   D. accents and capitals are folded ("Barnabé" -> barnabe) and a repeated name is checked once;
+#   E. names read from stdin: first tab-separated column, blank lines and # comments skipped;
+#   F. an invalid name ("jean pierre") exits 2 before any request reaches the registry.
+# Usage: scripts/treelab/test-domain-check.sh   (exit 0 = all pass)
+set -euo pipefail
+
+SCRIPT="${DOMAIN_CHECK_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/domain-check.py}"   # override: red check
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/treelab-domain-check-test.XXXXXX")"
+SERVER_PID=""
+cleanup() {
+  if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+failures=0
+pass() { echo "ok: $*"; }
+fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
+expect() { local label="$1"; shift; if "$@"; then pass "$label"; else fail "$label"; fi; }
+
+# The fake registry: GET /<tld>/<label>.<tld> answers from the table below; every request is logged.
+# "lent" answers 429 the first time for each tld, then its listed code; "panne" always answers 500 for .com.
+cat >"$WORK/registry.py" <<'PY'
+import http.server, sys
+codes = {
+    ("alpha", "com"): 200, ("alpha", "ai"): 404,
+    ("bravo", "com"): 404, ("bravo", "ai"): 200,
+    ("lent", "com"): 404, ("lent", "ai"): 200,
+    ("panne", "com"): 500, ("panne", "ai"): 404,
+    ("barnabe", "com"): 404, ("barnabe", "ai"): 404,
+}
+seen = set()
+log_path, port_path = sys.argv[1], sys.argv[2]
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        parts = self.path.strip("/").split("/")
+        tld, domain = parts[0], parts[-1]
+        label = domain.rsplit(".", 1)[0]
+        with open(log_path, "a") as log:
+            log.write(f"{tld} {domain}\n")
+        code = codes.get((label, tld), 404)
+        if label == "lent" and (label, tld) not in seen:
+            seen.add((label, tld))
+            code = 429
+        self.send_response(code)
+        self.send_header("Content-Type", "application/rdap+json")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *args):
+        pass
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(port_path, "w") as f:
+    f.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+: >"$WORK/requests.log"
+python3 -I "$WORK/registry.py" "$WORK/requests.log" "$WORK/port" &
+SERVER_PID=$!
+for _ in $(seq 1 50); do [[ -s "$WORK/port" ]] && break; sleep 0.1; done
+[[ -s "$WORK/port" ]] || { echo "FAIL: fake registry did not start" >&2; exit 1; }
+PORT="$(cat "$WORK/port")"
+
+export DOMAIN_CHECK_COM_URL="http://127.0.0.1:$PORT/com/"
+export DOMAIN_CHECK_AI_URL="http://127.0.0.1:$PORT/ai/"
+export DOMAIN_CHECK_WAIT=0
+
+# run <name>: runs the script with the remaining arguments, stdout in $WORK/<name>.out, exit code in RC
+run() {
+  local name="$1"; shift
+  set +e
+  python3 "$SCRIPT" "$@" >"$WORK/$name.out" 2>"$WORK/$name.err"
+  RC=$?
+  set -e
+}
+# row <file> <label>: the tab-separated "label com ai" of that label in an output file
+row() { awk -F'\t' -v l="$2" '$2 == l { print $2 "\t" $3 "\t" $4 }' "$1"; }
+
+# A, B, D: one run over every kind of answer
+run main alpha bravo lent Barnabé barnabe
+expect "A/B/D: exit 0 when every answer is known (rc $RC)" test "$RC" -eq 0
+expect "A: alpha.com registered = taken, alpha.ai unregistered = free" \
+  test "$(row "$WORK/main.out" alpha)" = "$(printf 'alpha\ttaken\tfree')"
+expect "A: bravo.com free, bravo.ai taken" \
+  test "$(row "$WORK/main.out" bravo)" = "$(printf 'bravo\tfree\ttaken')"
+expect "B: lent answered 429 then its real code (free, taken)" \
+  test "$(row "$WORK/main.out" lent)" = "$(printf 'lent\tfree\ttaken')"
+expect "D: Barnabé checked as barnabe, both free" \
+  test "$(row "$WORK/main.out" barnabe)" = "$(printf 'barnabe\tfree\tfree')"
+expect "D: the original spelling is kept in the first column" \
+  grep -q "$(printf '^Barnabé\tbarnabe\t')" "$WORK/main.out"
+expect "D: barnabe checked once (one line, one request per tld)" \
+  test "$(grep -c "$(printf '\tbarnabe\t')" "$WORK/main.out")" -eq 1 -a "$(grep -c 'barnabe' "$WORK/requests.log")" -eq 2
+expect "output starts with the header name/label/com/ai" \
+  test "$(head -1 "$WORK/main.out")" = "$(printf 'name\tlabel\tcom\tai')"
+
+# C: lasting server error
+run panne panne
+expect "C: a lasting 500 exits 1 (rc $RC)" test "$RC" -eq 1
+expect "C: panne.com unknown, panne.ai still free" \
+  test "$(row "$WORK/panne.out" panne)" = "$(printf 'panne\tunknown\tfree')"
+
+# E: names from stdin
+printf '# candidats\n\nAlpha\tgrec\tla première lettre\nbravo\n' >"$WORK/list.tsv"
+set +e; python3 "$SCRIPT" - <"$WORK/list.tsv" >"$WORK/stdin.out" 2>"$WORK/stdin.err"; RC=$?; set -e
+expect "E: stdin list exits 0 (rc $RC)" test "$RC" -eq 0
+expect "E: two names read (comment and blank line skipped, first column only)" \
+  test "$(($(wc -l <"$WORK/stdin.out")))" -eq 3
+expect "E: Alpha read as alpha" test "$(row "$WORK/stdin.out" alpha)" = "$(printf 'alpha\ttaken\tfree')"
+
+# F: invalid name, nothing asked
+before="$(($(wc -l <"$WORK/requests.log")))"
+run invalid alpha "jean pierre"
+expect "F: an invalid name exits 2 (rc $RC)" test "$RC" -eq 2
+expect "F: the error names the invalid name" grep -q 'jean pierre' "$WORK/invalid.err"
+expect "F: no request reached the registry" test "$(($(wc -l <"$WORK/requests.log")))" -eq "$before"
+
+if ((failures > 0)); then echo "$failures failure(s)" >&2; exit 1; fi
+echo "all domain-check tests pass"
