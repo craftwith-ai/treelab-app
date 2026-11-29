@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Tests scripts/treelab/domain-check.py against a fake registry served on 127.0.0.1 (no network):
-#   A. registered (200) is "taken", unregistered (404) is "free", for .com and .ai separately;
-#   B. a 429 answer is retried and the next answer counts;
+# .com through RDAP (HTTP), .ai through whois (TCP port 43 protocol), as the real registries.
+#   A. registered is "taken", unregistered is "free", for .com and .ai separately;
+#   B. a 429 (.com) or a reply that is not an answer (.ai) is retried and the next answer counts;
 #   C. a lasting server error gives "unknown" and exit 1;
 #   D. accents and capitals are folded ("Barnabé" -> barnabe) and a repeated name is checked once;
 #   E. names read from stdin: first tab-separated column, blank lines and # comments skipped;
-#   F. an invalid name ("jean pierre") exits 2 before any request reaches the registry.
+#   F. an invalid name ("jean pierre") exits 2 before any request reaches the registry;
+#   G. a 429 asking to wait a day (Retry-After 85765) gives "unknown" at once, without waiting.
 # Usage: scripts/treelab/test-domain-check.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -23,32 +25,40 @@ pass() { echo "ok: $*"; }
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
 expect() { local label="$1"; shift; if "$@"; then pass "$label"; else fail "$label"; fi; }
 
-# The fake registry: GET /<tld>/<label>.<tld> answers from the table below; every request is logged.
-# "lent" answers 429 the first time for each tld, then its listed code; "panne" always answers 500 for .com.
+# The fake registry. .com: GET /com/<label>.com answers the RDAP code of the table. .ai: a whois
+# query "<label>.ai" answers "Domain Name: ..." (taken) or "Domain not found." (free). Every query
+# is logged. "lent" first gets a 429 (.com) and a rate-limit text (.ai), then its real answer;
+# "panne" always gets 500 for .com; "quota" always gets 429 with Retry-After 85765 for .com.
 cat >"$WORK/registry.py" <<'PY'
-import http.server, sys
-codes = {
-    ("alpha", "com"): 200, ("alpha", "ai"): 404,
-    ("bravo", "com"): 404, ("bravo", "ai"): 200,
-    ("lent", "com"): 404, ("lent", "ai"): 200,
-    ("panne", "com"): 500, ("panne", "ai"): 404,
-    ("barnabe", "com"): 404, ("barnabe", "ai"): 404,
-}
+import http.server, os, socketserver, sys, threading
+com = {"alpha": 200, "bravo": 404, "lent": 404, "panne": 500, "barnabe": 404, "quota": 429}
+ai_taken = {"bravo", "lent"}
 seen = set()
+lock = threading.Lock()
 log_path, port_path = sys.argv[1], sys.argv[2]
 
-class Handler(http.server.BaseHTTPRequestHandler):
+def log(line):
+    with lock, open(log_path, "a") as f:
+        f.write(line + "\n")
+
+def first_time(key):
+    with lock:
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
+
+class Rdap(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        parts = self.path.strip("/").split("/")
-        tld, domain = parts[0], parts[-1]
+        domain = self.path.strip("/").split("/")[-1]
         label = domain.rsplit(".", 1)[0]
-        with open(log_path, "a") as log:
-            log.write(f"{tld} {domain}\n")
-        code = codes.get((label, tld), 404)
-        if label == "lent" and (label, tld) not in seen:
-            seen.add((label, tld))
+        log(f"com {domain}")
+        code = com.get(label, 404)
+        if label == "lent" and first_time(("com", label)):
             code = 429
         self.send_response(code)
+        if label == "quota":
+            self.send_header("Retry-After", "85765")
         self.send_header("Content-Type", "application/rdap+json")
         self.end_headers()
         self.wfile.write(b"{}")
@@ -56,20 +66,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-with open(port_path, "w") as f:
-    f.write(str(server.server_address[1]))
-server.serve_forever()
+class Whois(socketserver.StreamRequestHandler):
+    def handle(self):
+        domain = self.rfile.readline().decode().strip()
+        label = domain.rsplit(".", 1)[0]
+        log(f"ai {domain}")
+        if label == "lent" and first_time(("ai", label)):
+            reply = "Query rate limit exceeded, try again later.\r\n"
+        elif label in ai_taken:
+            reply = f"Domain Name: {domain}\r\nRegistrar: Example\r\n"
+        else:
+            reply = "Domain not found.\r\n>>> Last update of WHOIS database <<<\r\n"
+        self.wfile.write(reply.encode())
+
+class TcpServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+rdap = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Rdap)
+whois = TcpServer(("127.0.0.1", 0), Whois)
+threading.Thread(target=whois.serve_forever, daemon=True).start()
+with open(port_path + ".tmp", "w") as f:
+    f.write(f"{rdap.server_address[1]} {whois.server_address[1]}\n")
+os.replace(port_path + ".tmp", port_path)
+rdap.serve_forever()
 PY
 : >"$WORK/requests.log"
 python3 -I "$WORK/registry.py" "$WORK/requests.log" "$WORK/port" &
 SERVER_PID=$!
 for _ in $(seq 1 50); do [[ -s "$WORK/port" ]] && break; sleep 0.1; done
 [[ -s "$WORK/port" ]] || { echo "FAIL: fake registry did not start" >&2; exit 1; }
-PORT="$(cat "$WORK/port")"
+read -r RDAP_PORT WHOIS_PORT <"$WORK/port"
 
-export DOMAIN_CHECK_COM_URL="http://127.0.0.1:$PORT/com/"
-export DOMAIN_CHECK_AI_URL="http://127.0.0.1:$PORT/ai/"
+export DOMAIN_CHECK_COM_URL="http://127.0.0.1:$RDAP_PORT/com/"
+export DOMAIN_CHECK_AI_WHOIS="127.0.0.1:$WHOIS_PORT"
 export DOMAIN_CHECK_WAIT=0
 
 # run <name>: runs the script with the remaining arguments, stdout in $WORK/<name>.out, exit code in RC
@@ -121,6 +151,16 @@ run invalid alpha "jean pierre"
 expect "F: an invalid name exits 2 (rc $RC)" test "$RC" -eq 2
 expect "F: the error names the invalid name" grep -q 'jean pierre' "$WORK/invalid.err"
 expect "F: no request reached the registry" test "$(($(wc -l <"$WORK/requests.log")))" -eq "$before"
+
+# G: a registry asking to wait a day
+started=$SECONDS
+run quota quota
+elapsed=$((SECONDS - started))
+expect "G: a day-long Retry-After exits 1 (rc $RC)" test "$RC" -eq 1
+expect "G: quota.com unknown, quota.ai free" \
+  test "$(row "$WORK/quota.out" quota)" = "$(printf 'quota\tunknown\tfree')"
+expect "G: no wait for the day-long Retry-After (${elapsed} s, one .com request)" \
+  test "$elapsed" -lt 10 -a "$(grep -c '^com quota.com$' "$WORK/requests.log")" -eq 1
 
 if ((failures > 0)); then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all domain-check tests pass"
