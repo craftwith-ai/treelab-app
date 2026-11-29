@@ -113,9 +113,15 @@ struct ThemePicker: View {
     private let text = ThemeText()
     private let account = AccountText()
 
+    /// The narrowest a theme card gets: the welcome's step column holds the four built-in themes
+    /// on one row at both sizes.
+    static func cardMinimum(_ size: AccountScreenSize) -> CGFloat {
+        size.isLarge ? 230 : 190
+    }
+
     var body: some View {
         let chosen = center.resolved
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isLarge ? 230 : 190), spacing: size.cardSpacing, alignment: .top)],
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardMinimum(size)), spacing: size.cardSpacing, alignment: .top)],
                   alignment: .leading, spacing: size.cardSpacing) {
             ForEach(center.themes) { theme in
                 ThemeCard(theme: theme, preview: preview(of: theme), isChosen: chosen?.theme.id == theme.id,
