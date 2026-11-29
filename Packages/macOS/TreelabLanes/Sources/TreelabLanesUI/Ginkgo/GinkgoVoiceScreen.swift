@@ -148,8 +148,7 @@ struct GinkgoMicrophonePill: View {
         .font(.system(size: 13))
         .lineLimit(1)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(palette.card)
-        .overlay(Rectangle().stroke(open ? palette.error : palette.line))
+        .hudPanel(palette, fill: palette.card, stroke: open ? palette.error : palette.line)
         .accessibilityElement(children: .combine)
     }
 }
@@ -227,8 +226,7 @@ struct GinkgoStatesRow: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10).padding(.horizontal, 6)
                 .foregroundStyle(isCurrent ? palette.text : palette.textSecondary)
-                .background(isCurrent ? palette.cardRaised : Color.clear)
-                .overlay { if isCurrent { HUDCorners(color: palette.lineBright) } }
+                .hudPanel(palette, fill: isCurrent ? palette.cardRaised : nil, stroke: isCurrent ? palette.lineBright : .clear, brackets: true)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
             }
@@ -255,8 +253,7 @@ struct GinkgoMessage: View {
             .font(.system(size: 13))
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.cardRaised)
-            .overlay(Rectangle().stroke(isProblem ? palette.waiting : palette.line))
+            .hudPanel(palette, fill: palette.cardRaised, stroke: isProblem ? palette.waiting : palette.line)
             .accessibilityElement(children: .combine)
         }
     }
@@ -329,8 +326,7 @@ struct GinkgoConversationCard: View {
         }
         .padding(.vertical, 18).padding(.horizontal, 22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.card)
-        .overlay(HUDCorners(color: palette.lineBright, length: 10))
+        .hudPanel(palette, fill: palette.card, stroke: palette.lineBright, brackets: true, length: 10)
     }
 }
 
@@ -413,8 +409,7 @@ struct GinkgoDidRow: View {
         }
         .font(.system(size: 13))
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(palette.bar)
-        .overlay(Rectangle().stroke(palette.line))
+        .hudPanel(palette, fill: palette.bar, stroke: palette.line)
         .accessibilityElement(children: .combine)
     }
 }
@@ -437,14 +432,13 @@ struct GinkgoAboutCard: View {
             Button(action: onShow) {
                 Text(text.aboutOpen).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.accent)
                     .padding(.horizontal, 12).frame(height: 30)
-                    .overlay(Rectangle().stroke(palette.lineBright))
+                    .hudPanel(palette, stroke: palette.lineBright, radius: palette.panelControlRadius)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(palette.card)
-        .overlay(Rectangle().stroke(palette.line))
+        .hudPanel(palette, fill: palette.card, stroke: palette.line)
     }
 }
 
@@ -479,14 +473,13 @@ struct GinkgoConfirmCard: View {
             Button(action: onCancel) {
                 Text(text.cancel).font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 12).frame(height: 34)
-                    .overlay(Rectangle().stroke(palette.lineBright))
+                    .hudPanel(palette, stroke: palette.lineBright, radius: palette.panelControlRadius)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(palette.cardRaised)
-        .overlay(HUDCorners(color: palette.waiting, length: 14))
+        .hudPanel(palette, fill: palette.cardRaised, stroke: palette.waiting, brackets: true, length: 14)
     }
 }
 
@@ -545,8 +538,7 @@ struct GinkgoMainButton: ViewModifier {
             .foregroundStyle(palette.accent)
             .padding(.horizontal, 18)
             .frame(height: 44)
-            .background(palette.buttonFill)
-            .overlay(Rectangle().stroke(palette.accent))
+            .hudPanel(palette, fill: palette.buttonFill, stroke: palette.accent, radius: palette.panelControlRadius)
             .contentShape(Rectangle())
             .fixedSize()
     }

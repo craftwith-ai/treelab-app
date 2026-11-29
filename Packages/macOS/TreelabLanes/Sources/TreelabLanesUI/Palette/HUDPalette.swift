@@ -146,6 +146,21 @@ public struct HUDPalette: Sendable {
         shape.controls == .pill ? 999 : CGFloat(shape.controlCorner)
     }
 
+    /// The HUD's corner brackets and square panels (Ginkgo, the counter).
+    public var drawsCornerBrackets: Bool {
+        true
+    }
+
+    /// Radius of the HUD's framed panels (Ginkgo's): square with the brackets.
+    public var panelRadius: CGFloat {
+        drawsCornerBrackets ? 0 : CGFloat(shape.cardCorner)
+    }
+
+    /// Radius of the buttons drawn on those panels: square with the brackets, the theme's buttons otherwise.
+    public var panelControlRadius: CGFloat {
+        drawsCornerBrackets ? 0 : controlRadius
+    }
+
     /// A title font in this theme's design.
     public func titleFont(size: CGFloat, weight: Font.Weight) -> Font {
         let design: Font.Design = switch shape.titleDesign {

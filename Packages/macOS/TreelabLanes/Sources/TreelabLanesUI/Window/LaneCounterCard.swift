@@ -45,8 +45,7 @@ public struct LaneCounterCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: Self.height - 12, maxHeight: Self.height - 12, alignment: .leading)
-            .background(palette.card.opacity(0.92), in: RoundedRectangle(cornerRadius: palette.radius(6)))
-            .overlay(HUDCorners(color: palette.lineBright))
+            .hudPanel(palette, fill: palette.card.opacity(0.92), stroke: palette.lineBright, brackets: true, radius: palette.radius(6))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
