@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import TreelabTheme
 @testable import TreelabLanesUI
 
 /// The account entry at the bottom of the sidebar must show its whole second line (trial days,
@@ -122,5 +123,26 @@ import Testing
             }
         }
         #expect(wrapped.isEmpty, "on two lines at \(Int(windowWidth)) points: \(wrapped.sorted().joined(separator: "; "))")
+    }
+}
+
+/// The account entry sits on cmux's own sidebar, which keeps its dark color whatever the theme: seen
+/// 2026-11-29 at 1280×800 in Douce light, "Treelab account" in the theme's dark ink on the dark sidebar,
+/// hardly visible. The entry draws a surface of the theme under its text, as Ginkgo's entry above it
+/// does, and every built-in theme keeps its text readable on that surface.
+@Suite struct AccountBarSurfaceTests {
+    @Test func theEntryDrawsItsTextOnAThemeSurface() throws {
+        let surface = try #require(AccountBarEntry.surface, "the entry draws no surface: its text sits on cmux's sidebar")
+        for theme in ThemeLibrary.builtInThemes() {
+            for mode in theme.offeredModes {
+                for accent in theme.accents.isEmpty ? [nil] : theme.accents.map(\.id) {
+                    let file = theme.palette(mode: mode, accentID: accent)
+                    for ink in [ThemeRole.text, .textSecondary] {
+                        let ratio = ThemeColor.contrast(file[ink], file[surface])
+                        #expect(ratio >= 4.5, "\(theme.id) \(mode) \(accent ?? "-") \(ink) on \(surface): \(ratio)")
+                    }
+                }
+            }
+        }
     }
 }

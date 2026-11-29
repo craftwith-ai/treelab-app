@@ -109,6 +109,27 @@ public struct HUDPalette: Sendable {
         TreelabThemeCenter.shared.palette
     }
 
+    /// The color of one role of the theme.
+    public func color(_ role: ThemeRole) -> Color {
+        switch role {
+        case .background: background
+        case .bar: bar
+        case .card: card
+        case .cardRaised: cardRaised
+        case .buttonFill: buttonFill
+        case .line: line
+        case .lineBright: lineBright
+        case .text: text
+        case .textSecondary: textSecondary
+        case .accent: accent
+        case .onAccent: onAccent
+        case .working: working
+        case .waiting: waiting
+        case .stopped: stopped
+        case .error: error
+        }
+    }
+
     /// Light or dark, for the system controls drawn inside Treelab's screens.
     public var colorScheme: ColorScheme {
         isDark ? .dark : .light

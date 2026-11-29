@@ -1,4 +1,5 @@
 public import SwiftUI
+public import TreelabTheme
 
 /// "Treelab account" at the bottom of the sidebar, under Ginkgo: the trial or the plan on a
 /// second line. A click opens Treelab's own settings window on "Account and subscription"
@@ -16,6 +17,9 @@ public struct AccountBarEntry: View {
 
     /// Font size of the second line.
     public static let subtitleFontSize: CGFloat = 10
+
+    /// The theme role drawn under the entry's text, if any.
+    public static let surface: ThemeRole? = nil
 
     /// Width left to the second line in a sidebar of `sidebarWidth` points: outer and inner
     /// paddings, the Treelab mark, the gear and the spacings between them.
