@@ -119,6 +119,48 @@ struct ThemeReaderTests {
         }
     }
 
+    /// Buttons draw secondary text ("Relaunch all · 0", a disabled main button) and accent text on
+    /// `buttonFill`: it is a surface like the others (review of 2026-11-29).
+    @Test("secondary text below 4.5:1 on the button fill is refused")
+    func refusesFaintSecondaryTextOnButtons() throws {
+        do {
+            _ = try ThemeReader.read(data(changed(sampleTheme(), "modes.light.buttonFill", "#A89C88")))
+            Issue.record("secondary text too faint on buttons was accepted")
+        } catch let ThemeRefusal.lowContrast(problem) {
+            #expect(problem.mode == .light)
+            #expect(problem.foreground == .textSecondary)
+            #expect(problem.background == .buttonFill)
+        }
+    }
+
+    @Test("an accent below 3:1 on the button fill is refused")
+    func refusesFaintAccentOnButtons() throws {
+        var theme = changed(sampleTheme(), "modes.light.buttonFill", "#A89C88")
+        theme = changed(theme, "modes.light.textSecondary", "#2A2118")
+        theme = changed(theme, "modes.light.working", "#2A2118")
+        do {
+            _ = try ThemeReader.read(data(theme))
+            Issue.record("an accent too faint on buttons was accepted")
+        } catch let ThemeRefusal.lowContrast(problem) {
+            #expect(problem.mode == .light)
+            #expect(problem.foreground == .accent)
+            #expect(problem.background == .buttonFill)
+            #expect(problem.needed == 3)
+        }
+    }
+
+    @Test("a bright line below 3:1 is refused")
+    func refusesFaintBrightLine() throws {
+        do {
+            _ = try ThemeReader.read(data(changed(sampleTheme(), "modes.light.lineBright", "#D0C4B0")))
+            Issue.record("a faint bright line was accepted")
+        } catch let ThemeRefusal.lowContrast(problem) {
+            #expect(problem.mode == .light)
+            #expect(problem.foreground == .lineBright)
+            #expect(problem.needed == 3)
+        }
+    }
+
     @Test("contrast follows the WCAG formula")
     func contrastFormula() throws {
         let black = try #require(ThemeColor(hex: "#000000"))

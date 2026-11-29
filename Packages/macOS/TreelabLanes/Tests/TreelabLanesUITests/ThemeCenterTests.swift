@@ -65,28 +65,60 @@ struct ThemeCenterTests {
         #expect(center.palette.key == "treelab.douce/light/")
     }
 
-    @Test("every built-in theme × mode × accent draws exactly the colors of its file")
+    /// Compared with the file's own text, read here with JSONSerialization, not with the theme
+    /// reader: a reader that swapped two roles or read one mode's colors into the other would
+    /// otherwise draw wrong colors with a green test (review of 2026-11-29).
+    @Test("every built-in theme × mode × accent draws exactly the colors written in its file")
     func paletteEqualsFile() throws {
-        for theme in ThemeLibrary.builtInThemes() {
-            for mode in theme.offeredModes {
-                for accent in theme.accents.isEmpty ? [nil] : theme.accents.map(\.id) {
-                    let resolved = try #require(ThemeResolver.resolve(ThemeChoice(themeID: theme.id, accentID: accent, mode: mode == .dark ? .dark : .light),
+        for name in ["hud-bleu", "hud-noir-blanc", "douce", "doree"] {
+            let file = try #require(try JSONSerialization.jsonObject(with: builtInData(name)) as? [String: Any])
+            let id = try #require(file["id"] as? String)
+            let theme = try #require(ThemeLibrary.builtInThemes().first { $0.id == id })
+            let modes = try #require(file["modes"] as? [String: [String: String]])
+            let accents = file["accents"] as? [[String: Any]] ?? []
+            #expect(Set(modes.keys) == Set(theme.offeredModes.map(\.rawValue)), "\(id) modes")
+            for (modeName, written) in modes {
+                let mode = try #require(ThemeMode(rawValue: modeName))
+                let choices: [[String: Any]?] = accents.isEmpty ? [nil] : accents.map { $0 }
+                for accent in choices {
+                    var expected = written
+                    let accentID = accent?["id"] as? String
+                    if let accent {
+                        let colors = try #require(accent[modeName] as? [String: String], "\(id) accent \(accentID ?? "?") \(modeName)")
+                        expected["accent"] = colors["accent"]
+                        expected["onAccent"] = colors["onAccent"]
+                        expected["waiting"] = colors["accent"]
+                    }
+                    let resolved = try #require(ThemeResolver.resolve(ThemeChoice(themeID: id, accentID: accentID, mode: mode == .dark ? .dark : .light),
                                                                       among: [theme], systemIsDark: false))
                     let palette = HUDPalette(resolved)
-                    let file = theme.palette(mode: mode, accentID: accent)
-                    let drawn: [(ThemeRole, Color)] = [(.background, palette.background), (.bar, palette.bar), (.card, palette.card),
-                        (.cardRaised, palette.cardRaised), (.buttonFill, palette.buttonFill), (.line, palette.line),
-                        (.lineBright, palette.lineBright), (.text, palette.text), (.textSecondary, palette.textSecondary),
-                        (.accent, palette.accent), (.onAccent, palette.onAccent), (.working, palette.working),
-                        (.waiting, palette.waiting), (.stopped, palette.stopped), (.error, palette.error)]
-                    for (role, color) in drawn {
-                        #expect(color == Color(file[role]), "\(theme.id) \(mode) \(accent ?? "-") \(role)")
+                    #expect(expected.count == ThemeRole.allCases.count, "\(id) \(modeName): every role written")
+                    for role in ThemeRole.allCases {
+                        let hex = try #require(expected[role.rawValue], "\(id) \(modeName) \(role)")
+                        #expect(palette.color(role) == Self.color(hex), "\(id) \(modeName) \(accentID ?? "-") \(role): file \(hex)")
                     }
                     #expect(palette.isDark == (mode == .dark))
                     #expect(palette.shape == theme.shape)
                 }
             }
         }
+    }
+
+    /// `#RRGGBB` read without the theme reader.
+    private static func color(_ hex: String) -> Color {
+        let value = Int(hex.dropFirst(), radix: 16) ?? -1
+        return Color(.sRGB, red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
+                     blue: Double(value & 0xFF) / 255, opacity: 1)
+    }
+
+    /// cmux's own Light/Dark setting (⌘, › Appearance) forces the whole app's appearance; "Like your
+    /// Mac" must still follow the Mac, not that setting (review of 2026-11-29).
+    @Test("\"Like your Mac\" reads the Mac's appearance, even when the app forces its own")
+    func likeYourMacIgnoresTheAppSetting() {
+        #expect(!TreelabThemeCenter.macIsDark(appForcesAppearance: true, appIsDark: true, macInterfaceStyle: nil))
+        #expect(TreelabThemeCenter.macIsDark(appForcesAppearance: true, appIsDark: false, macInterfaceStyle: "Dark"))
+        #expect(TreelabThemeCenter.macIsDark(appForcesAppearance: false, appIsDark: true, macInterfaceStyle: nil))
+        #expect(!TreelabThemeCenter.macIsDark(appForcesAppearance: false, appIsDark: false, macInterfaceStyle: "Dark"))
     }
 
     @Test("installing a file adds the theme and chooses it; removing it brings back the blue HUD")

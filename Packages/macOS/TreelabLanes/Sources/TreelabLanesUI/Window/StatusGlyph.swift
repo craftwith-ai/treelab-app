@@ -6,15 +6,22 @@ public import TreelabLanes
 public struct StatusGlyph: View {
     private let status: LaneStatus
     private let size: CGFloat
-    private var palette: HUDPalette { .current }
+    private let fixedPalette: HUDPalette?
+    private var palette: HUDPalette { fixedPalette ?? .current }
 
     /// Creates the glyph.
     /// - Parameters:
     ///   - status: the status.
     ///   - size: the diameter in points, 8 by default.
     public init(_ status: LaneStatus, size: CGFloat = 8) {
+        self.init(status, size: size, palette: nil)
+    }
+
+    /// The glyph drawn with `palette` instead of the chosen theme's (tests).
+    init(_ status: LaneStatus, size: CGFloat, palette: HUDPalette?) {
         self.status = status
         self.size = size
+        fixedPalette = palette
     }
 
     public var body: some View {

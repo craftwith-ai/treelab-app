@@ -125,6 +125,17 @@ public final class TreelabThemeCenter {
 
     private static func macIsDark() -> Bool {
         let appearance = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
-        return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let style = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] as? String
+        return macIsDark(appForcesAppearance: NSApp?.appearance != nil,
+                         appIsDark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, macInterfaceStyle: style)
+    }
+
+    /// The Mac's appearance.
+    /// - Parameters:
+    ///   - appForcesAppearance: `true` when the app's own Light/Dark setting overrides the Mac's.
+    ///   - appIsDark: the app's live appearance.
+    ///   - macInterfaceStyle: the Mac's `AppleInterfaceStyle` (`"Dark"`, or `nil` in light).
+    static func macIsDark(appForcesAppearance: Bool, appIsDark: Bool, macInterfaceStyle: String?) -> Bool {
+        appIsDark
     }
 }
