@@ -7,7 +7,11 @@
 #   D. accents and capitals are folded ("Barnabé" -> barnabe) and a repeated name is checked once;
 #   E. names read from stdin: first tab-separated column, blank lines and # comments skipped;
 #   F. an invalid name ("jean pierre") exits 2 before any request reaches the registry;
-#   G. a 429 asking to wait a day (Retry-After 85765) gives "unknown" at once, without waiting.
+#   G. a 429 asking to wait a day (Retry-After 85765) gives "unknown" at once, without waiting
+#      (run under a 15 s watchdog, so a regression fails instead of sleeping a day);
+#   H. a reply that is not HTTP at all (bad status line) gives "unknown" and exit 1, not a crash;
+#   I. letters with no accent to strip are transliterated (Bjørn -> bjorn, Mirosław -> miroslaw,
+#      Ægir -> aegir, Gauß -> gauss) instead of refusing the whole list.
 # Usage: scripts/treelab/test-domain-check.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -24,11 +28,13 @@ failures=0
 pass() { echo "ok: $*"; }
 fail() { echo "FAIL: $*" >&2; failures=$((failures + 1)); }
 expect() { local label="$1"; shift; if "$@"; then pass "$label"; else fail "$label"; fi; }
+no_traceback() { ! grep -q Traceback "$1"; }
 
 # The fake registry. .com: GET /com/<label>.com answers the RDAP code of the table. .ai: a whois
 # query "<label>.ai" answers "Domain Name: ..." (taken) or "Domain not found." (free). Every query
 # is logged. "lent" first gets a 429 (.com) and a rate-limit text (.ai), then its real answer;
-# "panne" always gets 500 for .com; "quota" always gets 429 with Retry-After 85765 for .com.
+# "panne" always gets 500 for .com; "quota" always gets 429 with Retry-After 85765 for .com;
+# "casse" always gets a line that is not HTTP for .com.
 cat >"$WORK/registry.py" <<'PY'
 import http.server, os, socketserver, sys, threading
 com = {"alpha": 200, "bravo": 404, "lent": 404, "panne": 500, "barnabe": 404, "quota": 429}
@@ -53,6 +59,9 @@ class Rdap(http.server.BaseHTTPRequestHandler):
         domain = self.path.strip("/").split("/")[-1]
         label = domain.rsplit(".", 1)[0]
         log(f"com {domain}")
+        if label == "casse":
+            self.wfile.write(b"NOT-HTTP\r\n\r\n")
+            return
         code = com.get(label, 404)
         if label == "lent" and first_time(("com", label)):
             code = 429
@@ -152,15 +161,37 @@ expect "F: an invalid name exits 2 (rc $RC)" test "$RC" -eq 2
 expect "F: the error names the invalid name" grep -q 'jean pierre' "$WORK/invalid.err"
 expect "F: no request reached the registry" test "$(($(wc -l <"$WORK/requests.log")))" -eq "$before"
 
-# G: a registry asking to wait a day
+# G: a registry asking to wait a day (watchdog: killed after 15 s, which fails the timing check)
 started=$SECONDS
-run quota quota
+set +e
+python3 "$SCRIPT" quota >"$WORK/quota.out" 2>"$WORK/quota.err" &
+check_pid=$!
+( sleep 15; kill "$check_pid" 2>/dev/null ) &
+watchdog_pid=$!
+wait "$check_pid"; RC=$?
+kill "$watchdog_pid" 2>/dev/null; wait "$watchdog_pid" 2>/dev/null
+set -e
 elapsed=$((SECONDS - started))
 expect "G: a day-long Retry-After exits 1 (rc $RC)" test "$RC" -eq 1
 expect "G: quota.com unknown, quota.ai free" \
   test "$(row "$WORK/quota.out" quota)" = "$(printf 'quota\tunknown\tfree')"
 expect "G: no wait for the day-long Retry-After (${elapsed} s, one .com request)" \
   test "$elapsed" -lt 10 -a "$(grep -c '^com quota.com$' "$WORK/requests.log")" -eq 1
+
+# H: a reply that is not HTTP
+run casse casse
+expect "H: a bad status line exits 1 (rc $RC)" test "$RC" -eq 1
+expect "H: casse.com unknown, casse.ai free" \
+  test "$(row "$WORK/casse.out" casse)" = "$(printf 'casse\tunknown\tfree')"
+expect "H: no traceback on stderr" no_traceback "$WORK/casse.err"
+
+# I: letters with no decomposition
+run translit Bjørn Mirosław Ægir Gauß
+expect "I: transliterated names exit 0 (rc $RC)" test "$RC" -eq 0
+expect "I: Bjørn -> bjorn" grep -q "$(printf '^Bjørn\tbjorn\t')" "$WORK/translit.out"
+expect "I: Mirosław -> miroslaw" grep -q "$(printf '^Mirosław\tmiroslaw\t')" "$WORK/translit.out"
+expect "I: Ægir -> aegir" grep -q "$(printf '^Ægir\taegir\t')" "$WORK/translit.out"
+expect "I: Gauß -> gauss" grep -q "$(printf '^Gauß\tgauss\t')" "$WORK/translit.out"
 
 if ((failures > 0)); then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all domain-check tests pass"
