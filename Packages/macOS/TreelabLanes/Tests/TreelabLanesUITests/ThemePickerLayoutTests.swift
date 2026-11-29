@@ -19,4 +19,18 @@ import Testing
         let columns = Self.columns(width: content, minimum: ThemePicker.cardMinimum(size), spacing: size.cardSpacing)
         #expect(columns >= 4, "\(Int(window)) points: \(columns) columns in \(content) points")
     }
+
+    /// Seen 2026-11-29 at 1512×993: Appearance made five columns, the four themes left an empty
+    /// column on the right while the cards below run to the edge.
+    @Test("the four themes fill exactly one row, in the welcome and in Appearance, at both sizes", arguments: [CGFloat(1280), 1512])
+    func fourColumnsEverywhere(window: CGFloat) {
+        let size = AccountScreenSize(width: window)
+        let welcome = window - size.leftColumn - 1 - 2 * size.padding
+        // Appearance: the settings window less its navigation, the divider and the page's paddings.
+        let appearance = window - size.navigation - 1 - 2 * size.padding
+        for (place, width) in [("welcome", welcome), ("Appearance", appearance)] {
+            let columns = Self.columns(width: width, minimum: ThemePicker.cardMinimum(size), spacing: size.cardSpacing)
+            #expect(columns == 4, "\(place), \(Int(window)) points: \(columns) columns in \(width) points")
+        }
+    }
 }
