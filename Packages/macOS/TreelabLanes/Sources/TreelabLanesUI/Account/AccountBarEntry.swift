@@ -18,8 +18,10 @@ public struct AccountBarEntry: View {
     /// Font size of the second line.
     public static let subtitleFontSize: CGFloat = 10
 
-    /// The theme role drawn under the entry's text, if any.
-    public static let surface: ThemeRole? = nil
+    /// The theme role drawn under the entry's text, as under Ginkgo's entry above it: cmux's sidebar
+    /// behind keeps its own dark color whatever the theme (seen 2026-11-29 in Douce light, the title in
+    /// dark ink on the dark sidebar). Drawn opaque, so the contrast checked by the theme reader is the one seen.
+    public static let surface: ThemeRole? = .card
 
     /// Width left to the second line in a sidebar of `sidebarWidth` points: outer and inner
     /// paddings, the Treelab mark, the gear and the spacings between them.
@@ -62,6 +64,12 @@ public struct AccountBarEntry: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: Self.height - 8, maxHeight: Self.height - 8, alignment: .leading)
+            .background {
+                if let surface = Self.surface {
+                    RoundedRectangle(cornerRadius: palette.radius(6)).fill(palette.color(surface))
+                    RoundedRectangle(cornerRadius: palette.radius(6)).stroke(palette.line)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
