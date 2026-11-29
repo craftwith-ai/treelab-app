@@ -777,7 +777,7 @@ struct AppearanceSettingsSection: View {
 
     var body: some View {
         HUDCard(title: text.appearanceCardTheme) {
-            HUDNote(text: ThemeText().stepDetail)
+            HUDNote(text: ThemeText().settingsDetail)
         }
         ThemePicker()
         ThemeInstallCard()

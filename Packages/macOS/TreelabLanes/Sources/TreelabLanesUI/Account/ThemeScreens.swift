@@ -22,6 +22,8 @@ struct ThemeText: Sendable {
     var stepTitle: String { t("treelab.theme.step.title", "Choose your style") }
     /// « Tout l'écran change aussitôt. Tu pourras en changer dans Apparence. »
     var stepDetail: String { t("treelab.theme.step.detail", "Everything on screen changes at once. You can change it later in Appearance.") }
+    /// « Tout l'écran change aussitôt. » (Apparence : on y est déjà, pas de renvoi vers elle)
+    var settingsDetail: String { t("treelab.theme.settings.detail", "Everything on screen changes at once.") }
     /// « Ton style »
     var overviewStyle: String { t("treelab.welcome.overview.style", "Your style") }
     /// « Quatre thèmes, en clair ou en sombre. »
