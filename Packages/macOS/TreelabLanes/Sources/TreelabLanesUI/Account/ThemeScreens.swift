@@ -116,7 +116,7 @@ struct ThemePicker: View {
     /// The narrowest a theme card gets: the welcome's step column holds the four built-in themes
     /// on one row at both sizes.
     static func cardMinimum(_ size: AccountScreenSize) -> CGFloat {
-        size.isLarge ? 230 : 190
+        size.isLarge ? 210 : 190
     }
 
     var body: some View {
@@ -140,12 +140,16 @@ struct ThemePicker: View {
     private func modes(of chosen: ResolvedTheme) -> some View {
         HUDCard(title: text.modeTitle) {
             if chosen.theme.offeredModes.count > 1 {
-                ForEach([ThemeModeChoice.system, .light, .dark], id: \.self) { mode in
-                    HUDChoiceRow(name: name(of: mode), detail: mode == .system ? text.modeSystemDetail : "",
-                                 isSelected: center.choice.mode == mode) {
-                        center.choose(ThemeChoice(themeID: chosen.theme.id, accentID: center.choice.accentID, mode: mode))
+                // Side by side, so the accents stay above the welcome's bottom bar at 1280×800.
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach([ThemeModeChoice.system, .light, .dark], id: \.self) { mode in
+                        HUDChoiceRow(name: name(of: mode), detail: mode == .system ? text.modeSystemDetail : "",
+                                     isSelected: center.choice.mode == mode, fillsHeight: true) {
+                            center.choose(ThemeChoice(themeID: chosen.theme.id, accentID: center.choice.accentID, mode: mode))
+                        }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 HUDNote(text: text.modeOnly(chosen.theme.principalMode == .dark ? text.modeDark : text.modeLight))
             }

@@ -101,6 +101,8 @@ struct HUDChoiceRow: View {
     var detail: String = ""
     let isSelected: Bool
     var isAvailable = true
+    /// Side by side with other choices: grow to the tallest of the row.
+    var fillsHeight = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accountScreenSize) private var size
@@ -133,6 +135,7 @@ struct HUDChoiceRow: View {
                 Spacer(minLength: 0)
             }
             .padding(10)
+            .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
             .background(isSelected ? palette.cardRaised : Color.clear, in: RoundedRectangle(cornerRadius: palette.radius(5)))
             .overlay(RoundedRectangle(cornerRadius: palette.radius(5)).stroke(isSelected ? palette.accent.opacity(0.8) : palette.line))
             .contentShape(Rectangle())
