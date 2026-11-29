@@ -266,7 +266,7 @@ public final class TreelabAccountCenter {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Shows the welcome on `step` (1 to 4).
+    /// Shows the welcome on `step` (1 to ``TreelabWelcomeView/stepCount``).
     /// - Parameter step: the step to show.
     public func showWelcome(step: Int = 1) {
         state.welcomeStep = min(max(step, 1), TreelabWelcomeView.stepCount)

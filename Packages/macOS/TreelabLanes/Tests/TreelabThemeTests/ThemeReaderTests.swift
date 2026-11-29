@@ -184,3 +184,34 @@ struct BuiltInThemeTests {
         }
     }
 }
+
+/// The two example files of `Packages/macOS/TreelabLanes/Examples`, given to try "Install a theme…".
+@Suite("Example theme files")
+struct ExampleThemeTests {
+    static func example(_ name: String) throws -> Data {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Examples", isDirectory: true)
+        return try Data(contentsOf: folder.appendingPathComponent("\(name).\(TreelabTheme.fileExtension)"))
+    }
+
+    @Test("Forest is a valid theme, dark and light, that no built-in theme shadows")
+    func forestIsValid() throws {
+        let theme = try ThemeReader.read(Self.example("foret"))
+        #expect(theme.id == "exemple.foret")
+        #expect(theme.offeredModes == [.dark, .light])
+        #expect(!ThemeLibrary.builtInThemes().contains { $0.id == theme.id })
+    }
+
+    @Test("Mist is refused: its secondary text is too faint on the light background")
+    func mistIsRefused() throws {
+        do {
+            _ = try ThemeReader.read(Self.example("brume"))
+            Issue.record("Mist was accepted")
+        } catch let ThemeRefusal.lowContrast(problem) {
+            #expect(problem.mode == .light)
+            #expect(problem.foreground == .textSecondary)
+            #expect(problem.needed == 4.5)
+        }
+    }
+}

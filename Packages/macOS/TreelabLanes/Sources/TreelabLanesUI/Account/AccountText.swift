@@ -329,14 +329,6 @@ struct AccountText: Sendable {
     var appearanceCardTheme: String { t("treelab.appearance.card.theme", "THEME") }
     /// « · choisi »
     var appearanceSelected: String { t("treelab.appearance.selected", "· selected") }
-    /// « Traits lumineux sur fond nuit, mouvement léger. »
-    var appearanceHudDetail: String { t("treelab.appearance.hud.detail", "Bright lines on a night background, light motion.") }
-    /// « Noir »
-    var appearanceBlack: String { t("treelab.appearance.black", "Black") }
-    /// « · bientôt »
-    var appearanceSoon: String { t("treelab.appearance.soon", "· soon") }
-    /// « Plus sobre, plus noir. Il arrive dans une prochaine version. »
-    var appearanceBlackDetail: String { t("treelab.appearance.black.detail", "Plainer, darker. It comes in a future version.") }
     /// « MOUVEMENT »
     var appearanceCardMotion: String { t("treelab.appearance.card.motion", "MOTION") }
     /// « Suit le réglage du Mac »

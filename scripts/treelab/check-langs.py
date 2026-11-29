@@ -2,7 +2,9 @@
 """Checks that every Treelab text is translated in every language the app ships.
 
 The languages are those of the app's main catalogue (Resources/Localizable.xcstrings). Checked keys:
-- every key of the Treelab catalogue(s) given with --catalog (default: the TreelabLanesUI catalogue);
+- every key of the Treelab catalogue(s) given with --catalog (default: the TreelabLanesUI catalogue), and every
+  key its package's Swift code asks for (`String(localized: "…"` or `t("…"`) that the catalogue lacks: such a
+  text shows its English default in every language;
 - with --new-since <rev>, the keys of Resources/Localizable.xcstrings that did not exist at <rev>
   (upstream's own gaps stay out: they are not Treelab's texts).
 A key counts as translated in a language when it has a non-empty stringUnit there, or plural or
@@ -27,6 +29,15 @@ DEFAULT = ROOT / "Packages/macOS/TreelabLanes/Sources/TreelabLanesUI/Resources/L
 VOUS = re.compile(r"\b(vous|votre|vos)\b", re.IGNORECASE)
 # A narrow no-break space before an inserted value (not right after «), or a breakable space after a number.
 FRENCH_SPACE = re.compile(r"(?<!«)\u202f%|%(?:\d+\$)?lld [^\W\d]")
+# A text key in Swift code: `String(localized: "key"` or a `t("key"` helper.
+CODE_KEY = re.compile(r'(?:String\(localized:|\bt\()\s*"([^"\\]+)"')
+
+
+def code_keys(catalog_path):
+    """Keys asked for by the Swift sources next to a package catalogue (Sources/<Target>/Resources/x.xcstrings)."""
+    target = catalog_path.resolve().parent.parent
+    return {match.group(1) for swift in sorted(target.rglob("*.swift"))
+            for match in CODE_KEY.finditer(swift.read_text())}
 
 
 def units(node):
@@ -59,10 +70,14 @@ def main():
                         for lang in (entry.get("localizations") or {})})
     checked = []  # (catalog name, key, entry)
     for path in args.catalog or [DEFAULT]:
-        for key, entry in json.loads(path.read_text())["strings"].items():
+        strings = json.loads(path.read_text())["strings"]
+        name = path.name if path != DEFAULT else "TreelabLanesUI"
+        for key, entry in strings.items():
             if entry.get("shouldTranslate") is False:
                 continue
-            checked.append((path.name if path != DEFAULT else "TreelabLanesUI", key, entry))
+            checked.append((name, key, entry))
+        for key in sorted(code_keys(path) - set(strings)):
+            checked.append((name, key, {}))
     if args.new_since:
         old = subprocess.run(["git", "-C", str(ROOT), "show", f"{args.new_since}:Resources/Localizable.xcstrings"],
                              check=True, capture_output=True, text=True).stdout
