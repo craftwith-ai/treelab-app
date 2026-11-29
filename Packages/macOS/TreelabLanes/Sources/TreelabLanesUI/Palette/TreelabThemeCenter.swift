@@ -32,6 +32,7 @@ public final class TreelabThemeCenter {
     private var library: ThemeLibrary
     private var store: ThemeChoiceStore?
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
+    @ObservationIgnored private var macThemeObserver: (any NSObjectProtocol)?
 
     /// Creates a center.
     /// - Parameters:
@@ -115,6 +116,12 @@ public final class TreelabThemeCenter {
         appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance, options: [.new]) { _, _ in
             Task { @MainActor in TreelabThemeCenter.shared.systemAppearanceChanged(isDark: TreelabThemeCenter.macIsDark()) }
         }
+        // When the app forces its own Light/Dark, its appearance no longer moves with the Mac's: the Mac says so here.
+        macThemeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in TreelabThemeCenter.shared.systemAppearanceChanged(isDark: TreelabThemeCenter.macIsDark()) }
+        }
         systemAppearanceChanged(isDark: Self.macIsDark())
     }
 
@@ -136,6 +143,8 @@ public final class TreelabThemeCenter {
     ///   - appIsDark: the app's live appearance.
     ///   - macInterfaceStyle: the Mac's `AppleInterfaceStyle` (`"Dark"`, or `nil` in light).
     static func macIsDark(appForcesAppearance: Bool, appIsDark: Bool, macInterfaceStyle: String?) -> Bool {
-        appIsDark
+        // Not forced, the app's live appearance is the Mac's and stays fresh on scripted changes.
+        guard appForcesAppearance else { return appIsDark }
+        return macInterfaceStyle?.caseInsensitiveCompare("Dark") == .orderedSame
     }
 }

@@ -28,7 +28,7 @@ public struct StatusGlyph: View {
         ZStack {
             switch status {
             case .working:
-                Circle().fill(palette.accent)
+                Circle().fill(palette.working)
             case .waitingForYou:
                 Circle().stroke(palette.waiting, lineWidth: max(1, size / 6))
                 Circle().fill(palette.waiting).padding(size * 0.28)

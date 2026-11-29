@@ -10,9 +10,9 @@ public enum ThemeReader {
     /// The contrast rules, checked for every mode and every accent.
     static let rules: [(foreground: [ThemeRole], on: [ThemeRole], needed: Double)] = [
         ([.text], [.background, .bar, .card, .cardRaised, .buttonFill], 4.5),
-        ([.textSecondary], [.background, .bar, .card, .cardRaised], 4.5),
+        ([.textSecondary], [.background, .bar, .card, .cardRaised, .buttonFill], 4.5),
         ([.onAccent], [.accent], 4.5),
-        ([.accent, .working, .waiting, .stopped, .error, .lineBright], [.background, .bar, .card, .cardRaised], 3),
+        ([.accent, .working, .waiting, .stopped, .error, .lineBright], [.background, .bar, .card, .cardRaised, .buttonFill], 3),
     ]
 
 
