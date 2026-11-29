@@ -20,12 +20,12 @@ A name repeated after folding is checked once. Exit: 0 every answer known, 1 at 
 2 invalid name or usage (nothing asked).
 
 Environment (tests): DOMAIN_CHECK_COM_URL (RDAP prefix the domain is appended to),
-DOMAIN_CHECK_AI_WHOIS (host:port), DOMAIN_CHECK_WAIT (seconds before a retry, default 2),
-DOMAIN_CHECK_JOBS (parallel queries, default 4).
+DOMAIN_CHECK_AI_WHOIS (host:port), DOMAIN_CHECK_WAIT (seconds before a retry, default 2).
 """
 
 from __future__ import annotations
 
+import http.client
 import os
 import re
 import socket
@@ -39,15 +39,20 @@ from concurrent.futures import ThreadPoolExecutor
 COM_RDAP = os.environ.get("DOMAIN_CHECK_COM_URL", "https://rdap.verisign.com/com/v1/domain/")
 AI_WHOIS = os.environ.get("DOMAIN_CHECK_AI_WHOIS", "whois.nic.ai:43")
 WAIT = float(os.environ.get("DOMAIN_CHECK_WAIT", "2"))
-JOBS = max(1, int(os.environ.get("DOMAIN_CHECK_JOBS", "4")))
+JOBS = 4  # parallel queries: few at a time, registries limit the rate
 ATTEMPTS = 4
 LONGEST_WAIT = 60  # a registry asking to wait longer than this is answered "unknown" at once
 LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+# letters NFKD does not decompose into a base letter and an accent
+TRANSLIT = str.maketrans({
+    "ø": "o", "Ø": "O", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ß": "ss", "ẞ": "SS",
+    "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH",
+})
 
 
 def fold(name: str) -> str:
-    """'Barnabé' -> 'barnabe': accents removed, lower case, nothing else changed."""
-    decomposed = unicodedata.normalize("NFKD", name.strip())
+    """'Barnabé' -> 'barnabe', 'Bjørn' -> 'bjorn': accents removed, letters transliterated, lower case."""
+    decomposed = unicodedata.normalize("NFKD", name.strip().translate(TRANSLIT))
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
@@ -72,7 +77,7 @@ def ask_com(label: str) -> str:
             if retry_after.isdigit() and int(retry_after) > LONGEST_WAIT:
                 return "unknown"
             pause(attempt, float(retry_after) if retry_after.isdigit() else None)
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
             pause(attempt)
     return "unknown"
 
