@@ -57,7 +57,7 @@ private struct SettingsHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(text.settingsHeader).font(.system(size: size.heading, weight: .bold)).tracking(3)
+            Text(text.settingsHeader).font(palette.titleFont(size: size.heading, weight: .bold)).tracking(3)
                 .accessibilityAddTraits(.isHeader)
             Text(SettingsNavigation.name(section)).font(.system(size: size.body)).foregroundStyle(palette.textSecondary)
             Spacer(minLength: 12)

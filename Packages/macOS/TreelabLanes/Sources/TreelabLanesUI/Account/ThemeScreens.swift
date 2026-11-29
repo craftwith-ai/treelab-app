@@ -116,7 +116,7 @@ struct ThemePicker: View {
     /// The narrowest a theme card gets: the welcome's step column holds the four built-in themes
     /// on one row at both sizes.
     static func cardMinimum(_ size: AccountScreenSize) -> CGFloat {
-        size.isLarge ? 210 : 190
+        size.isLarge ? 216 : 190
     }
 
     var body: some View {
@@ -161,7 +161,8 @@ struct ThemePicker: View {
         if !chosen.theme.accents.isEmpty {
             HUDCard(title: text.accentTitle) {
                 HUDNote(text: text.accentDetail)
-                HStack(spacing: 10) {
+                // Top-aligned: a name on two lines must not lift its swatch above the others.
+                HStack(alignment: .top, spacing: 10) {
                     ForEach(chosen.theme.accents) { accent in
                         AccentSwatch(name: accent.names.text(for: ThemeText.language),
                                      color: Color(chosen.theme.palette(mode: chosen.mode, accentID: accent.id)[.accent]),
