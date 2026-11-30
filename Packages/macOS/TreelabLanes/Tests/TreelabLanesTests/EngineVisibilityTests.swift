@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+
+@testable import TreelabLanes
+
+@Suite("Hidden mode of the engine (lot 23)")
+struct EngineVisibilityTests {
+    @Test("only an exact --hidden argument after the program path asks for a hidden launch")
+    func hiddenArgument() {
+        #expect(EngineVisibility.launchedHidden(arguments: ["/A/Treelab.app/Contents/MacOS/Treelab", "--hidden"]))
+        #expect(EngineVisibility.launchedHidden(arguments: ["/A/Treelab", "-NSQuitAlwaysKeepsWindows", "NO", "--hidden"]))
+        #expect(!EngineVisibility.launchedHidden(arguments: ["/A/Treelab"]))
+        #expect(!EngineVisibility.launchedHidden(arguments: []))
+        #expect(!EngineVisibility.launchedHidden(arguments: ["/A/Treelab", "--hiddenx"]))
+        #expect(!EngineVisibility.launchedHidden(arguments: ["/A/Treelab", "-hidden"]))
+        #expect(!EngineVisibility.launchedHidden(arguments: ["--hidden"]), "the program path itself is not an argument")
+    }
+
+    @Test("the always-visible setting is off unless stored as true")
+    func alwaysVisibleSetting() throws {
+        let suite = "EngineVisibilityTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(!EngineVisibility.alwaysVisible(in: defaults))
+        defaults.set(true, forKey: EngineVisibility.alwaysVisibleDefaultsKey)
+        #expect(EngineVisibility.alwaysVisible(in: defaults))
+        defaults.set(false, forKey: EngineVisibility.alwaysVisibleDefaultsKey)
+        #expect(!EngineVisibility.alwaysVisible(in: defaults))
+        #expect(EngineVisibility.alwaysVisibleDefaultsKey == "treelabEngineAlwaysVisible")
+    }
+
+    /// Every combination of the four inputs, against the rules decided by Alex on 2026-11-30, written here
+    /// independently of the type: hidden = launched hidden and not always visible; hidden shows no menu bar icon,
+    /// no window at launch, a Dock icon only while the terminal is shown, and closing or quitting hides; otherwise
+    /// upstream's behavior is untouched (Dock icon unless "menu bar only", menu bar icon per upstream settings).
+    @Test("every input combination follows the decided rules", arguments: 0..<32)
+    func table(_ index: Int) {
+        let launchedHidden = index & 1 != 0
+        let alwaysVisible = index & 2 != 0
+        let terminalShown = index & 4 != 0
+        let menuBarOnly = index & 8 != 0
+        let showsMenuBarExtra = index & 16 != 0
+        let visibility = EngineVisibility(
+            launchedHidden: launchedHidden,
+            alwaysVisible: alwaysVisible,
+            terminalShown: terminalShown,
+            upstreamMenuBarOnly: menuBarOnly,
+            upstreamShowsMenuBarExtra: showsMenuBarExtra
+        )
+        let hidden = launchedHidden && !alwaysVisible
+        #expect(visibility.mode == (hidden ? .hidden : .visible))
+        if hidden {
+            #expect(visibility.showsDockIcon == terminalShown)
+            #expect(!visibility.showsMenuBarIcon)
+            #expect(!visibility.showsWindowsAtLaunch)
+            #expect(visibility.closeHidesTerminal)
+        } else {
+            #expect(visibility.showsDockIcon == !menuBarOnly)
+            #expect(visibility.showsMenuBarIcon == (menuBarOnly || showsMenuBarExtra))
+            #expect(visibility.showsWindowsAtLaunch)
+            #expect(!visibility.closeHidesTerminal)
+        }
+    }
+
+    @Test("in hidden mode ⌘Q hides; a stop message or the end of the macOS session quits")
+    func quitDecision() {
+        let hidden = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: true)
+        #expect(hidden.quitDecision(stopRequested: false, sessionEnding: false) == .hideTerminal)
+        #expect(hidden.quitDecision(stopRequested: true, sessionEnding: false) == .quit)
+        #expect(hidden.quitDecision(stopRequested: false, sessionEnding: true) == .quit)
+
+        let visible = EngineVisibility(launchedHidden: true, alwaysVisible: true, terminalShown: true)
+        #expect(visible.quitDecision(stopRequested: false, sessionEnding: false) == .quit)
+        let normal = EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: false)
+        #expect(normal.quitDecision(stopRequested: false, sessionEnding: false) == .quit)
+    }
+
+    @Test("the status answer is stable JSON with snake_case keys and contract 1")
+    func statusJSON() throws {
+        let visibility = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: false)
+        let status = visibility.status(pid: 4242)
+        let text = try #require(String(data: status.jsonData(), encoding: .utf8))
+        #expect(text == #"{"always_visible":false,"contract":1,"dock_icon":false,"launched_hidden":true,"menu_bar_icon":false,"mode":"hidden","pid":4242,"terminal_shown":false}"#)
+
+        let shown = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: true).status(pid: 7)
+        #expect(shown.mode == .hidden)
+        #expect(shown.dockIcon)
+        #expect(shown.terminalShown)
+        let decoded = try JSONDecoder().decode(EngineStatus.self, from: shown.jsonData())
+        #expect(decoded == shown)
+    }
+}

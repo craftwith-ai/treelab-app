@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Checks the engine's hidden mode (engine contract v1, lot 23) against a built Treelab, one phase at a time,
+# so a person or a computer-use tool can close the window or press ⌘Q between two phases.
+#
+#   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
+#                 ping -> PONG, engine status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
+#   open          engine open-terminal: a window on screen, the app in front, a Dock icon; records pid and terminals.
+#   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals.
+#   always        always-visible on: Dock icon, window, mode visible; off: mode hidden again (setting restored).
+#   stop          engine stop: rc 0, the process gone within 10 s.
+#   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
+#   all           hidden, open, always, stop, normal, stop (no close/⌘Q in between: done by hand).
+#
+# Usage: scripts/treelab/hidden-mode-check.sh [--app path/to/Treelab.app] <phase>
+# Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
+# Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+APP="$ROOT/build/treelab/Treelab.app"
+BUNDLE_ID="sh.treelab.app"
+STATE_DIR="$(perl -e 'print((getpwuid($<))[7])')/.local/state/treelab"
+WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
+PHASE=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --app) APP="${2:?--app needs a value}"; shift 2 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    hidden|open|hidden-again|always|stop|normal|all) PHASE="$1"; shift ;;
+    *) echo "error: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[[ -n "$PHASE" ]] || { echo "error: name a phase (see --help)" >&2; exit 2; }
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "ok: $*"; }
+
+CLI="$APP/Contents/Resources/bin/cmux"
+[[ -x "$CLI" ]] || fail "no bundled CLI at $CLI"
+id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+[[ "$id" == "$BUNDLE_ID" ]] || fail "refusing: $APP is '$id', not $BUNDLE_ID"
+mkdir -p "$WORK"
+
+# The presence probe, built once per source version.
+PROBE_SRC="$ROOT/scripts/treelab/probe/app-presence.swift"
+PROBE="$WORK/app-presence-$(shasum -a 256 "$PROBE_SRC" | cut -c1-12)"
+if [[ ! -x "$PROBE" ]]; then
+  env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$PROBE_SRC" -o "$PROBE" >/dev/null \
+    || fail "cannot build the presence probe"
+fi
+
+presence() { "$PROBE" "$BUNDLE_ID"; }
+field() { sed -nE "s/.*(^| )$1=([^ ]+).*/\\2/p" <<<"$2" | head -1; }
+
+socket_path() {
+  local socket
+  socket="$(head -1 "$STATE_DIR/last-socket-path" 2>/dev/null || echo "$STATE_DIR/treelab.sock")"
+  case "$socket" in
+    */.local/state/cmux/*|/tmp/cmux*|/private/tmp/cmux*|*"/Application Support/cmux/"*)
+      fail "refusing: $socket is a cmux socket path" ;;
+  esac
+  echo "$socket"
+}
+
+# The Treelab CLI in a scrubbed environment: nothing inherited from the user's cmux.
+tl() {
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" \
+    CMUX_SOCKET_PATH="$(socket_path)" "$CLI" "$@"
+}
+
+json_field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]]; print(str(v).lower() if isinstance(v,bool) else v)' "$1"; }
+
+status_field() { tl engine status | json_field "$1"; }
+
+terminals() { tl tree --all 2>/dev/null | grep -oE '(workspace|surface):[0-9A-Za-z-]+' | sort | shasum -a 256 | cut -c1-16; }
+
+wait_ready() {
+  local i
+  for i in $(seq 1 60); do
+    if [[ "$(tl ping 2>/dev/null || true)" == "PONG" ]]; then return 0; fi
+    sleep 0.5
+  done
+  fail "Treelab does not answer ping within 30 s"
+}
+
+wait_for() { # <seconds> <command...>: retries until the command succeeds
+  local seconds="$1" i; shift
+  for i in $(seq 1 $((seconds * 4))); do
+    if "$@"; then return 0; fi
+    sleep 0.25
+  done
+  return 1
+}
+
+expect_presence() { # <policy> <windows: 0|some> [active]
+  local line policy windows active
+  line="$(presence)"
+  [[ "$line" != "running=0" ]] || fail "Treelab is not running"
+  [[ "$(wc -l <<<"$line" | tr -d ' ')" == "1" ]] || fail "more than one Treelab runs: $line"
+  policy="$(field policy "$line")"; windows="$(field windows "$line")"; active="$(field active "$line")"
+  [[ "$policy" == "$1" ]] || { echo "  presence: $line" >&2; return 1; }
+  if [[ "$2" == "0" ]]; then [[ "$windows" == "0" ]] || { echo "  presence: $line" >&2; return 1; }
+  else [[ "$windows" -ge 1 ]] || { echo "  presence: $line" >&2; return 1; }; fi
+  if [[ "${3:-}" == "active" ]]; then [[ "$active" == "1" ]] || { echo "  presence: $line" >&2; return 1; }; fi
+  return 0
+}
+
+pid_now() { field pid "$(presence)"; }
+
+phase_hidden() {
+  [[ "$(presence)" == "running=0" ]] || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
+  local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open -g -j "$APP" --args --hidden
+  wait_for 30 test "$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)" -gt "$before" \
+    || fail "Treelab did not write a new socket path within 30 s"
+  wait_ready
+  sleep 3 # a late window or Dock icon would show up by now
+  expect_presence accessory 0 || fail "hidden launch: expected no Dock icon (accessory) and no window on screen"
+  ok "hidden launch: no Dock icon, no window on screen (pid $(pid_now))"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "engine status: mode is not hidden"
+  [[ "$(status_field menu_bar_icon)" == "false" ]] || fail "engine status: a menu bar icon is shown"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false"
+  [[ "$(status_field pid)" == "$(pid_now)" ]] || fail "engine status: pid differs from the running app"
+  ok "engine status: mode hidden, no Dock icon, no menu bar icon, same pid"
+}
+
+phase_open() {
+  local answer; answer="$(tl engine open-terminal)" || fail "engine open-terminal failed"
+  [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
+  wait_for 10 expect_presence regular some active || fail "open-terminal: expected a Dock icon, a window on screen, the app in front"
+  ok "open-terminal: window on screen, app in front, Dock icon"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  [[ "$(status_field dock_icon)" == "true" ]] || fail "engine status: dock_icon is not true while shown"
+  ok "recorded pid $(cat "$WORK/pid") and terminals $(cat "$WORK/terminals")"
+}
+
+phase_hidden_again() {
+  [[ -s "$WORK/pid" ]] || fail "run the open phase first"
+  wait_for 10 expect_presence accessory 0 || fail "after close or ⌘Q: expected no Dock icon and no window on screen"
+  [[ "$(pid_now)" == "$(cat "$WORK/pid")" ]] || fail "the engine was restarted or quit (pid $(pid_now), was $(cat "$WORK/pid"))"
+  [[ "$(terminals)" == "$(cat "$WORK/terminals")" ]] || fail "the terminals changed while hiding"
+  [[ "$(status_field terminal_shown)" == "false" ]] || fail "engine status: terminal_shown is not false"
+  ok "hidden again: same pid, same terminals, no window, no Dock icon"
+}
+
+phase_always() {
+  local previous; previous="$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || echo absent)"
+  local answer; answer="$(tl engine always-visible on)" || fail "engine always-visible on failed"
+  [[ "$(json_field mode <<<"$answer")" == "visible" ]] || fail "always-visible on: mode is not visible ($answer)"
+  wait_for 10 expect_presence regular some || fail "always-visible on: expected a Dock icon and a window"
+  [[ "$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null)" == "1" ]] || fail "the setting was not stored"
+  ok "always-visible on: mode visible, Dock icon, window, setting stored"
+  answer="$(tl engine always-visible off)" || fail "engine always-visible off failed"
+  [[ "$(json_field mode <<<"$answer")" == "hidden" ]] || fail "always-visible off: mode is not hidden ($answer)"
+  ok "always-visible off: mode hidden again"
+  case "$previous" in
+    absent) defaults delete "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || true ;;
+    1) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true ;;
+    *) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool false ;;
+  esac
+}
+
+phase_stop() {
+  local pid; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "Treelab is not running"
+  tl engine stop >/dev/null || fail "engine stop failed"
+  wait_for 10 test "$(presence)" == "running=0" || fail "the engine still runs 10 s after engine stop"
+  ok "engine stop: process $pid gone"
+}
+
+phase_normal() {
+  [[ "$(presence)" == "running=0" ]] || fail "a Treelab already runs: quit it first"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open -g "$APP"
+  wait_ready
+  wait_for 15 expect_presence regular some || fail "normal launch: expected a Dock icon and a window on screen"
+  [[ "$(status_field mode)" == "visible" ]] || fail "normal launch: mode is not visible"
+  [[ "$(status_field launched_hidden)" == "false" ]] || fail "normal launch: launched_hidden is not false"
+  ok "normal launch: Dock icon, window on screen, mode visible"
+}
+
+case "$PHASE" in
+  hidden) phase_hidden ;;
+  open) phase_open ;;
+  hidden-again) phase_hidden_again ;;
+  always) phase_always ;;
+  stop) phase_stop ;;
+  normal) phase_normal ;;
+  all) phase_hidden; phase_open; phase_always; phase_stop; phase_normal; phase_stop ;;
+esac
+echo "PASS: $PHASE"
