@@ -84,7 +84,7 @@ def rdap_owner(body: bytes) -> tuple[str, str]:
     registrar, the date of the "registration" event; "-" for what the record lacks."""
     try:
         record = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return NONE, NONE
 
     def pick(read) -> str:
@@ -111,14 +111,17 @@ def whois_field(reply: str, key: str) -> str:
     return NONE
 
 
-def ask_com(label: str) -> Answer:
-    """free | taken | unknown for <label>.com, retrying on 429, 5xx and network errors."""
+def ask_com(label: str, owner: bool = False) -> Answer:
+    """free | taken | unknown for <label>.com, retrying on 429, 5xx and network errors. The status
+    alone says taken; only owner reads the record's body, so a body cut short is retried there."""
     request = urllib.request.Request(f"{COM_RDAP}{label}.com", headers={"Accept": "application/rdap+json"})
     for attempt in range(ATTEMPTS):
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
                 if response.status != 200:
                     return UNKNOWN
+                if not owner:
+                    return ("taken", NONE, NONE)
                 return ("taken", *rdap_owner(response.read()))
         except urllib.error.HTTPError as error:
             if error.code == 404:
@@ -156,7 +159,7 @@ def ask_ai(label: str) -> Answer:
     return UNKNOWN
 
 
-ASK = {"com": ask_com, "ai": ask_ai}
+TLDS = ("com", "ai")
 
 
 def read_names(argv: list[str]) -> list[str]:
@@ -197,20 +200,21 @@ def main(argv: list[str]) -> int:
 
     with ThreadPoolExecutor(max_workers=JOBS) as pool:
         answers = {
-            (label, tld): pool.submit(ASK[tld], label) for _, label in pairs for tld in ASK
+            (label, tld): pool.submit(ask_com, label, owner) if tld == "com" else pool.submit(ask_ai, label)
+            for _, label in pairs for tld in TLDS
         }
         unknown = 0
         if owner:
             print("name\tlabel\ttld\tstatus\tregistrar\tcreated")
             for name, label in pairs:
-                for tld in ASK:
+                for tld in TLDS:
                     status, registrar, created = answers[(label, tld)].result()
                     unknown += status == "unknown"
                     print(f"{name}\t{label}\t{tld}\t{status}\t{registrar}\t{created}")
         else:
             print("name\tlabel\tcom\tai")
             for name, label in pairs:
-                com, ai = (answers[(label, tld)].result()[0] for tld in ASK)
+                com, ai = (answers[(label, tld)].result()[0] for tld in TLDS)
                 unknown += (com == "unknown") + (ai == "unknown")
                 print(f"{name}\t{label}\t{com}\t{ai}")
     if unknown:
