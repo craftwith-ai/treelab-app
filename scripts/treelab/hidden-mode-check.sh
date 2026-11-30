@@ -12,6 +12,12 @@
 #                 (setting restored).
 #   hidden-always with "Always Visible" stored on, launch with --hidden: Dock icon, window, mode visible
 #                 (setting restored; then stop it).
+#   focus         lab's gesture 2 (select-workspace + focus-panel) on the hidden engine: the window it brings on screen
+#                 comes with its Dock icon (engine status agrees); records pid and terminals for hidden-again.
+#   close-window  cmux close-window on the shown terminal (a socket close, no close button): no window, no Dock icon,
+#                 same pid, engine status terminal_shown and dock_icon false.
+#   exit-shell    `exit` typed in the only shell of the shown terminal: hidden again (no window, no Dock icon, same pid)
+#                 and the shell started again: a command sent afterwards prints its output.
 #   stop          rpc engine.stop: rc 0, the process gone within 10 s.
 #   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
 #   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
@@ -32,8 +38,8 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
-    hidden|reopen|open|hidden-again|always|hidden-always|stop|normal|all) PHASE="$1"; shift ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    hidden|reopen|open|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all) PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -210,6 +216,7 @@ phase_always() {
   local answer; answer="$(tl rpc engine.set_always_visible '{"enabled":true}')" || fail "engine.set_always_visible on failed"
   [[ "$(json_field mode <<<"$answer")" == "visible" ]] || fail "always-visible on: mode is not visible ($answer)"
   wait_for 10 expect_presence regular some || fail "always-visible on: expected a Dock icon and a window"
+  [[ "$(field active "$(presence)")" == "0" ]] || fail "always-visible on: the engine took the front (contract: no focus)"
   [[ "$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null)" == "1" ]] || fail "the setting was not stored"
   ok "always-visible on: mode visible, Dock icon, window, setting stored"
   answer="$(tl rpc engine.set_always_visible '{"enabled":false}')" || fail "engine.set_always_visible off failed"
@@ -247,6 +254,73 @@ phase_hidden_always() {
   ok "hidden launch with Always Visible: Dock icon, window, mode visible (setting restored)"
 }
 
+only_shell() { # prints "<workspace> <surface>" when the engine has exactly one workspace with one terminal
+  local tree; tree="$(tl tree --all)" || return 1
+  [[ "$(grep -cE 'workspace workspace:' <<<"$tree")" == "1" && "$(grep -cE 'surface surface:' <<<"$tree")" == "1" ]] \
+    || return 1
+  echo "$(grep -oE 'workspace:[0-9]+' <<<"$tree" | head -1) $(grep -oE 'surface:[0-9]+' <<<"$tree" | head -1)"
+}
+
+phase_focus() {
+  expect_presence accessory 0 || fail "focus: the engine is not hidden before lab's gesture"
+  local shell workspace surface
+  shell="$(only_shell)" || fail "focus: needs the engine's single workspace and terminal (see tree --all)"
+  read -r workspace surface <<<"$shell"
+  tl select-workspace --workspace "$workspace" >/dev/null || fail "select-workspace failed"
+  tl focus-panel --panel "$surface" --workspace "$workspace" >/dev/null || fail "focus-panel failed"
+  sleep 2 # a window shown by the gesture is up by now
+  if expect_presence accessory 0; then
+    fail "focus: lab's gesture showed nothing (the window stays hidden)"
+  fi
+  wait_for 10 expect_presence regular some || fail "focus: a window is on screen without its Dock icon"
+  [[ "$(status_field terminal_shown)" == "true" && "$(status_field dock_icon)" == "true" ]] \
+    || fail "focus: engine status disagrees (terminal_shown $(status_field terminal_shown), dock_icon $(status_field dock_icon))"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  ok "focus: lab's gesture shows the window with its Dock icon; recorded pid $(cat "$WORK/pid")"
+}
+
+phase_close_window() {
+  local pid window; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "Treelab is not running"
+  expect_presence regular some || fail "close-window: open the terminal first (open phase)"
+  window="$(tl list-windows | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1)"
+  [[ -n "$window" ]] || fail "close-window: no window listed"
+  tl close-window --window "$window" >/dev/null || fail "close-window failed"
+  wait_for 10 expect_presence accessory 0 || fail "close-window: expected no window and no Dock icon"
+  [[ "$(pid_now)" == "$pid" ]] || fail "close-window: the engine quit or restarted (pid $(pid_now), was $pid)"
+  [[ "$(status_field terminal_shown)" == "false" && "$(status_field dock_icon)" == "false" ]] \
+    || fail "close-window: engine status disagrees (terminal_shown $(status_field terminal_shown), dock_icon $(status_field dock_icon))"
+  ok "close-window: no window, no Dock icon, same pid $pid"
+}
+
+phase_exit_shell() {
+  local pid shell workspace surface mark; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "Treelab is not running"
+  expect_presence regular some || fail "exit-shell: open the terminal first (open phase)"
+  shell="$(only_shell)" || fail "exit-shell: needs the engine's single workspace and terminal (see tree --all)"
+  read -r workspace surface <<<"$shell"
+  tl send --workspace "$workspace" --surface "$surface" "exit" >/dev/null || fail "send exit failed"
+  tl send-key --workspace "$workspace" --surface "$surface" Return >/dev/null || fail "send-key Return failed"
+  wait_for 10 expect_presence accessory 0 || fail "exit-shell: expected no window and no Dock icon after exit"
+  [[ "$(pid_now)" == "$pid" ]] || fail "exit-shell: the engine quit or restarted (pid $(pid_now), was $pid)"
+  shell="$(only_shell)" || fail "exit-shell: the workspace or its terminal is gone after exit"
+  read -r workspace surface <<<"$shell"
+  mark="treelab-exit-$$"
+  sleep 1
+  tl send --workspace "$workspace" --surface "$surface" "echo $mark-\$((6*7))" >/dev/null \
+    || fail "exit-shell: cannot send to the terminal after exit (shell not started again)"
+  tl send-key --workspace "$workspace" --surface "$surface" Return >/dev/null || true
+  local _
+  for _ in $(seq 1 50); do
+    tl read-screen --workspace "$workspace" --surface "$surface" 2>/dev/null | grep -qx "$mark-42" && break
+    sleep 0.2
+  done
+  tl read-screen --workspace "$workspace" --surface "$surface" 2>/dev/null | grep -qx "$mark-42" \
+    || fail "exit-shell: the shell was not started again (no output for a command sent after exit)"
+  ok "exit-shell: hidden again (same pid $pid), shell started again ($mark-42)"
+}
+
 phase_stop() {
   local pid; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
@@ -270,6 +344,9 @@ case "$PHASE" in
   reopen) phase_reopen ;;
   open) phase_open ;;
   hidden-again) phase_hidden_again ;;
+  focus) phase_focus ;;
+  close-window) phase_close_window ;;
+  exit-shell) phase_exit_shell ;;
   always) phase_always ;;
   hidden-always) phase_hidden_always ;;
   stop) phase_stop ;;

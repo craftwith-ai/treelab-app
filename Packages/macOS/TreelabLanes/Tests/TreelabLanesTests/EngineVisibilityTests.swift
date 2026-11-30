@@ -31,8 +31,9 @@ struct EngineVisibilityTests {
 
     /// Every combination of the four inputs, against the rules decided by Alex on 2026-11-30, written here
     /// independently of the type: hidden = launched hidden and not always visible; hidden shows no menu bar icon,
-    /// no window at launch, a Dock icon only while the terminal is shown, and closing or quitting hides; otherwise
-    /// upstream's behavior is untouched (Dock icon unless "menu bar only", menu bar icon per upstream settings).
+    /// a Dock icon only while the terminal is shown, and closing the last main window hides it (another window, say a
+    /// second one opened by ⌘N, closes as upstream closes it); otherwise upstream's behavior is untouched (Dock icon
+    /// unless "menu bar only", menu bar icon per upstream settings).
     @Test("every input combination follows the decided rules", arguments: 0..<32)
     func table(_ index: Int) {
         let launchedHidden = index & 1 != 0
@@ -52,14 +53,13 @@ struct EngineVisibilityTests {
         if hidden {
             #expect(visibility.showsDockIcon == terminalShown)
             #expect(!visibility.showsMenuBarIcon)
-            #expect(!visibility.showsWindowsAtLaunch)
-            #expect(visibility.closeHidesTerminal)
+            #expect(visibility.closeHidesTerminal(isLastMainWindow: true))
         } else {
             #expect(visibility.showsDockIcon == !menuBarOnly)
             #expect(visibility.showsMenuBarIcon == (menuBarOnly || showsMenuBarExtra))
-            #expect(visibility.showsWindowsAtLaunch)
-            #expect(!visibility.closeHidesTerminal)
+            #expect(!visibility.closeHidesTerminal(isLastMainWindow: true))
         }
+        #expect(!visibility.closeHidesTerminal(isLastMainWindow: false), "another window closes as upstream closes it")
     }
 
     @Test("in hidden mode ⌘Q hides; a stop message or the end of the macOS session quits")
@@ -128,16 +128,36 @@ struct EngineVisibilityTests {
 
     @Test("the status answer is stable JSON with snake_case keys and contract 1")
     func statusJSON() throws {
-        let visibility = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: false)
-        let status = visibility.status(pid: 4242)
+        let status = EngineStatus(
+            mode: .hidden, launchedHidden: true, alwaysVisible: false, terminalShown: false,
+            dockIcon: false, menuBarIcon: false, pid: 4242
+        )
         let text = try #require(String(data: status.jsonData(), encoding: .utf8))
         #expect(text == #"{"always_visible":false,"contract":1,"dock_icon":false,"launched_hidden":true,"menu_bar_icon":false,"mode":"hidden","pid":4242,"terminal_shown":false}"#)
+        let decoded = try JSONDecoder().decode(EngineStatus.self, from: status.jsonData())
+        #expect(decoded == status)
+    }
 
-        let shown = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: true).status(pid: 7)
-        #expect(shown.mode == .hidden)
-        #expect(shown.dockIcon)
-        #expect(shown.terminalShown)
-        let decoded = try JSONDecoder().decode(EngineStatus.self, from: shown.jsonData())
-        #expect(decoded == shown)
+    /// The socket answers with `EngineStatus.dictionary`: same keys and values as the JSON, booleans kept as booleans.
+    @Test("the socket's status dictionary carries the same fields as the JSON")
+    func statusDictionary() {
+        let status = EngineStatus(
+            mode: .visible, launchedHidden: true, alwaysVisible: true, terminalShown: true,
+            dockIcon: true, menuBarIcon: false, pid: 7
+        )
+        let dictionary = status.dictionary
+        #expect(Set(dictionary.keys) == [
+            "always_visible", "contract", "dock_icon", "launched_hidden", "menu_bar_icon", "mode", "pid", "terminal_shown",
+        ])
+        #expect(dictionary["contract"] as? Int == 1)
+        #expect(dictionary["mode"] as? String == "visible")
+        #expect(dictionary["launched_hidden"] as? Bool == true)
+        #expect(dictionary["always_visible"] as? Bool == true)
+        #expect(dictionary["terminal_shown"] as? Bool == true)
+        #expect(dictionary["dock_icon"] as? Bool == true)
+        #expect(dictionary["menu_bar_icon"] as? Bool == false)
+        #expect(dictionary["pid"] as? Int == 7)
+        let roundTrip = try? JSONSerialization.data(withJSONObject: dictionary, options: [.sortedKeys])
+        #expect(roundTrip == status.jsonData())
     }
 }
