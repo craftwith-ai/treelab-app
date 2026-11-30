@@ -24,6 +24,16 @@ public struct EngineVisibility: Sendable, Equatable {
         case hideTerminal
     }
 
+    /// What a reopen (a second `open` of the running engine, a Finder double-click) does.
+    public enum ReopenAction: Sendable, Equatable {
+        /// Upstream's reopen: show the windows, create one if none.
+        case upstream
+        /// Hidden and launched again in the background (the private app's `open -g -j … --hidden`): nothing to show.
+        case stayHidden
+        /// Hidden, and the reopen brought the app to the front (a person opened Treelab.app): "Open the terminal".
+        case showTerminal
+    }
+
     public var launchedHidden: Bool
     public var alwaysVisible: Bool
     /// A main terminal window is on screen.
@@ -81,6 +91,12 @@ public struct EngineVisibility: Sendable, Equatable {
     /// In hidden mode a main window's close button hides the whole terminal: its terminals and agents go on.
     public var closeHidesTerminal: Bool {
         mode == .hidden
+    }
+
+    /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
+    public func reopenAction(appActive: Bool) -> ReopenAction {
+        guard mode == .hidden, !terminalShown else { return .upstream }
+        return appActive ? .showTerminal : .stayHidden
     }
 
     /// What a quit request does. `sessionEnding` is a quit sent by macOS for a logout, restart or shutdown.

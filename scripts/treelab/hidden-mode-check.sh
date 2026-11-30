@@ -4,14 +4,18 @@
 #
 #   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
 #                 ping -> PONG, rpc engine.status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
+#   reopen        a second open -g -j … --hidden of the running hidden engine: still no Dock icon, no window, same pid.
 #   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
 #                 (probe/yield-open.swift): a window on screen, the app in front, a Dock icon; records pid and terminals.
 #   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals.
 #   always        rpc engine.set_always_visible on: Dock icon, window, mode visible; off: mode hidden again
 #                 (setting restored).
+#   hidden-always with "Always Visible" stored on, launch with --hidden: Dock icon, window, mode visible
+#                 (setting restored; then stop it).
 #   stop          rpc engine.stop: rc 0, the process gone within 10 s.
 #   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
-#   all           hidden, open, always, stop, normal, stop (no close/⌘Q in between: done by hand).
+#   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
+#                 (no close/⌘Q in between: done by hand).
 #
 # Usage: scripts/treelab/hidden-mode-check.sh [--app path/to/Treelab.app] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
@@ -28,8 +32,8 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
-    hidden|open|hidden-again|always|stop|normal|all) PHASE="$1"; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    hidden|reopen|open|hidden-again|always|hidden-always|stop|normal|all) PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -168,6 +172,19 @@ phase_hidden() {
   ok "engine status: mode hidden, no Dock icon, no menu bar icon, same pid"
 }
 
+phase_reopen() {
+  local pid; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  expect_presence accessory 0 || fail "reopen: the engine is not hidden before the second open"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open -g -j "$APP" --args --hidden
+  sleep 3 # a window or Dock icon shown by the reopen would be up by now
+  expect_presence accessory 0 || fail "reopen: a second hidden open showed a Dock icon or a window"
+  [[ "$(pid_now)" == "$pid" ]] || fail "reopen: the engine was restarted (pid $(pid_now), was $pid)"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "reopen: mode is not hidden"
+  ok "reopen: a second hidden open keeps the engine hidden, same pid $pid"
+}
+
 phase_open() {
   local answer; answer="$(open_terminal_from_front)" || exit 1
   [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
@@ -205,6 +222,31 @@ phase_always() {
   esac
 }
 
+phase_hidden_always() {
+  [[ "$(presence)" == "running=0" ]] || fail "a Treelab already runs: quit it first"
+  local previous; previous="$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || echo absent)"
+  defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true
+  local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open -g -j "$APP" --args --hidden
+  local rc=0
+  if ! wait_for 30 socket_path_newer_than "$before"; then rc=1; echo "FAIL: no new socket path within 30 s" >&2; fi
+  if [[ $rc == 0 ]]; then wait_ready; fi
+  if [[ $rc == 0 ]] && ! wait_for 15 expect_presence regular some; then
+    rc=1; echo "FAIL: hidden launch with Always Visible: expected a Dock icon and a window" >&2
+  fi
+  if [[ $rc == 0 ]] && [[ "$(status_field mode)" != "visible" || "$(status_field launched_hidden)" != "true" ]]; then
+    rc=1; echo "FAIL: hidden launch with Always Visible: expected mode visible, launched_hidden true" >&2
+  fi
+  case "$previous" in
+    absent) defaults delete "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || true ;;
+    1) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true ;;
+    *) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool false ;;
+  esac
+  [[ $rc == 0 ]] || exit 1
+  ok "hidden launch with Always Visible: Dock icon, window, mode visible (setting restored)"
+}
+
 phase_stop() {
   local pid; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
@@ -225,11 +267,14 @@ phase_normal() {
 
 case "$PHASE" in
   hidden) phase_hidden ;;
+  reopen) phase_reopen ;;
   open) phase_open ;;
   hidden-again) phase_hidden_again ;;
   always) phase_always ;;
+  hidden-always) phase_hidden_always ;;
   stop) phase_stop ;;
   normal) phase_normal ;;
-  all) phase_hidden; phase_open; phase_always; phase_stop; phase_normal; phase_stop ;;
+  all) phase_hidden; phase_reopen; phase_open; phase_always; phase_stop; phase_hidden_always; phase_stop
+       phase_normal; phase_stop ;;
 esac
 echo "PASS: $PHASE"

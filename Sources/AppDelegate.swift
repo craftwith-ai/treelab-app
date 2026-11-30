@@ -1709,6 +1709,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Treelab hidden mode: a background reopen stays hidden; one that brought the app forward opens the terminal.
+        switch engineReopenAction() {
+        case .stayHidden: return false
+        case .showTerminal: _ = openEngineTerminal(); return false
+        case .upstream: break
+        }
         if hasVisibleMainTerminalWindow() {
             _ = synchronizeActiveMainWindowContext(preferredWindow: NSApp.keyWindow ?? NSApp.mainWindow)
             return true
@@ -21177,6 +21183,16 @@ extension AppDelegate {
         guard decision == .hideTerminal else { return false }
         hideEngineTerminal()
         return true
+    }
+
+    /// A second `open` of the running engine: in hidden mode with the terminal not shown, `open -g` stays hidden.
+    fileprivate func engineReopenAction() -> EngineVisibility.ReopenAction {
+        let mode = EngineMode.shared
+        return EngineVisibility(
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: mode.terminalRequested || engineTerminalOnScreen
+        ).reopenAction(appActive: NSApp.isActive)
     }
 
     /// Takes every main window off screen and drops the Dock icon; terminals and agents keep running.
