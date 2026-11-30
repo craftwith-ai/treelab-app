@@ -21221,6 +21221,11 @@ extension AppDelegate {
                 }
             }
         }
+        // `NSApp.hide` lands after `hideEngineTerminal` returns: the Dock rule runs again once it has, so the engine
+        // does not stay hidden in AppKit's sense (that made the next "Open the terminal" answer terminal_shown false).
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncActivationPolicy() }
+        }
     }
 
     /// Hidden mode: the terminal counts as shown while a main window is on screen or in the Dock (minimized).
@@ -21249,6 +21254,9 @@ extension AppDelegate {
         for window in mainWindowsForVisibilityController() {
             window.orderOut(nil)
         }
+        // macOS does not always hand the front on when the last window goes: hiding the app does. Once the hide has
+        // landed, the Dock rule unhides it without activating it (observer in `startEngineWindowObservers`).
+        if NSApp.isActive { NSApp.hide(nil) }
         syncActivationPolicy()
     }
 
