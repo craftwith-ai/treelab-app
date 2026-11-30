@@ -75,6 +75,34 @@ struct EngineVisibilityTests {
         #expect(normal.quitDecision(stopRequested: false, sessionEnding: false) == .quit)
     }
 
+    @Test("the run's state: hidden launch, always visible from the defaults, terminal asked, stop asked")
+    func modeState() throws {
+        let suite = "EngineModeTests.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let mode = EngineMode(defaultsSuiteName: suite)
+        mode.configure(arguments: ["/A/Treelab", "--hidden"])
+        #expect(mode.launchedHidden && mode.isHidden)
+        #expect(!mode.terminalRequested, "a hidden launch shows no terminal")
+        #expect(!mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon)
+
+        mode.setTerminalRequested(true)
+        #expect(mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon)
+
+        mode.setAlwaysVisible(true)
+        #expect(mode.alwaysVisible && !mode.isHidden)
+        #expect(UserDefaults(suiteName: suite)?.bool(forKey: "treelabEngineAlwaysVisible") == true)
+        mode.setAlwaysVisible(false)
+        #expect(mode.isHidden)
+
+        #expect(!mode.stopRequested)
+        mode.requestStop()
+        #expect(mode.stopRequested)
+
+        let visible = EngineMode(defaultsSuiteName: suite)
+        visible.configure(arguments: ["/A/Treelab"])
+        #expect(!visible.isHidden && visible.terminalRequested, "a visible launch keeps today's windows")
+    }
+
     @Test("the status answer is stable JSON with snake_case keys and contract 1")
     func statusJSON() throws {
         let visibility = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: false)

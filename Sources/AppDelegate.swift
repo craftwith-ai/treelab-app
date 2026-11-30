@@ -1535,6 +1535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 #endif
 
     override init() {
+        // Treelab: `--hidden` (engine contract v1) is read before any window exists.
+        EngineMode.shared.configure(arguments: CommandLine.arguments)
         cloudBannerDismissalStore = CloudBannerDismissalStore(defaults: .standard)
         sshClipboardWriteTrustStore = SSHClipboardWriteTrustStore(defaults: .standard)
         let fileManager = FileManager.default
@@ -2521,6 +2523,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let quitConfirmationStore = QuitConfirmationStore(defaults: .standard)
         let confirmQuitMode = quitConfirmationStore.confirmQuitMode
         let quitReason: QuitRequestReason = isRelaunchingForUpdate ? .updateRelaunch : Self.currentQuitRequestReason()
+        if engineQuitHidesTerminal(sessionEnding: quitReason != .user) {
+            return .terminateCancel
+        }
         let shouldEvaluateDirtyWorkspaces = Self.shouldEvaluateQuitConfirmationDirtyWorkspaces(
             isQuitWarningConfirmed: isQuitWarningConfirmed,
             buildFlavor: buildFlavor,
@@ -11013,7 +11018,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         tabManager.refreshWindowTitle()
         publishCmuxWindowLifecycle(name: "window.created", windowId: windowId, origin: "create")
         installFileDropOverlay(on: window, tabManager: tabManager)
-        if !shouldActivate || TerminalController.shouldSuppressSocketCommandActivation() {
+        if EngineMode.shared.isHidden, !EngineMode.shared.terminalRequested {
+            // Treelab hidden mode: the window exists, kept off screen until "Open the terminal".
+        } else if !shouldActivate || TerminalController.shouldSuppressSocketCommandActivation() {
             window.orderFront(nil)
             if shouldActivate, TerminalController.socketCommandAllowsInAppFocusMutations() {
                 setActiveMainWindow(window)
@@ -11342,11 +11349,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func syncActivationPolicy(defaults: UserDefaults = .standard) {
+        if applyEngineHiddenActivationPolicy(defaults: defaults) { return }
         MenuBarOnlySettings.applyActivationPolicy(defaults: defaults)
     }
 
     private func syncMenuBarExtraVisibility(defaults: UserDefaults = .standard) {
-        let shouldInstall = MenuBarExtraSettings.shouldInstallMenuBarExtra(defaults: defaults)
+        let shouldInstall = !EngineMode.shared.isHidden
+            && MenuBarExtraSettings.shouldInstallMenuBarExtra(defaults: defaults)
         let previousShouldInstall = lastMenuBarExtraShouldInstall
         lastMenuBarExtraShouldInstall = shouldInstall
 
@@ -15792,6 +15801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
         if matchConfiguredShortcut(event: event, action: .quit) {
+            if engineQuitHidesTerminal(sessionEnding: false) { return true }
             return handleQuitShortcutWarning()
         }
         if matchConfiguredShortcut(event: event, action: .openSettings) {
@@ -19203,6 +19213,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // that stale callback stand in for the surviving owner.
         guard !hasCommittedMainWindowClose(candidateWindow) else { return true }
 
+        // Treelab hidden mode: closing hides the terminal; its terminals and agents go on.
+        if EngineMode.shared.isHidden {
+            hideEngineTerminal()
+            return false
+        }
+
         let authoritativeRoutes = mainWindowSessionPersistenceRoutes()
         guard authoritativeRoutes.count == 1,
               authoritativeRoutes[0].window === candidateWindow else {
@@ -21126,5 +21142,112 @@ extension AppDelegate {
         let chosen = lanes.selectedRequest?.record.project
         let first = lanes.state.snapshot.projects.first?.id
         return (shown ?? chosen ?? first).flatMap(LabName.init)
+    }
+}
+
+// MARK: - Treelab engine hidden mode (engine contract v1, lot 23)
+
+extension AppDelegate {
+    /// In hidden mode, sets the Dock presence from the rule (icon only while the terminal is shown)
+    /// and returns true; otherwise leaves upstream's activation policy alone and returns false.
+    fileprivate func applyEngineHiddenActivationPolicy(defaults: UserDefaults) -> Bool {
+        let mode = EngineMode.shared
+        guard mode.isHidden else { return false }
+        // A window already on screen (e.g. "Always Visible" just turned off) keeps its Dock icon until closed.
+        let visibility = EngineVisibility(
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: mode.terminalRequested || engineTerminalOnScreen,
+            upstreamMenuBarOnly: MenuBarOnlySettings.isEnabled(defaults: defaults),
+            upstreamShowsMenuBarExtra: MenuBarExtraSettings.showsMenuBarExtra(defaults: defaults)
+        )
+        let policy: NSApplication.ActivationPolicy = visibility.showsDockIcon ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+        }
+        return true
+    }
+
+    /// ⌘Q (menu, shortcut or Dock) in hidden mode hides the terminal instead of quitting, unless the
+    /// private app asked to stop or macOS ends the session. Returns true when the quit was turned into a hide.
+    fileprivate func engineQuitHidesTerminal(sessionEnding: Bool) -> Bool {
+        let mode = EngineMode.shared
+        let decision = mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: false)
+            .quitDecision(stopRequested: mode.stopRequested, sessionEnding: sessionEnding)
+        guard decision == .hideTerminal else { return false }
+        hideEngineTerminal()
+        return true
+    }
+
+    /// Takes every main window off screen and drops the Dock icon; terminals and agents keep running.
+    func hideEngineTerminal() {
+        EngineMode.shared.setTerminalRequested(false)
+        for window in mainWindowsForVisibilityController() {
+            window.orderOut(nil)
+        }
+        syncActivationPolicy()
+    }
+
+    private var engineTerminalOnScreen: Bool {
+        !NSApp.isHidden && mainWindowsForVisibilityController().contains { $0.isVisible }
+    }
+
+    /// `engine.status`: what the person sees now, read from AppKit rather than from the rule.
+    func engineStatusAnswer() -> [String: Any] {
+        engineStatus().dictionary
+    }
+
+    private func engineStatus() -> EngineStatus {
+        let mode = EngineMode.shared
+        return EngineStatus(
+            mode: mode.isHidden ? .hidden : .visible,
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: engineTerminalOnScreen,
+            dockIcon: NSApp.activationPolicy() == .regular,
+            menuBarIcon: menuBarExtraController != nil,
+            pid: ProcessInfo.processInfo.processIdentifier
+        )
+    }
+
+    /// `engine.open_terminal`: shows every main window (creating one if none exists), brings the app
+    /// to the front with its Dock icon. The only engine message with focus intent.
+    func openEngineTerminal() -> [String: Any] {
+        EngineMode.shared.setTerminalRequested(true)
+        syncActivationPolicy()
+        NSApp.unhide(nil)
+        for window in mainWindowsForVisibilityController() where !window.isMiniaturized {
+            window.orderFront(nil)
+        }
+        _ = activateMainWindowFromSocket()
+        return engineStatus().dictionary
+    }
+
+    /// `engine.set_always_visible`: stores the setting; turned on, the windows come back on screen
+    /// without taking the focus.
+    func setEngineAlwaysVisible(_ enabled: Bool) -> [String: Any] {
+        let mode = EngineMode.shared
+        mode.setAlwaysVisible(enabled)
+        if enabled {
+            mode.setTerminalRequested(true)
+            NSApp.unhide(nil)
+            if mainWindowsForVisibilityController().isEmpty {
+                _ = ensureInitialMainWindowIfNeeded(shouldActivate: false)
+            }
+            for window in mainWindowsForVisibilityController() where !window.isMiniaturized {
+                window.orderFront(nil)
+            }
+        } else {
+            mode.setTerminalRequested(engineTerminalOnScreen)
+        }
+        syncApplicationPresentationPreferences()
+        return engineStatus().dictionary
+    }
+
+    /// `engine.stop`: the private app stops the engine for good, without the quit dialog.
+    func stopEngine() {
+        EngineMode.shared.requestStop()
+        isQuitWarningConfirmed = true
+        Self.requestApplicationTermination()
     }
 }
