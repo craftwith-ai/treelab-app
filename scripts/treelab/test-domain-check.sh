@@ -11,7 +11,12 @@
 #      (run under a 15 s watchdog, so a regression fails instead of sleeping a day);
 #   H. a reply that is not HTTP at all (bad status line) gives "unknown" and exit 1, not a crash;
 #   I. letters with no accent to strip are transliterated (Bjørn -> bjorn, Mirosław -> miroslaw,
-#      Ægir -> aegir, Gauß -> gauss) instead of refusing the whole list.
+#      Ægir -> aegir, Gauß -> gauss) instead of refusing the whole list;
+#   J. --owner prints one line per domain with the registrar and the creation date read from the
+#      RDAP record (.com: the entity whose role is registrar, the "registration" event) and from the
+#      whois reply (.ai: "Registrar:", not "Registrar WHOIS Server:", and "Creation Date:"), with the
+#      registrar's own capitals; "-" for a free domain or a missing field; a lasting error stays
+#      "unknown" with exit 1.
 # Usage: scripts/treelab/test-domain-check.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -34,11 +39,26 @@ no_traceback() { ! grep -q Traceback "$1"; }
 # query "<label>.ai" answers "Domain Name: ..." (taken) or "Domain not found." (free). Every query
 # is logged. "lent" first gets a 429 (.com) and a rate-limit text (.ai), then its real answer;
 # "panne" always gets 500 for .com; "quota" always gets 429 with Retry-After 85765 for .com;
-# "casse" always gets a line that is not HTTP for .com.
+# "casse" always gets a line that is not HTTP for .com; "hosted" is registered at Hostinger on both,
+# with a full RDAP record (a registrant entity listed before the registrar) and a full whois reply.
 cat >"$WORK/registry.py" <<'PY'
-import http.server, os, socketserver, sys, threading
-com = {"alpha": 200, "bravo": 404, "lent": 404, "panne": 500, "barnabe": 404, "quota": 429}
-ai_taken = {"bravo", "lent"}
+import http.server, json, os, socketserver, sys, threading
+com = {"alpha": 200, "bravo": 404, "lent": 404, "panne": 500, "barnabe": 404, "quota": 429, "hosted": 200}
+ai_taken = {"bravo", "lent", "hosted"}
+HOSTED_RDAP = json.dumps({
+    "objectClassName": "domain", "ldhName": "HOSTED.COM",
+    "entities": [
+        {"roles": ["registrant"], "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Someone Else"]]]},
+        {"roles": ["registrar"], "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Hostinger Operations, UAB"]]]},
+    ],
+    "events": [
+        {"eventAction": "expiration", "eventDate": "2028-11-30T09:12:00Z"},
+        {"eventAction": "registration", "eventDate": "2026-11-30T09:12:00Z"},
+    ],
+}).encode()
+HOSTED_WHOIS = ("Domain Name: hosted.ai\r\nRegistrar WHOIS Server: whois.hostinger.com\r\n"
+                "Updated Date: 2026-11-30T09:13:05Z\r\nCreation Date: 2026-11-30T09:13:00Z\r\n"
+                "Registrar: Hostinger Operations, UAB\r\nRegistrar IANA ID: 1636\r\n")
 seen = set()
 lock = threading.Lock()
 log_path, port_path = sys.argv[1], sys.argv[2]
@@ -70,7 +90,7 @@ class Rdap(http.server.BaseHTTPRequestHandler):
             self.send_header("Retry-After", "85765")
         self.send_header("Content-Type", "application/rdap+json")
         self.end_headers()
-        self.wfile.write(b"{}")
+        self.wfile.write(HOSTED_RDAP if label == "hosted" else b"{}")
 
     def log_message(self, *args):
         pass
@@ -82,6 +102,8 @@ class Whois(socketserver.StreamRequestHandler):
         log(f"ai {domain}")
         if label == "lent" and first_time(("ai", label)):
             reply = "Query rate limit exceeded, try again later.\r\n"
+        elif label == "hosted":
+            reply = HOSTED_WHOIS
         elif label in ai_taken:
             reply = f"Domain Name: {domain}\r\nRegistrar: Example\r\n"
         else:
@@ -192,6 +214,32 @@ expect "I: Bjørn -> bjorn" grep -q "$(printf '^Bjørn\tbjorn\t')" "$WORK/transl
 expect "I: Mirosław -> miroslaw" grep -q "$(printf '^Mirosław\tmiroslaw\t')" "$WORK/translit.out"
 expect "I: Ægir -> aegir" grep -q "$(printf '^Ægir\taegir\t')" "$WORK/translit.out"
 expect "I: Gauß -> gauss" grep -q "$(printf '^Gauß\tgauss\t')" "$WORK/translit.out"
+
+# J: --owner, registrar and creation date per domain
+# owner_row <file> <label> <tld>: the tab-separated "status registrar created" of that domain
+owner_row() { awk -F'\t' -v l="$2" -v t="$3" '$2 == l && $3 == t { print $4 "\t" $5 "\t" $6 }' "$1"; }
+run owner --owner Hosted bravo
+expect "J: --owner exits 0 when every answer is known (rc $RC)" test "$RC" -eq 0
+expect "J: header name/label/tld/status/registrar/created" \
+  test "$(head -1 "$WORK/owner.out")" = "$(printf 'name\tlabel\ttld\tstatus\tregistrar\tcreated')"
+expect "J: one line per domain (2 names x 2 tlds)" test "$(($(wc -l <"$WORK/owner.out")))" -eq 5
+expect "J: hosted.com registrar from the registrar entity, date from the registration event" \
+  test "$(owner_row "$WORK/owner.out" hosted com)" = "$(printf 'taken\tHostinger Operations, UAB\t2026-11-30T09:12:00Z')"
+expect "J: hosted.ai registrar from 'Registrar:', date from 'Creation Date:', capitals kept" \
+  test "$(owner_row "$WORK/owner.out" hosted ai)" = "$(printf 'taken\tHostinger Operations, UAB\t2026-11-30T09:13:00Z')"
+expect "J: the original spelling is kept in the first column" \
+  grep -q "$(printf '^Hosted\thosted\tcom\t')" "$WORK/owner.out"
+expect "J: bravo.com free, no registrar nor date" \
+  test "$(owner_row "$WORK/owner.out" bravo com)" = "$(printf 'free\t-\t-')"
+expect "J: bravo.ai taken, registrar read, missing creation date is -" \
+  test "$(owner_row "$WORK/owner.out" bravo ai)" = "$(printf 'taken\tExample\t-')"
+run owner_panne --owner panne
+expect "J: --owner with a lasting 500 exits 1 (rc $RC)" test "$RC" -eq 1
+expect "J: panne.com unknown, no registrar nor date" \
+  test "$(owner_row "$WORK/owner_panne.out" panne com)" = "$(printf 'unknown\t-\t-')"
+run hosted_default hosted
+expect "J: default output unchanged by the richer records (hosted taken taken)" \
+  test "$(row "$WORK/hosted_default.out" hosted)" = "$(printf 'hosted\ttaken\ttaken')"
 
 if ((failures > 0)); then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all domain-check tests pass"
