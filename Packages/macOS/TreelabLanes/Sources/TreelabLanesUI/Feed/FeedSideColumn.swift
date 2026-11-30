@@ -4,7 +4,7 @@ import TreelabLanes
 /// Stopped lanes with "Relaunch", working lanes, and lanes outside the counter (never relaunched here).
 struct FeedSideColumn: View {
     let model: LanesModel
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     var body: some View {
@@ -23,13 +23,13 @@ struct FeedSideColumn: View {
                         Button(text.relaunch) { Task { await model.relaunch(lane) } }
                             .buttonStyle(.plain)
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.cyan)
+                            .foregroundStyle(palette.accent)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(palette.lineBright))
+                            .overlay(RoundedRectangle(cornerRadius: palette.radius(3)).stroke(palette.lineBright))
                             .disabled(model.busyLaneIDs.contains(lane.id))
                     }
                     .padding(8)
-                    .background(palette.card, in: RoundedRectangle(cornerRadius: 4))
+                    .background(palette.card, in: RoundedRectangle(cornerRadius: palette.radius(4)))
                 }
                 Text(text.nothingRestarts).font(.system(size: 10)).foregroundStyle(palette.textSecondary)
                 section(text.workingSection, working.count).padding(.top, 8)

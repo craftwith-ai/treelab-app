@@ -4,7 +4,7 @@ public import TreelabLanes
 /// A project's indicators on its sidebar row: `● 1  ◉ 2  ○ 1`, statuses with no lane left out.
 public struct StatusIndicators: View {
     private let counts: StatusCounts
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     /// Creates the indicators.
@@ -41,7 +41,7 @@ public struct StatusIndicators: View {
 public struct ProjectIndicators: View {
     private let model: LanesModel
     private let directory: String?
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
 
     /// Creates the view.
     /// - Parameters:

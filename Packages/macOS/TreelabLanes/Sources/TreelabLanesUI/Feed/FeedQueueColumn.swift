@@ -4,14 +4,14 @@ import TreelabLanes
 /// The queue of requests, oldest first, the shown one highlighted.
 struct FeedQueueColumn: View {
     let model: LanesModel
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text(verbatim: "\(text.queue) · \(model.requests.count)")
-                    .font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.cyan)
+                    .font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(palette.accent)
                 Text(text.oldestFirst).font(.system(size: 10)).foregroundStyle(palette.textSecondary)
             }
             ScrollView {
@@ -48,7 +48,7 @@ struct LegendKey: View {
     var body: some View {
         HStack(spacing: 6) {
             KeyCap(key)
-            Text(label).font(.system(size: 10)).foregroundStyle(HUDPalette().textSecondary).lineLimit(1)
+            Text(label).font(.system(size: 10)).foregroundStyle(HUDPalette.current.textSecondary).lineLimit(1)
         }
         .fixedSize()
     }
@@ -58,14 +58,14 @@ struct LegendKey: View {
 struct FeedQueueCard: View {
     let request: ClassifiedLane
     let selected: Bool
-    private let palette = HUDPalette()
+    private var palette: HUDPalette { .current }
     private let text = LanesText()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 StatusGlyph(.waitingForYou, size: 8)
-                Text(text.kind(request.kind)).font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(palette.amber)
+                Text(text.kind(request.kind)).font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(palette.waiting)
                 Spacer()
                 if let since = request.record.waitingSince {
                     Text(FeedDuration.short(since: since)).font(.system(size: 10, design: .monospaced)).foregroundStyle(palette.textSecondary)
@@ -78,8 +78,8 @@ struct FeedQueueCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? palette.cardRaised : palette.card, in: RoundedRectangle(cornerRadius: 4))
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? palette.amber.opacity(0.8) : palette.line))
+        .background(selected ? palette.cardRaised : palette.card, in: RoundedRectangle(cornerRadius: palette.radius(4)))
+        .overlay(RoundedRectangle(cornerRadius: palette.radius(4)).stroke(selected ? palette.waiting.opacity(0.8) : palette.line))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

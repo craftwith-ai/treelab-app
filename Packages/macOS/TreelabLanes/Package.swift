@@ -15,6 +15,8 @@ let package = Package(
         .library(name: "TreelabLanes", targets: ["TreelabLanes"]),
         .library(name: "TreelabLanesUI", targets: ["TreelabLanesUI"]),
         .library(name: "TreelabGinkgo", targets: ["TreelabGinkgo"]),
+        .library(name: "TreelabAccount", targets: ["TreelabAccount"]),
+        .library(name: "TreelabTheme", targets: ["TreelabTheme"]),
     ],
     targets: [
         .target(
@@ -36,9 +38,34 @@ let package = Package(
                 .enableUpcomingFeature("InternalImportsByDefault"),
             ]
         ),
+        // The account and settings brain (account contract v1): reads `lab app account` and
+        // `lab app ginkgo`, acts through lab's commands. No interface, no network, no timer.
+        .target(
+            name: "TreelabAccount",
+            dependencies: ["TreelabLanes"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .enableUpcomingFeature("ExistentialAny"),
+                .enableUpcomingFeature("InternalImportsByDefault"),
+            ]
+        ),
+        // Treelab's themes (theme file format 1): read and checked theme files (colors and shapes,
+        // no code, no image, no link), the four built-in ones, the person's installed ones and
+        // their choice. No interface, no network.
+        .target(
+            name: "TreelabTheme",
+            resources: [
+                .copy("Themes"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .enableUpcomingFeature("ExistentialAny"),
+                .enableUpcomingFeature("InternalImportsByDefault"),
+            ]
+        ),
         .target(
             name: "TreelabLanesUI",
-            dependencies: ["TreelabLanes", "TreelabGinkgo"],
+            dependencies: ["TreelabLanes", "TreelabGinkgo", "TreelabAccount", "TreelabTheme"],
             resources: [
                 .process("Resources"),
             ],
@@ -58,7 +85,23 @@ let package = Package(
         ),
         .testTarget(
             name: "TreelabLanesUITests",
-            dependencies: ["TreelabLanesUI", "TreelabGinkgo", "TreelabLanes"],
+            dependencies: ["TreelabLanesUI", "TreelabGinkgo", "TreelabLanes", "TreelabAccount", "TreelabTheme"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .enableUpcomingFeature("ExistentialAny"),
+            ]
+        ),
+        .testTarget(
+            name: "TreelabAccountTests",
+            dependencies: ["TreelabAccount", "TreelabLanes"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .enableUpcomingFeature("ExistentialAny"),
+            ]
+        ),
+        .testTarget(
+            name: "TreelabThemeTests",
+            dependencies: ["TreelabTheme"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .enableUpcomingFeature("ExistentialAny"),
