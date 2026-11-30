@@ -7,16 +7,19 @@
 #   reopen        a second open -g -j … --hidden of the running hidden engine: still no Dock icon, no window, same pid.
 #   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
 #                 (probe/yield-open.swift): a window on screen, the app in front, a Dock icon; records pid and terminals.
-#   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals.
-#   always        rpc engine.set_always_visible on: Dock icon, window, mode visible; off: mode hidden again
+#   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals,
+#                 the front given back (the engine is no longer the active app).
+#   always        (engine not in front first) rpc engine.set_always_visible on: Dock icon, window, mode visible,
+#                 the front not taken; off: mode hidden again
 #                 (setting restored).
 #   hidden-always with "Always Visible" stored on, launch with --hidden: Dock icon, window, mode visible
 #                 (setting restored; then stop it).
 #   focus         lab's gesture 2 (select-workspace + focus-panel) on the hidden engine: the window it brings on screen
 #                 comes with its Dock icon (engine status agrees); records pid and terminals for hidden-again.
 #   close-window  cmux close-window on the shown terminal (a socket close, no close button): no window, no Dock icon,
-#                 same pid, engine status terminal_shown and dock_icon false.
-#   exit-shell    `exit` typed in the only shell of the shown terminal: hidden again (no window, no Dock icon, same pid)
+#                 same pid, engine status terminal_shown and dock_icon false, the front given back.
+#   exit-shell    `exit` typed in the only shell of the shown terminal: hidden again (no window, no Dock icon, same pid,
+#                 front given back)
 #                 and the shell started again: a command sent afterwards prints its output.
 #   stop          rpc engine.stop: rc 0, the process gone within 10 s.
 #   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
@@ -163,6 +166,8 @@ pid_now() { field pid "$(presence)"; }
 # Conditions for wait_for: functions, so each retry reads the state again.
 socket_path_newer_than() { [[ "$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)" -gt "$1" ]]; }
 not_running() { [[ "$(presence)" == "running=0" ]]; }
+# Hidden with no window, the engine must not stay the active app: the app behind would show but get no keystrokes.
+not_in_front() { [[ "$(field active "$(presence)")" == "0" ]]; }
 
 phase_hidden() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
@@ -212,10 +217,13 @@ phase_hidden_again() {
   [[ "$(pid_now)" == "$(cat "$WORK/pid")" ]] || fail "the engine was restarted or quit (pid $(pid_now), was $(cat "$WORK/pid"))"
   [[ "$(terminals)" == "$(cat "$WORK/terminals")" ]] || fail "the terminals changed while hiding"
   [[ "$(status_field terminal_shown)" == "false" ]] || fail "engine status: terminal_shown is not false"
-  ok "hidden again: same pid, same terminals, no window, no Dock icon"
+  wait_for 5 not_in_front || fail "hidden again but the engine kept the front: the app behind gets no keystrokes"
+  ok "hidden again: same pid, same terminals, no window, no Dock icon, front given back"
 }
 
 phase_always() {
+  socket_path >/dev/null || fail "always: no Treelab socket to talk to"
+  not_in_front || fail "always: the engine is in front before the message, so a focus theft cannot be measured"
   local previous; previous="$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || echo absent)"
   local answer; answer="$(tl rpc engine.set_always_visible '{"enabled":true}')" || fail "engine.set_always_visible on failed"
   [[ "$(json_field mode <<<"$answer")" == "visible" ]] || fail "always-visible on: mode is not visible ($answer)"
@@ -295,7 +303,8 @@ phase_close_window() {
   [[ "$(pid_now)" == "$pid" ]] || fail "close-window: the engine quit or restarted (pid $(pid_now), was $pid)"
   [[ "$(status_field terminal_shown)" == "false" && "$(status_field dock_icon)" == "false" ]] \
     || fail "close-window: engine status disagrees (terminal_shown $(status_field terminal_shown), dock_icon $(status_field dock_icon))"
-  ok "close-window: no window, no Dock icon, same pid $pid"
+  wait_for 5 not_in_front || fail "close-window: the engine kept the front without a window"
+  ok "close-window: no window, no Dock icon, same pid $pid, front given back"
 }
 
 phase_exit_shell() {
@@ -308,6 +317,7 @@ phase_exit_shell() {
   tl send-key --workspace "$workspace" --surface "$surface" Return >/dev/null || fail "send-key Return failed"
   wait_for 10 expect_presence accessory 0 || fail "exit-shell: expected no window and no Dock icon after exit"
   [[ "$(pid_now)" == "$pid" ]] || fail "exit-shell: the engine quit or restarted (pid $(pid_now), was $pid)"
+  wait_for 5 not_in_front || fail "exit-shell: the engine kept the front without a window"
   shell="$(only_shell)" || fail "exit-shell: the workspace or its terminal is gone after exit"
   read -r workspace surface <<<"$shell"
   mark="treelab-exit-$$"
