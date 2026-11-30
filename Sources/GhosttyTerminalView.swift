@@ -13144,7 +13144,8 @@ final class GhosttySurfaceScrollView: NSView {
         }
 
         if !window.isKeyWindow {
-            let applicationIsActive = NSApp.isActive
+            // Treelab hidden mode: a terminal hidden on purpose never comes back through a surface's focus.
+            let applicationIsActive = NSApp.isActive && !delegate.engineKeepsTerminalHidden
 #if DEBUG
             cmuxDebugLog(
                 "focus.ensure.windowCandidate surface=\(surfaceView.terminalSurface?.id.uuidString.prefix(5) ?? "nil") " +

@@ -89,10 +89,11 @@ PLIST
 fi
 
 open_terminal_from_front() { # prints the engine's answer; fails unless the CLI returned 0
-  local answer_file="$WORK/open-answer" rc
+  local answer_file="$WORK/open-answer" rc socket
+  socket="$(socket_path)" || exit 1
   rm -f "$answer_file"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$(socket_path)" "$answer_file"
+    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file"
   [[ -s "$answer_file" ]] || fail "the yield-open probe wrote no answer"
   rc="$(tail -1 "$answer_file")"
   [[ "$rc" == "rc=0" ]] || fail "yield-open probe: $rc (90: it never got the front; else the CLI's code)"
@@ -100,21 +101,24 @@ open_terminal_from_front() { # prints the engine's answer; fails unless the CLI 
 }
 field() { sed -nE "s/.*(^| )$1=([^ ]+).*/\\2/p" <<<"$2" | head -1; }
 
+# Returns 1 (never prints a path) for a cmux socket: called inside $(...), where a fail would only end the subshell.
 socket_path() {
   local socket
   socket="$(head -1 "$STATE_DIR/last-socket-path" 2>/dev/null || echo "$STATE_DIR/treelab.sock")"
   case "$socket" in
     */.local/state/cmux/*|/tmp/cmux*|/private/tmp/cmux*|*"/Application Support/cmux/"*)
-      fail "refusing: $socket is a cmux socket path" ;;
+      echo "FAIL: refusing: $socket is a cmux socket path" >&2; return 1 ;;
   esac
   echo "$socket"
 }
 
-# The Treelab CLI in a scrubbed environment: nothing inherited from the user's cmux.
+# The Treelab CLI in a scrubbed environment: nothing inherited from the user's cmux, never run without its socket.
 tl() {
+  local socket
+  socket="$(socket_path)" || return 1
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" \
-    CMUX_SOCKET_PATH="$(socket_path)" "$CLI" "$@"
+    CMUX_SOCKET_PATH="$socket" "$CLI" "$@"
 }
 
 json_field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]]; print(str(v).lower() if isinstance(v,bool) else v)' "$1"; }

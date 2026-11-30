@@ -1736,6 +1736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // notification, so nothing else would bring it up (#10866).
         BrowserAvailabilityMonitor.shared.activate()
         startTreelabLanes()
+        startEngineWindowObservers()
         startChiefIfEnabled()
         // Composition root for surfaces: this Mac's panes and every cloud machine's
         // cmux-tui session feed one catalog, and the sidebar, drag/drop, socket and CLI all
@@ -11259,7 +11260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func toggleGlobalSearchPalette() {
         if menuBarExtraController == nil,
-           MenuBarExtraSettings.shouldInstallMenuBarExtra() {
+           engineShouldInstallMenuBarExtra() {
             setupMenuBarExtra()
         }
 
@@ -11361,8 +11362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private func syncMenuBarExtraVisibility(defaults: UserDefaults = .standard) {
-        let shouldInstall = !EngineMode.shared.isHidden
-            && MenuBarExtraSettings.shouldInstallMenuBarExtra(defaults: defaults)
+        let shouldInstall = engineShouldInstallMenuBarExtra(defaults: defaults)
         let previousShouldInstall = lastMenuBarExtraShouldInstall
         lastMenuBarExtraShouldInstall = shouldInstall
 
@@ -19220,17 +19220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // that stale callback stand in for the surviving owner.
         guard !hasCommittedMainWindowClose(candidateWindow) else { return true }
 
-        // Treelab hidden mode: closing hides the terminal; its terminals and agents go on.
-        if EngineMode.shared.isHidden {
+        let authoritativeRoutes = mainWindowSessionPersistenceRoutes()
+        let isLastMainWindow = authoritativeRoutes.count == 1 && authoritativeRoutes[0].window === candidateWindow
+
+        // Treelab hidden mode: closing the last window hides the terminal; its terminals and agents go on.
+        // `onCancel` starts an exited last shell again, as upstream does when its quit dialog is cancelled.
+        if engineCloseHidesTerminal(isLastMainWindow: isLastMainWindow) {
             hideEngineTerminal()
+            onCancel?()
             return false
         }
-
-        let authoritativeRoutes = mainWindowSessionPersistenceRoutes()
-        guard authoritativeRoutes.count == 1,
-              authoritativeRoutes[0].window === candidateWindow else {
-            return true
-        }
+        guard isLastMainWindow else { return true }
 
         // The user already accepted a close dialog for this window, so that
         // answer covers the quit it turns into. Asking again would show two
@@ -21191,6 +21191,48 @@ extension AppDelegate {
         return true
     }
 
+    /// See `EngineMode.keepsTerminalHidden`: read by the terminal view's focus before it orders its window front.
+    var engineKeepsTerminalHidden: Bool { EngineMode.shared.keepsTerminalHidden }
+
+    fileprivate func engineCloseHidesTerminal(isLastMainWindow: Bool) -> Bool {
+        EngineMode.shared.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: false)
+            .closeHidesTerminal(isLastMainWindow: isLastMainWindow)
+    }
+
+    /// Upstream's menu bar icon settings, except in hidden mode, where the engine shows no menu bar icon.
+    fileprivate func engineShouldInstallMenuBarExtra(defaults: UserDefaults = .standard) -> Bool {
+        EngineMode.shared.visibility(
+            upstreamMenuBarOnly: MenuBarOnlySettings.isEnabled(defaults: defaults),
+            upstreamShowsMenuBarExtra: MenuBarExtraSettings.showsMenuBarExtra(defaults: defaults)
+        ).showsMenuBarIcon
+    }
+
+    /// Launched hidden, every path that shows or closes a main window (lab's focus gestures, a notification click,
+    /// `window.close` from the socket, not only the `engine.*` messages) keeps the Dock icon in step with the screen.
+    /// A visible launch installs nothing.
+    func startEngineWindowObservers() {
+        guard EngineMode.shared.launchedHidden else { return }
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    guard let self, let window = note.object as? NSWindow, self.isMainTerminalWindow(window) else { return }
+                    // After the close or the ordering has settled: a closing window is still on screen here.
+                    DispatchQueue.main.async { [weak self] in self?.resyncEngineTerminalShown() }
+                }
+            }
+        }
+    }
+
+    /// Hidden mode: the terminal counts as shown while a main window is on screen or in the Dock (minimized).
+    /// Skipped while macOS hides the app (⌘H): its Dock icon brings the windows back.
+    private func resyncEngineTerminalShown() {
+        let mode = EngineMode.shared
+        guard mode.isHidden, !NSApp.isHidden else { return }
+        let shown = mainWindowsForVisibilityController().contains { $0.isVisible || $0.isMiniaturized }
+        mode.setTerminalRequested(shown)
+        syncActivationPolicy()
+    }
+
     /// A second `open` of the running engine: in hidden mode with the terminal not shown, `open -g` stays hidden.
     fileprivate func engineReopenAction() -> EngineVisibility.ReopenAction {
         let mode = EngineMode.shared
@@ -21252,7 +21294,7 @@ extension AppDelegate {
         mode.setAlwaysVisible(enabled)
         if enabled {
             mode.setTerminalRequested(true)
-            NSApp.unhide(nil)
+            NSApp.unhideWithoutActivation()
             if mainWindowsForVisibilityController().isEmpty {
                 _ = ensureInitialMainWindowIfNeeded(shouldActivate: false)
             }

@@ -108,11 +108,16 @@ struct EngineVisibilityTests {
         #expect(!mode.terminalRequested, "a hidden launch shows no terminal")
         #expect(!mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon)
 
+        #expect(mode.keepsTerminalHidden, "hidden on purpose: a terminal's own focus must not bring the window back")
+
         mode.setTerminalRequested(true)
         #expect(mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon)
+        #expect(!mode.keepsTerminalHidden)
 
+        mode.setTerminalRequested(false)
         mode.setAlwaysVisible(true)
         #expect(mode.alwaysVisible && !mode.isHidden)
+        #expect(!mode.keepsTerminalHidden, "always visible: the ordinary app")
         #expect(UserDefaults(suiteName: suite)?.bool(forKey: "treelabEngineAlwaysVisible") == true)
         mode.setAlwaysVisible(false)
         #expect(mode.isHidden)
@@ -124,6 +129,8 @@ struct EngineVisibilityTests {
         let visible = EngineMode(defaultsSuiteName: suite)
         visible.configure(arguments: ["/A/Treelab"])
         #expect(!visible.isHidden && visible.terminalRequested, "a visible launch keeps today's windows")
+        visible.setTerminalRequested(false)
+        #expect(!visible.keepsTerminalHidden, "a visible launch never holds a window back")
     }
 
     @Test("the status answer is stable JSON with snake_case keys and contract 1")

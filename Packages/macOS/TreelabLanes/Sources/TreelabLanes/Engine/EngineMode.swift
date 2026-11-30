@@ -41,6 +41,9 @@ public final class EngineMode: Sendable {
     /// "Open the terminal" was asked and the terminal was not hidden since.
     public var terminalRequested: Bool { state.withLock { $0.terminalRequested } }
     public var stopRequested: Bool { state.withLock { $0.stopRequested } }
+    /// Hidden mode with the terminal hidden on purpose (launch, close, ⌘Q): a terminal's own focus (say the shell
+    /// started again after `exit`) must not bring its window back; only an explicit show does.
+    public var keepsTerminalHidden: Bool { isHidden && !terminalRequested }
 
     public func setAlwaysVisible(_ enabled: Bool) {
         defaults.set(enabled, forKey: EngineVisibility.alwaysVisibleDefaultsKey)

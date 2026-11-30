@@ -84,13 +84,10 @@ public struct EngineVisibility: Sendable, Equatable {
         }
     }
 
-    public var showsWindowsAtLaunch: Bool {
-        mode == .visible
-    }
-
-    /// In hidden mode a main window's close button hides the whole terminal: its terminals and agents go on.
-    public var closeHidesTerminal: Bool {
-        mode == .hidden
+    /// In hidden mode, closing the last main window (its close button, or `exit` in its last shell) hides the
+    /// terminal: its terminals and agents go on. Another window, say a second one opened by ⌘N, closes as usual.
+    public func closeHidesTerminal(isLastMainWindow: Bool) -> Bool {
+        mode == .hidden && isLastMainWindow
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
@@ -105,18 +102,6 @@ public struct EngineVisibility: Sendable, Equatable {
             return .hideTerminal
         }
         return .quit
-    }
-
-    public func status(pid: Int32) -> EngineStatus {
-        EngineStatus(
-            mode: mode,
-            launchedHidden: launchedHidden,
-            alwaysVisible: alwaysVisible,
-            terminalShown: terminalShown,
-            dockIcon: showsDockIcon,
-            menuBarIcon: showsMenuBarIcon,
-            pid: pid
-        )
     }
 }
 
@@ -167,17 +152,8 @@ public struct EngineStatus: Codable, Sendable, Equatable {
         return (try? encoder.encode(self)) ?? Data("{}".utf8)
     }
 
-    /// The same fields as a dictionary, for the socket's JSON answer.
+    /// The same fields as a dictionary, for the socket's JSON answer: decoded from `jsonData()`, one encoding only.
     public var dictionary: [String: Any] {
-        [
-            "contract": contract,
-            "mode": mode.rawValue,
-            "launched_hidden": launchedHidden,
-            "always_visible": alwaysVisible,
-            "terminal_shown": terminalShown,
-            "dock_icon": dockIcon,
-            "menu_bar_icon": menuBarIcon,
-            "pid": Int(pid),
-        ]
+        (try? JSONSerialization.jsonObject(with: jsonData())) as? [String: Any] ?? [:]
     }
 }
