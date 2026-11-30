@@ -405,6 +405,7 @@ class TerminalController {
 
     private nonisolated static let focusIntentV2Methods: Set<String> = [
         "window.focus",
+        "engine.open_terminal", // Treelab: the private app's "Open the terminal"
         "workspace.select",
         "workspace.next",
         "workspace.previous",
@@ -3486,6 +3487,19 @@ class TerminalController {
             return v2Result(id: id, v2AutomationLogs(params: params))
         case "automation.reload":
             return v2Result(id: id, v2AutomationReload())
+        // Treelab engine contract v1 (lot 23): the private app drives the hidden engine by these.
+        case "engine.status":
+            return v2Ok(id: id, result: AppDelegate.shared?.engineStatusAnswer() ?? [:])
+        case "engine.open_terminal":
+            return v2Ok(id: id, result: AppDelegate.shared?.openEngineTerminal() ?? [:])
+        case "engine.set_always_visible":
+            guard v2HasNonNullParam(params, "enabled"), let enabled = v2Bool(params, "enabled") else {
+                return v2Error(id: id, code: "invalid_params", message: "Pass enabled=true or enabled=false.")
+            }
+            return v2Ok(id: id, result: AppDelegate.shared?.setEngineAlwaysVisible(enabled) ?? [:])
+        case "engine.stop":
+            AppDelegate.shared?.stopEngine()
+            return v2Ok(id: id, result: ["stopping": true])
         case "caffeine.status":
             return v2Result(id: id, v2CaffeineStatus())
         case "caffeine.set":

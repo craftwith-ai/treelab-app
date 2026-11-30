@@ -52,6 +52,9 @@ public struct AppSection: View {
     @State private var reorder: DefaultsValueModel<WorkspaceAutoReorderMode>
     @State private var dockBadge: DefaultsValueModel<Bool>
     @State private var menuBarOnly: DefaultsValueModel<Bool>
+    // Treelab engine contract v1 (lot 23): "Always Visible", read and changed by the private app too
+    // (engine.set_always_visible). Same key as TreelabLanes' EngineVisibility.alwaysVisibleDefaultsKey.
+    @AppStorage("treelabEngineAlwaysVisible") private var engineAlwaysVisible = false
     @State private var showInMenuBar: DefaultsValueModel<Bool>
     @State private var paneRing: DefaultsValueModel<Bool>
     @State private var paneFlash: DefaultsValueModel<Bool>
@@ -666,6 +669,19 @@ public struct AppSection: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .accessibilityIdentifier("SettingsMenuBarOnlyToggle")
+            }
+            SettingsCardDivider()
+
+            // Always Visible (Treelab engine)
+            SettingsCardRow(
+                configurationReview: .settingsOnly,
+                String(localized: "settings.app.engineAlwaysVisible", defaultValue: "Always Visible"),
+                subtitle: String(localized: "settings.app.engineAlwaysVisible.subtitle", defaultValue: "Keep the Dock icon and the windows even when started in the background. For developers.")
+            ) {
+                Toggle("", isOn: $engineAlwaysVisible)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("SettingsEngineAlwaysVisibleToggle")
             }
             SettingsCardDivider()
 
