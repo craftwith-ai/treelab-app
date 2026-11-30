@@ -16,7 +16,10 @@
 #      RDAP record (.com: the entity whose role is registrar, the "registration" event) and from the
 #      whois reply (.ai: "Registrar:", not "Registrar WHOIS Server:", and "Creation Date:"), with the
 #      registrar's own capitals; "-" for a free domain or a missing field; a lasting error stays
-#      "unknown" with exit 1.
+#      "unknown" with exit 1;
+#   K. the default mode answers from the RDAP status alone: a 200 whose body is cut short ("coupe")
+#      stays "taken" with exit 0, while --owner, which needs the record, retries then says "unknown";
+#      a body nested too deep to parse ("profond") gives "taken - -" under --owner, not a traceback.
 # Usage: scripts/treelab/test-domain-check.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -81,6 +84,14 @@ class Rdap(http.server.BaseHTTPRequestHandler):
         log(f"com {domain}")
         if label == "casse":
             self.wfile.write(b"NOT-HTTP\r\n\r\n")
+            return
+        if label in ("coupe", "profond"):
+            body = b'{"ent' if label == "coupe" else b"[" * 200000
+            self.send_response(200)
+            self.send_header("Content-Length", "500" if label == "coupe" else str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
             return
         code = com.get(label, 404)
         if label == "lent" and first_time(("com", label)):
@@ -240,6 +251,22 @@ expect "J: panne.com unknown, no registrar nor date" \
 run hosted_default hosted
 expect "J: default output unchanged by the richer records (hosted taken taken)" \
   test "$(row "$WORK/hosted_default.out" hosted)" = "$(printf 'hosted\ttaken\ttaken')"
+run owner_bare --owner alpha
+expect "J: a taken .com whose record has no registrar nor date is 'taken - -' (rc $RC)" \
+  test "$RC" -eq 0 -a "$(owner_row "$WORK/owner_bare.out" alpha com)" = "$(printf 'taken\t-\t-')"
+
+# K: the body of the RDAP record matters only to --owner
+run coupe coupe
+expect "K: a 200 with a body cut short stays taken without --owner (rc $RC)" \
+  test "$RC" -eq 0 -a "$(row "$WORK/coupe.out" coupe)" = "$(printf 'coupe\ttaken\tfree')"
+run coupe_owner --owner coupe
+expect "K: --owner retries a body cut short, then unknown with exit 1 (rc $RC)" \
+  test "$RC" -eq 1 -a "$(owner_row "$WORK/coupe_owner.out" coupe com)" = "$(printf 'unknown\t-\t-')"
+expect "K: --owner with a body cut short leaves no traceback" no_traceback "$WORK/coupe_owner.err"
+run profond --owner profond
+expect "K: a body nested too deep is 'taken - -' under --owner (rc $RC)" \
+  test "$RC" -eq 0 -a "$(owner_row "$WORK/profond.out" profond com)" = "$(printf 'taken\t-\t-')"
+expect "K: a body nested too deep leaves no traceback" no_traceback "$WORK/profond.err"
 
 if ((failures > 0)); then echo "$failures failure(s)" >&2; exit 1; fi
 echo "all domain-check tests pass"
