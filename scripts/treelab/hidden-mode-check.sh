@@ -3,11 +3,12 @@
 # so a person or a computer-use tool can close the window or press ⌘Q between two phases.
 #
 #   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
-#                 ping -> PONG, engine status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
-#   open          engine open-terminal: a window on screen, the app in front, a Dock icon; records pid and terminals.
+#                 ping -> PONG, rpc engine.status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
+#   open          rpc engine.open_terminal: a window on screen, the app in front, a Dock icon; records pid and terminals.
 #   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals.
-#   always        always-visible on: Dock icon, window, mode visible; off: mode hidden again (setting restored).
-#   stop          engine stop: rc 0, the process gone within 10 s.
+#   always        rpc engine.set_always_visible on: Dock icon, window, mode visible; off: mode hidden again
+#                 (setting restored).
+#   stop          rpc engine.stop: rc 0, the process gone within 10 s.
 #   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
 #   all           hidden, open, always, stop, normal, stop (no close/⌘Q in between: done by hand).
 #
@@ -72,13 +73,13 @@ tl() {
 
 json_field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]]; print(str(v).lower() if isinstance(v,bool) else v)' "$1"; }
 
-status_field() { tl engine status | json_field "$1"; }
+status_field() { tl rpc engine.status | json_field "$1"; }
 
 terminals() { tl tree --all 2>/dev/null | grep -oE '(workspace|surface):[0-9A-Za-z-]+' | sort | shasum -a 256 | cut -c1-16; }
 
 wait_ready() {
-  local i
-  for i in $(seq 1 60); do
+  local _
+  for _ in $(seq 1 60); do
     if [[ "$(tl ping 2>/dev/null || true)" == "PONG" ]]; then return 0; fi
     sleep 0.5
   done
@@ -86,8 +87,8 @@ wait_ready() {
 }
 
 wait_for() { # <seconds> <command...>: retries until the command succeeds
-  local seconds="$1" i; shift
-  for i in $(seq 1 $((seconds * 4))); do
+  local seconds="$1" _; shift
+  for _ in $(seq 1 $((seconds * 4))); do
     if "$@"; then return 0; fi
     sleep 0.25
   done
@@ -109,12 +110,16 @@ expect_presence() { # <policy> <windows: 0|some> [active]
 
 pid_now() { field pid "$(presence)"; }
 
+# Conditions for wait_for: functions, so each retry reads the state again.
+socket_path_newer_than() { [[ "$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)" -gt "$1" ]]; }
+not_running() { [[ "$(presence)" == "running=0" ]]; }
+
 phase_hidden() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     open -g -j "$APP" --args --hidden
-  wait_for 30 test "$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)" -gt "$before" \
+  wait_for 30 socket_path_newer_than "$before" \
     || fail "Treelab did not write a new socket path within 30 s"
   wait_ready
   sleep 3 # a late window or Dock icon would show up by now
@@ -128,7 +133,7 @@ phase_hidden() {
 }
 
 phase_open() {
-  local answer; answer="$(tl engine open-terminal)" || fail "engine open-terminal failed"
+  local answer; answer="$(tl rpc engine.open_terminal)" || fail "engine.open_terminal failed"
   [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
   wait_for 10 expect_presence regular some active || fail "open-terminal: expected a Dock icon, a window on screen, the app in front"
   ok "open-terminal: window on screen, app in front, Dock icon"
@@ -149,12 +154,12 @@ phase_hidden_again() {
 
 phase_always() {
   local previous; previous="$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || echo absent)"
-  local answer; answer="$(tl engine always-visible on)" || fail "engine always-visible on failed"
+  local answer; answer="$(tl rpc engine.set_always_visible '{"enabled":true}')" || fail "engine.set_always_visible on failed"
   [[ "$(json_field mode <<<"$answer")" == "visible" ]] || fail "always-visible on: mode is not visible ($answer)"
   wait_for 10 expect_presence regular some || fail "always-visible on: expected a Dock icon and a window"
   [[ "$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null)" == "1" ]] || fail "the setting was not stored"
   ok "always-visible on: mode visible, Dock icon, window, setting stored"
-  answer="$(tl engine always-visible off)" || fail "engine always-visible off failed"
+  answer="$(tl rpc engine.set_always_visible '{"enabled":false}')" || fail "engine.set_always_visible off failed"
   [[ "$(json_field mode <<<"$answer")" == "hidden" ]] || fail "always-visible off: mode is not hidden ($answer)"
   ok "always-visible off: mode hidden again"
   case "$previous" in
@@ -167,8 +172,8 @@ phase_always() {
 phase_stop() {
   local pid; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
-  tl engine stop >/dev/null || fail "engine stop failed"
-  wait_for 10 test "$(presence)" == "running=0" || fail "the engine still runs 10 s after engine stop"
+  tl rpc engine.stop >/dev/null || fail "engine.stop failed"
+  wait_for 10 not_running || fail "the engine still runs 10 s after engine stop"
   ok "engine stop: process $pid gone"
 }
 
