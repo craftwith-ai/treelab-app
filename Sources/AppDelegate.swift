@@ -1710,8 +1710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // Treelab hidden mode: a background reopen stays hidden; one that brought the app forward opens the terminal.
+        // macOS gives a runtime-accessory app its Dock icon back before calling this, hence the policy re-applied.
         switch engineReopenAction() {
-        case .stayHidden: return false
+        case .stayHidden: syncActivationPolicy(); return false
         case .showTerminal: _ = openEngineTerminal(); return false
         case .upstream: break
         }
@@ -21170,6 +21171,11 @@ extension AppDelegate {
         let policy: NSApplication.ActivationPolicy = visibility.showsDockIcon ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)
+        }
+        // `open -j` leaves the app hidden in macOS's sense, which delays the first "Open the terminal" past its answer.
+        // With nothing on screen and no Dock icon, leaving that state shows nothing.
+        if NSApp.isHidden, !visibility.showsDockIcon {
+            NSApp.unhideWithoutActivation()
         }
         return true
     }
