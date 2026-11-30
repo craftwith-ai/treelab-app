@@ -4,7 +4,8 @@
 #
 #   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
 #                 ping -> PONG, rpc engine.status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
-#   open          rpc engine.open_terminal: a window on screen, the app in front, a Dock icon; records pid and terminals.
+#   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
+#                 (probe/yield-open.swift): a window on screen, the app in front, a Dock icon; records pid and terminals.
 #   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals.
 #   always        rpc engine.set_always_visible on: Dock icon, window, mode visible; off: mode hidden again
 #                 (setting restored).
@@ -27,7 +28,7 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     hidden|open|hidden-again|always|stop|normal|all) PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -36,6 +37,10 @@ done
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
+
+# Absolute: the yield-open probe runs the bundled CLI from its own working directory.
+[[ -d "$APP" ]] || fail "no app at $APP"
+APP="$(cd "$APP" && pwd)"
 
 CLI="$APP/Contents/Resources/bin/cmux"
 [[ -x "$CLI" ]] || fail "no bundled CLI at $CLI"
@@ -52,6 +57,37 @@ if [[ ! -x "$PROBE" ]]; then
 fi
 
 presence() { "$PROBE" "$BUNDLE_ID"; }
+
+# The private app's stand-in for "Open the terminal": a tiny app launched in front that yields activation to the
+# engine (macOS 14+ only lets an app come to the front when the front app yields), then sends the message.
+YIELD_SRC="$ROOT/scripts/treelab/probe/yield-open.swift"
+YIELD_APP="$WORK/yield-open-$(shasum -a 256 "$YIELD_SRC" | cut -c1-12).app"
+if [[ ! -x "$YIELD_APP/Contents/MacOS/yield-open" ]]; then
+  mkdir -p "$YIELD_APP/Contents/MacOS"
+  env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$YIELD_SRC" -o "$YIELD_APP/Contents/MacOS/yield-open" >/dev/null \
+    || fail "cannot build the yield-open probe"
+  cat >"$YIELD_APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>sh.treelab.probe.yield-open</string>
+  <key>CFBundleExecutable</key><string>yield-open</string>
+  <key>CFBundleName</key><string>yield-open</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+fi
+
+open_terminal_from_front() { # prints the engine's answer; fails unless the CLI returned 0
+  local answer_file="$WORK/open-answer" rc
+  rm -f "$answer_file"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$(socket_path)" "$answer_file"
+  [[ -s "$answer_file" ]] || fail "the yield-open probe wrote no answer"
+  rc="$(tail -1 "$answer_file")"
+  [[ "$rc" == "rc=0" ]] || fail "yield-open probe: $rc (90: it never got the front; else the CLI's code)"
+  sed '$d' "$answer_file"
+}
 field() { sed -nE "s/.*(^| )$1=([^ ]+).*/\\2/p" <<<"$2" | head -1; }
 
 socket_path() {
@@ -133,7 +169,7 @@ phase_hidden() {
 }
 
 phase_open() {
-  local answer; answer="$(tl rpc engine.open_terminal)" || fail "engine.open_terminal failed"
+  local answer; answer="$(open_terminal_from_front)" || exit 1
   [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
   wait_for 10 expect_presence regular some active || fail "open-terminal: expected a Dock icon, a window on screen, the app in front"
   ok "open-terminal: window on screen, app in front, Dock icon"
