@@ -15,6 +15,9 @@
 # `Application Support/cmux` folder or cmux's Release config identifier turns this red, and the
 # Codex wrapper test, so its Computer Use switch is read in the brand's folder.
 #
+# The idle CPU measure's offline test (lane repos-processeur), so a change to idle-cpu.sh or its probes that
+# breaks the arithmetic, the cause ranking or a refusal turns this red without launching Treelab.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
@@ -33,6 +36,7 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
+  "bash scripts/treelab/test-idle-cpu.sh"
 )
 
 cd "$ROOT"
