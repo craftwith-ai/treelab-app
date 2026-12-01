@@ -54,10 +54,6 @@ struct AccountText: Sendable {
     var settingsPrivacy: String { t("treelab.settings.privacy", "Privacy and security") }
     /// « Ce qui sort du Mac, Ginkgo, clé »
     var settingsPrivacyDetail: String { t("treelab.settings.privacy.detail", "What leaves the Mac, Ginkgo, key") }
-    /// « Apparence »
-    var settingsAppearance: String { t("treelab.settings.appearance", "Appearance") }
-    /// « Thème, mouvement, langue »
-    var settingsAppearanceDetail: String { t("treelab.settings.appearance.detail", "Theme, motion, language") }
     /// « Lecture de ton compte… »
     var settingsReading: String { t("treelab.settings.reading", "Reading your account…") }
     /// « ARRIVE AVEC LA PROCHAINE VERSION DE TREELAB »
@@ -325,30 +321,6 @@ struct AccountText: Sendable {
     var privacyEraseReady: String { t("treelab.privacy.erase.ready", "lab is ready to erase your data on this Mac.") }
     /// « Effacer pour de bon »
     var privacyEraseConfirm: String { t("treelab.privacy.erase.confirm", "Erase for good") }
-    /// « THÈME »
-    var appearanceCardTheme: String { t("treelab.appearance.card.theme", "THEME") }
-    /// « · choisi »
-    var appearanceSelected: String { t("treelab.appearance.selected", "· selected") }
-    /// « MOUVEMENT »
-    var appearanceCardMotion: String { t("treelab.appearance.card.motion", "MOTION") }
-    /// « Suit le réglage du Mac »
-    var appearanceMotionFollow: String { t("treelab.appearance.motion.follow", "Follows the Mac’s setting") }
-    /// « Aujourd’hui : animations permises. Si le Mac réduit les animations, Treelab les coupe, Ginkgo compris. »
-    var appearanceMotionAllowed: String { t("treelab.appearance.motion.allowed", "Today: animations allowed. If the Mac reduces motion, Treelab turns them off, Ginkgo included.") }
-    /// « Le Mac réduit les animations : Treelab les coupe, Ginkgo compris. »
-    var appearanceMotionReduced: String { t("treelab.appearance.motion.reduced", "The Mac reduces motion: Treelab turns animations off, Ginkgo included.") }
-    /// « Changer dans les Réglages Système »
-    var appearanceMotionOpen: String { t("treelab.appearance.motion.open", "Change in System Settings") }
-    /// « LANGUE »
-    var appearanceCardLanguage: String { t("treelab.appearance.card.language", "LANGUAGE") }
-    /// « Langue de Treelab : %@ »
-    func appearanceLanguageCurrent(_ a: String) -> String {
-        String(localized: "treelab.appearance.language.current", defaultValue: "Treelab’s language: \(a)", bundle: .module)
-    }
-    /// « Treelab suit la langue de ton Mac ; tu peux en choisir une autre pour Treelab seul. Ginkgo te répond dans la tienne. »
-    var appearanceLanguageDetail: String { t("treelab.appearance.language.detail", "Treelab follows your Mac’s language; you can pick another one for Treelab alone. Ginkgo answers in yours.") }
-    /// « Choisir dans les Réglages Système »
-    var appearanceLanguageOpen: String { t("treelab.appearance.language.open", "Choose in System Settings") }
     /// « Accueil de Treelab »
     var welcomeMenu: String { t("treelab.welcome.menu", "Treelab welcome") }
     /// « Bienvenue dans Treelab »

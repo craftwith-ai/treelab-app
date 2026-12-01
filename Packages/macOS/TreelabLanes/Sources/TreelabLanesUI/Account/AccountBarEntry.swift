@@ -1,5 +1,4 @@
 public import SwiftUI
-public import TreelabTheme
 
 /// "Treelab account" at the bottom of the sidebar, under Ginkgo: the trial or the plan on a
 /// second line. A click opens Treelab's own settings window on "Account and subscription"

@@ -3,7 +3,7 @@ import SwiftUI
 import TreelabAccount
 
 /// Treelab's settings window ("Account and settings", plans "Réglages" of the accepted mock-up):
-/// the three sections on the left, the chosen one on the right. Escape closes the window.
+/// the two sections on the left, the chosen one on the right. Escape closes the window.
 struct TreelabSettingsView: View {
     let model: AccountModel
     @Bindable var state: AccountWindowsState
@@ -29,7 +29,6 @@ struct TreelabSettingsView: View {
                             switch state.section {
                             case .account: AccountSettingsSection(model: model, width: proxy.size.width - size.navigation - 2 * size.padding)
                             case .privacy: PrivacySettingsSection(model: model, width: proxy.size.width - size.navigation - 2 * size.padding)
-                            case .appearance: AppearanceSettingsSection()
                             }
                         }
                         .padding(size.padding)
@@ -72,7 +71,7 @@ private struct SettingsHeader: View {
     }
 }
 
-/// The three sections, each with its line of detail.
+/// The two sections, each with its line of detail.
 private struct SettingsNavigation: View {
     @Bindable var state: AccountWindowsState
     @Environment(\.accountScreenSize) private var size
@@ -83,7 +82,6 @@ private struct SettingsNavigation: View {
         switch section {
         case .account: return text.settingsAccount
         case .privacy: return text.settingsPrivacy
-        case .appearance: return text.settingsAppearance
         }
     }
 
@@ -92,7 +90,6 @@ private struct SettingsNavigation: View {
         switch section {
         case .account: return text.settingsAccountDetail
         case .privacy: return text.settingsPrivacyDetail
-        case .appearance: return text.settingsAppearanceDetail
         }
     }
 
@@ -763,50 +760,5 @@ private struct DataCard: View {
         panel.message = text.privacyExportMessage
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         Task { await model.exportData(to: folder) }
-    }
-}
-
-// MARK: Appearance
-
-/// The theme, its mode and accent, installing a theme file (lot 16), motion that follows the Mac, the language.
-struct AppearanceSettingsSection: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accountScreenSize) private var size
-    private var palette: HUDPalette { .current }
-    private let text = AccountText()
-
-    var body: some View {
-        HUDCard(title: text.appearanceCardTheme) {
-            HUDNote(text: ThemeText().settingsDetail)
-        }
-        ThemePicker()
-        ThemeInstallCard()
-        HUDCard(title: text.appearanceCardMotion) {
-            HUDChoiceRow(
-                name: text.appearanceMotionFollow,
-                detail: reduceMotion ? text.appearanceMotionReduced : text.appearanceMotionAllowed,
-                isSelected: true
-            ) {}
-            Button(text.appearanceMotionOpen) { open("x-apple.systempreferences:com.apple.Accessibility-Settings.extension") }
-                .buttonStyle(HUDSecondaryButtonStyle())
-        }
-        HUDCard(title: text.appearanceCardLanguage) {
-            Text(text.appearanceLanguageCurrent(Self.languageName())).font(.system(size: size.big, weight: .semibold))
-            HUDNote(text: text.appearanceLanguageDetail)
-            Button(text.appearanceLanguageOpen) { open("x-apple.systempreferences:com.apple.Localization-Settings.extension") }
-                .buttonStyle(HUDSecondaryButtonStyle())
-        }
-    }
-
-    /// The language Treelab is shown in, named in that language ("français").
-    static func languageName() -> String {
-        let code = Bundle.main.preferredLocalizations.first ?? Locale.current.identifier
-        let locale = Locale(identifier: code)
-        return locale.localizedString(forIdentifier: code) ?? code
-    }
-
-    private func open(_ address: String) {
-        guard let url = URL(string: address) else { return }
-        NSWorkspace.shared.open(url)
     }
 }
