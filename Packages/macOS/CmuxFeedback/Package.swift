@@ -35,7 +35,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CmuxFeedbackTests",
-            dependencies: ["CmuxFeedback"],
+            dependencies: ["CmuxFeedback", "CmuxFoundation"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .enableUpcomingFeature("ExistentialAny"),

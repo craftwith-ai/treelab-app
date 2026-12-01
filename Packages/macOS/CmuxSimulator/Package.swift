@@ -82,7 +82,11 @@ let package = Package(
         ),
         .testTarget(
             name: "CmuxSimulatorWorkerTests",
-            dependencies: ["CmuxSimulator", "CmuxSimulatorWorker"],
+            dependencies: [
+                "CmuxSimulator",
+                "CmuxSimulatorWorker",
+                .product(name: "CmuxFoundation", package: "CmuxFoundation"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]
