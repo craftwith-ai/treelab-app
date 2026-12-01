@@ -14,23 +14,11 @@ let package = Package(
     products: [
         .library(name: "TreelabLanes", targets: ["TreelabLanes"]),
         .library(name: "TreelabLanesUI", targets: ["TreelabLanesUI"]),
-        .library(name: "TreelabGinkgo", targets: ["TreelabGinkgo"]),
         .library(name: "TreelabAccount", targets: ["TreelabAccount"]),
     ],
     targets: [
         .target(
             name: "TreelabLanes",
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-                .enableUpcomingFeature("ExistentialAny"),
-                .enableUpcomingFeature("InternalImportsByDefault"),
-            ]
-        ),
-        // Ginkgo.app's direct channel (contract v1): a local socket of the same user, no network,
-        // no sound. Kept apart so the lanes brain keeps 0 socket.
-        .target(
-            name: "TreelabGinkgo",
-            dependencies: ["TreelabLanes"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .enableUpcomingFeature("ExistentialAny"),
@@ -50,7 +38,7 @@ let package = Package(
         ),
         .target(
             name: "TreelabLanesUI",
-            dependencies: ["TreelabLanes", "TreelabGinkgo", "TreelabAccount"],
+            dependencies: ["TreelabLanes", "TreelabAccount"],
             resources: [
                 .process("Resources"),
             ],
@@ -61,16 +49,8 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "TreelabGinkgoTests",
-            dependencies: ["TreelabGinkgo", "TreelabLanes"],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-                .enableUpcomingFeature("ExistentialAny"),
-            ]
-        ),
-        .testTarget(
             name: "TreelabLanesUITests",
-            dependencies: ["TreelabLanesUI", "TreelabGinkgo", "TreelabLanes", "TreelabAccount"],
+            dependencies: ["TreelabLanesUI", "TreelabLanes", "TreelabAccount"],
             exclude: ["Fixtures"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),

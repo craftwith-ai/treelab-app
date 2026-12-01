@@ -1,6 +1,6 @@
 public import SwiftUI
 
-/// "Treelab account" at the bottom of the sidebar, under Ginkgo: the trial or the plan on a
+/// "Treelab account" at the bottom of the sidebar: the trial or the plan on a
 /// second line. A click opens Treelab's own settings window on "Account and subscription"
 /// (⌘, keeps the terminal's settings).
 public struct AccountBarEntry: View {
@@ -17,7 +17,7 @@ public struct AccountBarEntry: View {
     /// Font size of the second line.
     public static let subtitleFontSize: CGFloat = 10
 
-    /// The theme role drawn under the entry's text, as under Ginkgo's entry above it: cmux's sidebar
+    /// The theme role drawn under the entry's text: cmux's sidebar
     /// behind keeps its own dark color whatever the theme (seen 2026-11-29 in Douce light, the title in
     /// dark ink on the dark sidebar). Drawn opaque, so the contrast checked by the theme reader is the one seen.
     public static let surface: ThemeRole? = .card

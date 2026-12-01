@@ -116,7 +116,7 @@ struct LabExecutableLocatorTests {
 struct LabCommandTests {
     @Test("names that could become options or paths are refused")
     func names() {
-        for bad in ["", "-rf", "--reader", "a b", "$(x)", "a;b", "../x", ".hidden", String(repeating: "a", count: 101), "é"] {
+        for bad in ["", "-rf", "--reader", "a b", "$(x)", "a;b", "../x", ".hidden", "p/q", "a/../b", String(repeating: "a", count: 101), "é"] {
             #expect(LabName(bad) == nil, "\(bad) must be refused")
         }
         for good in ["essai-fork", "lot.1_a", "A9"] { #expect(LabName(good) != nil) }
@@ -129,7 +129,6 @@ struct LabCommandTests {
         #expect(LabCommand.snapshot(readerPID: 42, project: nil, lane: nil).arguments == ["app", "snapshot", "--reader", "42"])
         #expect(LabCommand.snapshot(readerPID: 42, project: p, lane: l).arguments == ["app", "snapshot", "--reader", "42", "demo", "api"])
         #expect(LabCommand.ginkgoStatus.arguments == ["ginkgo", "status"])
-        #expect(LabCommand.ginkgoLaunch(project: p, background: true).arguments == ["ginkgo", "demo", "--background"])
     }
 
     @Test("a chosen folder with $(…), ; and quotes reaches lab as one untouched argument")
@@ -189,5 +188,22 @@ struct DemoLabRunnerTests {
             let output = try await runner.run(command)
             #expect(output.status == 1 && output.refusal == "demo: nothing is sent")
         }
+    }
+}
+
+@Suite("Security by design: sources")
+struct SourceGuardTests {
+    private static let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    private func sources(_ target: String) throws -> String {
+        let folder = Self.package.appendingPathComponent("Sources/\(target)")
+        let files = try FileManager.default.subpathsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".swift") }
+        #expect(!files.isEmpty)
+        return try files.map { try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined(separator: "\n")
+    }
+
+    @Test("the lanes brain keeps 0 socket")
+    func brain() throws {
+        #expect(try !sources("TreelabLanes").contains("socket("))
     }
 }

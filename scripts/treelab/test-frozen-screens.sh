@@ -82,6 +82,60 @@ else
   fail "no file list in: $(cat "$WORK/out")"
 fi
 
+# Ginkgo's settings stay in Privacy and the welcome until those screens go (lot 04, Alex's choice of 2026-12-01):
+# their names count under confidentialite and accueil, never under ginkgo, so Ginkgo can reach 0 without losing them.
+# One name per line, so each exclusion is checked alone; near misses (a voice name that starts like a setting) stay
+# under ginkgo.
+cat >"$R/Sources/GinkgoSettings.swift" <<'SWIFT'
+let listen = GinkgoListening.standard
+let speak: GinkgoSpeech = .always
+var prefs = GinkgoPreferences()
+struct GinkgoSettingsV11Tests {}
+case .ginkgoSettings: break
+case ginkgoStatus
+func ginkgoValues() {}
+func ginkgoSettingsWritten() {}
+private func ginkgoText() -> String
+let read = AccountContract.ginkgo(from: output)
+let mode = model.ginkgo.listen
+let quiet = account.ginkgo.quiet
+let setting = LabGinkgoSetting.listen(mode)
+await perform(.setGinkgo(setting))
+private struct GinkgoStep {}
+let title = "treelab.welcome.ginkgo.title"
+var welcomeGinkgoTitle: String
+let detail = text.welcomeOverviewGinkgoDetail
+GinkgoVoiceScreen(model: voice)
+struct GinkgoListeningView {}
+let voice = account.ginkgoVoice
+let heard = viewmodel.ginkgo
+let key = "treelab.ginkgo.title"
+SWIFT
+run
+if [[ "$(line ginkgo)" == "SCREEN=ginkgo REFS=7 FILES=3" ]]; then
+  pass "Ginkgo's voice names and near misses count, its settings do not"
+else
+  fail "Ginkgo line with settings: '$(line ginkgo)'"
+fi
+if [[ "$(line confidentialite)" == "SCREEN=confidentialite REFS=14 FILES=1" ]]; then
+  pass "Ginkgo's settings, their reading and writing count under Privacy"
+else
+  fail "confidentialite line with settings: '$(line confidentialite)'"
+fi
+if [[ "$(line accueil)" == "SCREEN=accueil REFS=4 FILES=1" ]]; then
+  pass "the welcome's Ginkgo step, keys and texts count under the welcome"
+else
+  fail "accueil line with settings: '$(line accueil)'"
+fi
+shown() { # shown <screen>: the line numbers of Sources/GinkgoSettings.swift that --show <screen> names
+  run --show "$1"; sed -n 's#^Sources/GinkgoSettings.swift:\([0-9]*\):.*#\1#p' "$WORK/out" | tr '\n' ' '
+}
+for expected in "ginkgo:19 20 21 22 23 " "confidentialite:1 2 3 4 5 6 7 8 9 10 11 12 13 14 " "accueil:15 16 17 18 "; do
+  screen="${expected%%:*}"; got="$(shown "$screen")"
+  if [[ "$got" == "${expected#*:}" ]]; then pass "--show $screen names exactly its lines"; else fail "--show $screen: '$got'"; fi
+done
+rm "$R/Sources/GinkgoSettings.swift"
+
 run --zero apparence
 if [[ "$rc" == "1" ]]; then pass "--zero exits 1 while references remain"; else fail "--zero apparence exited $rc"; fi
 if grep -q "^ZERO=no apparence" "$WORK/out"; then pass "--zero names what is left"; else fail "no ZERO=no line: $(cat "$WORK/out")"; fi

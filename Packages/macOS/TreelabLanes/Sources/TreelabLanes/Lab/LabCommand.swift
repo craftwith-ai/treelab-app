@@ -9,9 +9,6 @@ public enum LabCommand: Sendable, Equatable {
     /// Says where Ginkgo.app is, whether the OpenAI key is stored and which contract it speaks
     /// (`lab ginkgo status`: `APP=`, `KEY=`, `PROTOCOL=`).
     case ginkgoStatus
-    /// Starts Ginkgo.app on a project (`lab ginkgo <project>`): with `background`, without a
-    /// conversation nor microphone (`--background`).
-    case ginkgoLaunch(project: LabName, background: Bool)
 
     // Account and settings, contract v1 (`contrat-compte.md` §3).
 
@@ -57,8 +54,6 @@ public enum LabCommand: Sendable, Equatable {
             return arguments
         case .ginkgoStatus:
             return ["ginkgo", "status"]
-        case let .ginkgoLaunch(project, background):
-            return ["ginkgo", project.value] + (background ? ["--background"] : [])
         case .account:
             return ["app", "account"]
         case let .signIn(email):
