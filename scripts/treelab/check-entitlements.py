@@ -2,8 +2,7 @@
 """Checks that the macOS entitlements Treelab signs with match check-entitlements.allow exactly.
 
 scripts/treelab/sign-engine.sh gives the app scripts/treelab/treelab.entitlements and the bundled
-helpers cmux-helper.entitlements. Each entitlement widens what the app, and every process its
-terminals start, may do on the Mac; an upstream merge must not change that silently. The
+helpers cmux-helper.entitlements; an upstream merge must not change them silently. The
 allow-list holds one entitlement per line, `<file relative to the root> <key>=<value>`, the value
 in compact JSON (true, false, ["a","b"]); blank lines and # comments are skipped. Every file named
 there is read; a key added, dropped or changed in it, or a named file that is gone, is a drift.
@@ -16,7 +15,8 @@ Usage: scripts/treelab/check-entitlements.py [--root DIR] [--allow FILE]
 
 Exit 0: every file matches. Exit 1: each drift printed, `+ <file> <key>=<value>` for one the
 allow-list lacks, `- <file> <key>=<value>` for one the file lacks, `<file>: missing`. Exit 2:
-allow-list missing or malformed, unreadable entitlements file, or bad usage.
+allow-list missing or malformed, unreadable entitlements file or one whose value JSON cannot hold
+(data, date), or bad usage.
 """
 
 from __future__ import annotations
@@ -47,7 +47,14 @@ def entries_of(root: str, rel: str) -> set[str] | None:
         usage_error(f"cannot read {rel}: {error}")
     if not isinstance(data, dict):
         usage_error(f"{rel} is not a dictionary of entitlements")
-    return {f"{key}={json.dumps(value, separators=(',', ':'), sort_keys=True)}" for key, value in data.items()}
+    entries: set[str] = set()
+    for key, value in data.items():
+        try:
+            encoded = json.dumps(value, separators=(",", ":"), sort_keys=True)
+        except TypeError:
+            usage_error(f"{rel}: {key} holds a {type(value).__name__} value, which the allow-list cannot write")
+        entries.add(f"{key}={encoded}")
+    return entries
 
 
 def read_allow(path: str) -> dict[str, set[str]]:
