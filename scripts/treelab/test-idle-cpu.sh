@@ -2,18 +2,25 @@
 # Tests scripts/treelab/idle-cpu.sh and its probes, offline (no Treelab is launched):
 #   A. probe/idle-rusage.py summarize on frozen readings: the engine's CPU in percent of one core (main process,
 #      helper, XPC service born during the window, a pid reused by a new process), the terminal's programs counted
-#      apart, wakeups per second, processes gone;
+#      apart, wakeups per second, processes gone; Apple silicon's time unit (125/3) converted; helpers reaped by the
+#      engine between two readings counted once, from its children's counters;
 #   B. probe/idle-rusage.py measure on a live throwaway app: a child inside the bundle and a tool the engine runs
 #      itself without a terminal are the engine's; a program on a pseudo-terminal and its descendants, even detached
-#      from it, are the terminal's;
-#   C. probe/sample-causes.py on a frozen `sample` report: waiting threads use no CPU, the census and drawing
-#      frames are named, an unknown frame is counted apart;
-#   D. idle-cpu.sh --summarize on a frozen run: within (rc 0), over (rc 1), invalid when the screen was locked or
-#      the saved session was not put back (rc 1);
+#      from it, are the terminal's; helpers born and reaped between two readings count; classify(): a process
+#      orphaned to launchd counts for the engine only off any terminal, as a bundled helper or a system service;
+#      calibrate checks the time unit on this Mac;
+#   C. probe/sample-causes.py on a frozen `sample` report: waiting threads use no CPU, opening a file is work, the
+#      census and drawing frames are named, an unknown frame is counted apart;
+#   D. idle-cpu.sh --summarize on a frozen run: within (rc 0), over (rc 1), invalid when the screen was locked
+#      (before, after or at any reading of a case with a window), the saved session was not put back, or the run
+#      stopped before its window (rc 1);
 #   E. idle-cpu.sh refusals (rc 2, nothing printed on stdout, no session backup made): no case, an unknown case, no
 #      app, the user's cmux, another app, a Treelab without its CLI, a session backup left by an interrupted run, a
 #      Treelab already running;
-#   F. idle-cpu.sh --agents-in: the Claude process working in the folder is found by its real path, another is not.
+#   F. idle-cpu.sh --agents-in: the Claude process working in the folder is found by its real path, another is not;
+#   G. idle-cpu.sh --restore, in a throwaway home: nothing to do without a backup, refused while a Treelab runs, puts
+#      the backup back into a missing session folder, never touches cmux's Application Support folder.
+# Every idle-cpu.sh call runs with IDLE_CPU_TEST_HOME: no real session file is ever read or moved.
 # Usage: scripts/treelab/test-idle-cpu.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -76,13 +83,48 @@ expect "A: 1 terminal process" is TERMINAL_PROCS 1 "$WORK/a.out"
 expect "A: 2 processes gone" is GONE 2 "$WORK/a.out"
 expect "A: heaviest engine process listed first" test "$(value ENGINE_PROC "$WORK/a.out")" == "100 1.00 Treelab"
 
+# Apple silicon counts in 1/24 MHz ticks (timebase 125/3): 24 000 000 ticks are 1 s, 10 % of a core over 10 s.
+cat >"$WORK/a2.json" <<'JSON'
+{"root": 100, "numer": 125, "denom": 3, "readings": [
+ {"t": 0, "procs": [{"pid": 100, "kind": "engine", "name": "Treelab", "ticks": 0, "wakeups": 0, "start": 1}]},
+ {"t": 10, "procs": [{"pid": 100, "kind": "engine", "name": "Treelab", "ticks": 24000000, "wakeups": 0, "start": 1}]}]}
+JSON
+python3 -I "$RUSAGE" summarize "$WORK/a2.json" >"$WORK/a2.out"
+expect "A: timebase 125/3 converted (24 000 000 ticks in 10 s = 10.00 %)" is ENGINE_CPU_PCT 10.00 "$WORK/a2.out"
+
+# Helpers reaped by the engine: helper 101 (seen at 0 and 10 s, 1.6 s in all) and a helper never seen (0.4 s) end
+# before 20 s; the engine's children counters grow by 2.0 s. The readings counted 0.5 s of 101; the counters add the
+# rest: 2.0 - 1.5 (101's time at its last reading) = 0.5 s. Engine 1.0 s / 20 s = 5 %; the terminal stays apart.
+cat >"$WORK/a3.json" <<'JSON'
+{"root": 100, "numer": 1, "denom": 1, "readings": [
+ {"t": 0, "root_child_ticks": 0, "root_child_wakeups": 0, "procs": [
+  {"pid": 100, "ppid": 1, "kind": "engine", "name": "Treelab", "ticks": 0, "wakeups": 0, "start": 1},
+  {"pid": 101, "ppid": 100, "kind": "engine", "name": "git", "ticks": 1000000000, "wakeups": 0, "start": 2},
+  {"pid": 200, "ppid": 100, "kind": "terminal", "name": "zsh", "ticks": 0, "wakeups": 0, "start": 3}]},
+ {"t": 10, "root_child_ticks": 0, "root_child_wakeups": 0, "procs": [
+  {"pid": 100, "ppid": 1, "kind": "engine", "name": "Treelab", "ticks": 0, "wakeups": 0, "start": 1},
+  {"pid": 101, "ppid": 100, "kind": "engine", "name": "git", "ticks": 1500000000, "wakeups": 0, "start": 2},
+  {"pid": 200, "ppid": 100, "kind": "terminal", "name": "zsh", "ticks": 1000000000, "wakeups": 0, "start": 3}]},
+ {"t": 20, "root_child_ticks": 2000000000, "root_child_wakeups": 40, "procs": [
+  {"pid": 100, "ppid": 1, "kind": "engine", "name": "Treelab", "ticks": 0, "wakeups": 0, "start": 1},
+  {"pid": 200, "ppid": 100, "kind": "terminal", "name": "zsh", "ticks": 2000000000, "wakeups": 0, "start": 3}]}]}
+JSON
+python3 -I "$RUSAGE" summarize "$WORK/a3.json" >"$WORK/a3.out"
+expect "A: helpers reaped between readings count once (engine 5.00 %)" is ENGINE_CPU_PCT 5.00 "$WORK/a3.out"
+expect "A: their share is shown (2.50 %)" is ENGINE_REAPED_CPU_PCT 2.50 "$WORK/a3.out"
+expect "A: the terminal's program stays apart (tree 15.00 %)" is TREE_CPU_PCT 15.00 "$WORK/a3.out"
+
 # --- B. live classification -----------------------------------------------------------------------------------
 # waiter fork: a child inside the bundle; exec: a child running /bin/sleep with no terminal (a tool the engine runs
 # itself, as git or sample); tty: a child on a pseudo-terminal (a terminal's shell) and its grandchild detached from
 # it (setsid), which stays the terminal's.
-printf '%s\n' '#include <unistd.h>' '#include <util.h>' \
+printf '%s\n' '#include <unistd.h>' '#include <util.h>' '#include <sys/wait.h>' '#include <time.h>' \
   'int main(int argc, char **argv) {' \
   '  int m;' \
+  '  if (argc > 1 && argv[1][0] == 98) {' \
+  '    for (;;) { pid_t c = fork();' \
+  '      if (c == 0) { clock_t e = clock() + CLOCKS_PER_SEC / 100 * 15; while (clock() < e) {} _exit(0); }' \
+  '      waitpid(c, 0, 0); usleep(100000); } }' \
   '  if (argc > 1 && argv[1][0] == 116) {' \
   '    if (forkpty(&m, 0, 0, 0) == 0) {' \
   '      if (fork() == 0) { setsid(); execl("/bin/sleep", "sleep", "60", (char *)0); }' \
@@ -119,6 +161,33 @@ expect "B: an idle waiter uses well under 1 % of a core" \
 python3 -I "$RUSAGE" measure "$tty_pid" "$WORK/TtyEngine.app" 2 "$WORK/b3.json" --step 1 >"$WORK/b3.out"
 expect "B: a program on a terminal and its detached child are the terminal's (1 engine, 2 terminal)" \
   bash -c "grep -qx 'ENGINE_PROCS=1' '$WORK/b3.out' && grep -qx 'TERMINAL_PROCS=2' '$WORK/b3.out'"
+# burst: every 0.1 s a helper burns 0.15 s of CPU and is reaped, mostly between two readings 1.5 s apart (~60 %)
+fake_app BurstEngine dev.example.burst burst; burst_pid="$FAKE_PID"
+python3 -I "$RUSAGE" measure "$burst_pid" "$WORK/BurstEngine.app" 3 "$WORK/b4.json" --step 1.5 >"$WORK/b4.out"
+kill "$burst_pid" 2>/dev/null || true
+expect "B: helpers born and reaped between two readings count (>= 20 % of a core; $(value ENGINE_CPU_PCT "$WORK/b4.out") %)" \
+  python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1] or 0) >= 20 else 1)' "$(value ENGINE_CPU_PCT "$WORK/b4.out")"
+# Orphans (ppid 1) macOS holds the engine responsible for: a program a terminal put in the background keeps its
+# terminal (the wrapper's `cmux hooks … &`); a program detached from a shell's startup file is not a service.
+python3 -I - "$RUSAGE" "$WORK/ForkEngine.app" >"$WORK/b5.out" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("idle_rusage", sys.argv[1])
+probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+app = sys.argv[2]
+processes = {
+    100: (1, app + "/Contents/MacOS/ForkEngine", "??"),
+    201: (1, app + "/Contents/Resources/bin/cmux", "ttys004"),
+    202: (1, "/usr/bin/ssh-agent", "??"),
+    203: (1, "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/"
+             "Contents/MacOS/com.apple.WebKit.WebContent", "??"),
+    204: (1, app + "/Contents/Resources/bin/cmux-paste-text-worker", "??"),
+}
+kinds = probe.classify(processes, 100, app, {pid: 100 for pid in processes if pid != 100})
+print(" ".join("%d=%s" % (pid, kinds.get(pid)) for pid in sorted(processes)))
+PY
+expect "B: orphans: on a terminal or not a service -> terminal; bundled helper or system service -> engine" \
+  grep -qx "100=engine 201=terminal 202=terminal 203=engine 204=engine" "$WORK/b5.out"
+expect "B: calibrate: the kernel's time unit matches getrusage on this Mac" python3 -I "$RUSAGE" calibrate
 
 # --- C. frozen sample report --------------------------------------------------------------------------------
 cat >"$WORK/sample.txt" <<'SAMPLE'
@@ -150,21 +219,25 @@ Call graph:
     +   30 closure #1 in static ComputerUseRuntimeService.send(_:)  (in Treelab) + 12  [0x1030]
     +     30 SocketTransport.probeCommandWithPeerProcessID(_:at:)  (in Treelab) + 64  [0x1031]
     +   10 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18ef4]
+    40 Thread_5
+    + 40 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18ef9]
+    +   40 SnapshotFileGate.openInside(_:)  (in Treelab) + 52  [0x1040]
+    +     40 __open_nocancel  (in libsystem_kernel.dylib) + 8  [0x18efa]
 
 Total number in stack (recursive counted multiple times):
     1000 start  (in dyld) + 6652  [0x18eec4d7c]
 SAMPLE
 python3 -I "$CAUSES" "$WORK/sample.txt" "$WORK/c-detail.tsv" >"$WORK/c.out"
 expect "C: 1000 ticks (busiest thread)" is TICKS 1000 "$WORK/c.out"
-expect "C: 510 active samples (waits left out)" is ACTIVE_SAMPLES 510 "$WORK/c.out"
-expect "C: busy 51 % of the sampled time" is ACTIVE_BUSY_PCT 51.00 "$WORK/c.out"
-expect "C: process census 58.8 % of the active samples" is CAUSE_PROCESS_CENSUS_PCT 58.8 "$WORK/c.out"
+expect "C: 550 active samples (waits left out, opening a file kept)" is ACTIVE_SAMPLES 550 "$WORK/c.out"
+expect "C: busy 55 % of the sampled time" is ACTIVE_BUSY_PCT 55.00 "$WORK/c.out"
+expect "C: process census 54.5 % of the active samples" is CAUSE_PROCESS_CENSUS_PCT 54.5 "$WORK/c.out"
 expect "C: process census busy 30 %" is CAUSE_PROCESS_CENSUS_BUSY_PCT 30.00 "$WORK/c.out"
 expect "C: drawing named" is CAUSE_DRAWING_BUSY_PCT 2.00 "$WORK/c.out"
-expect "C: the lanes panel reading lab's folders named" is CAUSE_LANES_BUSY_PCT 6.00 "$WORK/c.out"
+expect "C: the lanes panel reading and opening lab's files named" is CAUSE_LANES_BUSY_PCT 10.00 "$WORK/c.out"
 expect "C: the Computer Use socket probe named" is CAUSE_COMPUTER_USE_BUSY_PCT 3.00 "$WORK/c.out"
 expect "C: unknown counted apart" is CAUSE_UNKNOWN_BUSY_PCT 10.00 "$WORK/c.out"
-expect "C: 80.4 % of the active samples named" is CAUSES_NAMED_PCT 80.4 "$WORK/c.out"
+expect "C: 81.8 % of the active samples named" is CAUSES_NAMED_PCT 81.8 "$WORK/c.out"
 expect "C: details list the census leaf" grep -q $'^200\tPROCESS_CENSUS\t__sysctl$' "$WORK/c-detail.tsv"
 
 # --- D. verdict on a frozen run ------------------------------------------------------------------------------------
@@ -195,8 +268,26 @@ expect "D: a locked screen makes the run invalid, rc 1" \
 frozen_run d-session 200000000 CASE=hidden CALM=yes SCREEN_LOCKED=no ENGINE_GONE=no SESSION_RESTORED=no; verdict d-session
 expect "D: a session not put back makes the run invalid, rc 1" \
   bash -c "[[ $RC == 1 ]] && grep -q 'session not restored' '$WORK/d-session.out'"
+lock_reading() { # <dir>: the screen was locked at the middle reading only
+  python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); d["readings"][1]["locked"] = True
+json.dump(d, open(sys.argv[1], "w"))' "$WORK/$1/readings.json"
+}
+frozen_run d-locked-inside 200000000 CASE=empty CALM=yes SCREEN_LOCKED=no ENGINE_GONE=no SESSION_RESTORED=yes
+lock_reading d-locked-inside; verdict d-locked-inside
+expect "D: a screen locked at one reading inside the window makes a window case invalid, rc 1" \
+  bash -c "[[ $RC == 1 ]] && grep -qx 'RESULT=invalid' '$WORK/d-locked-inside.out' && grep -q '^INVALID_BECAUSE=.*screen locked' '$WORK/d-locked-inside.out'"
+frozen_run d-locked-hidden 200000000 "${ok_env[@]}"; lock_reading d-locked-hidden; verdict d-locked-hidden
+expect "D: the hidden case has no window to hide: a locked reading leaves it within, rc 0" \
+  bash -c "[[ $RC == 0 ]] && grep -qx 'RESULT=within' '$WORK/d-locked-hidden.out'"
+mkdir -p "$WORK/d-aborted"
+printf '%s\n' CASE=agents ENGINE_PID=1 'ABORTED=agent 3: no Claude session bound within 60 s' SESSION_RESTORED=yes \
+  >"$WORK/d-aborted/run.env"
+verdict d-aborted
+expect "D: a run stopped before its window is invalid and says why, rc 1" \
+  bash -c "[[ $RC == 1 ]] && grep -qx 'RESULT=invalid' '$WORK/d-aborted.out' && grep -q '^INVALID_BECAUSE=.*agent 3: no Claude session bound' '$WORK/d-aborted.out'"
 
 # --- E. refusals ------------------------------------------------------------------------------------------------
+export IDLE_CPU_TEST_HOME="$WORK/e-home"
 export IDLE_CPU_WORK="$WORK/idle-work"
 refused() { # <label> <expected text> <args…>
   local label="$1" text="$2"; shift 2
@@ -241,6 +332,32 @@ sleep 0.3
 "$SCRIPT" --agents-in "$WORK//agents-f" >"$WORK/f.out" 2>"$WORK/f.err"
 expect "F: the Claude process working in the run's folder is found" grep -qx "$inside_pid" "$WORK/f.out"
 expect "F: a Claude process working elsewhere is not" bash -c "! grep -qx '$outside_pid' '$WORK/f.out'"
+
+# --- G. --restore puts an interrupted run's session backup back --------------------------------------------------
+# A throwaway home and bundle id: no real session file, and no running Treelab of the user's can make it refuse.
+G_HOME="$WORK/g-home"; G_ID="dev.example.idle-cpu-restore"
+G_SUPPORT="$G_HOME/Library/Application Support"; G_BACKUP="$G_HOME/.local/state/treelab/idle-cpu-session-backup"
+restore() { RC=0; IDLE_CPU_TEST_HOME="$G_HOME" IDLE_CPU_TEST_BUNDLE_ID="$G_ID" "$SCRIPT" --restore >"$WORK/$1.out" 2>"$WORK/$1.err" || RC=$?; }
+mkdir -p "$G_SUPPORT/cmux"
+echo "a copy in cmux's folder" >"$G_SUPPORT/cmux/session-$G_ID.json"
+cmux_sum="$(shasum -a 256 "$G_SUPPORT/cmux/session-$G_ID.json")"
+restore g-none
+expect "G: no backup, nothing to put back (rc 0)" bash -c "[[ $RC == 0 ]] && grep -qx 'SESSION_BACKUP=none' '$WORK/g-none.out'"
+mkdir -p "$G_BACKUP"; echo saved >"$G_BACKUP/session-$G_ID.json"; echo older >"$G_BACKUP/session-$G_ID-previous.json"
+fake_app RestoreTreelab "$G_ID"
+"$WORK/RestoreTreelab.app/Contents/MacOS/RestoreTreelab" >/dev/null 2>&1 & g_pid=$!; PIDS+=("$g_pid")
+sleep 0.3
+restore g-running
+expect "G: refused while a Treelab of that bundle runs (rc 2), backup kept" \
+  bash -c "[[ $RC == 2 ]] && grep -qF 'runs' '$WORK/g-running.err' && [[ -f '$G_BACKUP/session-$G_ID.json' ]]"
+kill "$g_pid" 2>/dev/null || true; wait "$g_pid" 2>/dev/null || true
+restore g-put-back
+expect "G: the backup goes back into a session folder that no longer exists (rc 0)" \
+  bash -c "[[ $RC == 0 ]] && grep -qx 'SESSION_RESTORED=yes' '$WORK/g-put-back.out' &&
+    [[ \"\$(cat '$G_SUPPORT/$G_ID/session-$G_ID.json')\" == saved && -f '$G_SUPPORT/$G_ID/session-$G_ID-previous.json' ]]"
+expect "G: the emptied backup is removed" test ! -e "$G_BACKUP"
+expect "G: nothing in cmux's Application Support folder is touched" \
+  test "$(shasum -a 256 "$G_SUPPORT/cmux/session-$G_ID.json")" == "$cmux_sum"
 
 if ((failures)); then echo "test-idle-cpu: $failures failure(s)" >&2; exit 1; fi
 echo "test-idle-cpu: all passed"
