@@ -90,7 +90,9 @@ check "A2 output names the app and its Mach-O count" grep -q "^SIGNED=$APP$" "$W
 check "A3 codesign --verify --deep --strict rc 0" /usr/bin/codesign --verify --deep --strict "$APP"
 no_runtime=""
 while IFS= read -r f; do
-  /usr/bin/codesign -dv --verbose=2 "$f" 2>&1 | grep -q '^CodeDirectory.*flags=.*runtime' || no_runtime+=" ${f#"$APP"/}"
+  # Read the whole output first: grep -q quitting early under pipefail fails the pipe (codesign gets SIGPIPE, 141).
+  info="$(/usr/bin/codesign -dv --verbose=2 "$f" 2>&1 || true)"
+  grep -q '^CodeDirectory.*flags=.*runtime' <<< "$info" || no_runtime+=" ${f#"$APP"/}"
 done < <(macho_files "$APP")
 check "A4 hardened runtime on every Mach-O (missing:${no_runtime:- none})" test -z "$no_runtime"
 APP_KEYS="$(file_keys "$HERE/treelab.entitlements" 2>/dev/null || true)"
