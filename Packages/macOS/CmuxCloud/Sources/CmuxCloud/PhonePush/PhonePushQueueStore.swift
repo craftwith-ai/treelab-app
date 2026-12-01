@@ -1,3 +1,4 @@
+import CmuxFoundation
 import CmuxPhonePush
 import Darwin
 import Foundation
@@ -36,9 +37,14 @@ public actor PhonePushQueueStore {
             for: .applicationSupportDirectory,
             in: .userDomainMask
         ).first ?? FileManager.default.temporaryDirectory
-        return Self(fileURL: root
-            .appendingPathComponent("cmux", isDirectory: true)
-            .appendingPathComponent("phone-push-queue-v1.json"))
+        return Self(fileURL: liveFileURL(applicationSupport: root, branding: .current))
+    }
+
+    /// The queue file in the brand's Application Support folder, so Treelab never shares
+    /// the queue of a cmux running beside it.
+    static func liveFileURL(applicationSupport: URL, branding: AppBranding) -> URL {
+        branding.applicationSupportDirectory(in: applicationSupport)
+            .appendingPathComponent("phone-push-queue-v1.json")
     }
 
     public func load(nowEpochSeconds: Int) throws -> [PhonePushRequestEnvelope] {

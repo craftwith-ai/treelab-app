@@ -7,7 +7,9 @@ import Foundation
 public enum MobileHostIdentity: Sendable {
     private static let deviceIDKey = "mobileHost.deviceID"
     private static let sharedDeviceIDFileName = "mobile-host-device-id"
-    private static let stableBundleIdentifier = "com.cmuxterm.app"
+    /// The running brand's released app (`com.cmuxterm.app`, `sh.treelab.app`): Treelab never
+    /// adopts the device ID that cmux keeps in its own defaults.
+    private static let stableBundleIdentifier = AppBranding.current.bundleIdentifier
     private static let maximumDisplayNameUTF16Length = 128
     private static let maximumDisplayedBuildTagUTF16Length = 64
     /// Publishes the initialized snapshot and elects its defaults-mirror writer.
@@ -22,9 +24,10 @@ public enum MobileHostIdentity: Sendable {
     /// returns the immutable snapshot without locking or disk access. The
     /// overload below remains the testable resolver for persistence migration.
     private static let cachedDeviceID: String = {
-        let stableDefaults = Bundle.main.bundleIdentifier == stableBundleIdentifier
-            ? nil
-            : UserDefaults(suiteName: stableBundleIdentifier)
+        let stableDefaults = stableDefaultsSuiteName(
+            mainBundleIdentifier: Bundle.main.bundleIdentifier,
+            branding: .current
+        ).flatMap { UserDefaults(suiteName: $0) }
         return resolveDeviceID(
             defaults: .standard,
             sharedIDURL: defaultSharedDeviceIDURL(),
@@ -101,6 +104,18 @@ public enum MobileHostIdentity: Sendable {
         return settleSharedDeviceID(generated, sharedIDURL: sharedIDURL)
     }
 
+    /// The defaults suite of the brand's released app that a channel build reads the device ID
+    /// from, or `nil` when the running app is that released app.
+    static func stableDefaultsSuiteName(mainBundleIdentifier: String?, branding: AppBranding) -> String? {
+        mainBundleIdentifier == branding.bundleIdentifier ? nil : branding.bundleIdentifier
+    }
+
+    /// The device ID file shared by the brand's builds, in the brand's Application Support folder.
+    static func sharedDeviceIDURL(applicationSupport: URL, branding: AppBranding) -> URL {
+        branding.applicationSupportDirectory(in: applicationSupport)
+            .appendingPathComponent(sharedDeviceIDFileName)
+    }
+
     private static func defaultSharedDeviceIDURL(fileManager: FileManager = .default) -> URL? {
         guard let appSupport = try? fileManager.url(
             for: .applicationSupportDirectory,
@@ -110,11 +125,12 @@ public enum MobileHostIdentity: Sendable {
         ) else {
             return nil
         }
-        let directory = appSupport.appendingPathComponent("cmux", isDirectory: true)
+        let url = sharedDeviceIDURL(applicationSupport: appSupport, branding: .current)
+        let directory = url.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: directory.path) {
             try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        return directory.appendingPathComponent(sharedDeviceIDFileName)
+        return url
     }
 
     private static func shouldPreferStableDefaults(bundleIdentifier: String?) -> Bool {

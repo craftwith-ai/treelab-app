@@ -1,4 +1,5 @@
 import CmuxAgentJournal
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 
@@ -121,8 +122,7 @@ enum AgentMessageCenter {
             with: "_",
             options: .regularExpression
         )
-        return appSupport
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: appSupport)
             .appendingPathComponent("agent-messages-\(safeBundleID).jsonl", isDirectory: false)
     }
 

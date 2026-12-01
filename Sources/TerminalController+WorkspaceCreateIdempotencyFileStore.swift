@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Darwin
 import Foundation
 
@@ -94,8 +95,7 @@ extension TerminalController {
                     ? character
                     : "_"
             }
-            return appSupport
-                .appendingPathComponent("cmux", isDirectory: true)
+            return AppBranding.current.applicationSupportDirectory(in: appSupport)
                 .appendingPathComponent(
                     "workspace-create-tombstones-\(String(bundleID))-v1.json",
                     isDirectory: false

@@ -1,4 +1,5 @@
 import CmuxDiffComments
+import CmuxFoundation
 import CryptoKit
 import Foundation
 
@@ -123,8 +124,7 @@ final class DiffCommentStore {
         isRunningUnderAutomatedTests: Bool = SessionRestorePolicy.isRunningUnderAutomatedTests()
     ) -> URL? {
         guard !isRunningUnderAutomatedTests, let appSupportDirectory else { return nil }
-        return appSupportDirectory
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: appSupportDirectory)
             .appendingPathComponent("diff-comments", isDirectory: true)
     }
 

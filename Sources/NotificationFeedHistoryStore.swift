@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// Main-actor owner of the durable, chronological notification feed.
@@ -154,8 +155,7 @@ final class NotificationFeedHistoryStore {
             with: "_",
             options: .regularExpression
         )
-        return resolvedAppSupport
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: resolvedAppSupport)
             .appendingPathComponent(
                 "notification-feed-history-\(safeBundleID).json",
                 isDirectory: false

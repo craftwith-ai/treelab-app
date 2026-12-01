@@ -564,8 +564,7 @@ private enum TextBoxDraftAttachmentStorage {
         ).first else {
             return nil
         }
-        let directory = appSupportDirectory
-            .appendingPathComponent("cmux", isDirectory: true)
+        let directory = AppBranding.current.applicationSupportDirectory(in: appSupportDirectory)
             .appendingPathComponent(directoryName, isDirectory: true)
         if createIfMissing {
             do {
