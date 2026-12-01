@@ -127,8 +127,8 @@ import Testing
 
 /// The account entry sits on cmux's own sidebar, which keeps its dark color whatever the theme: seen
 /// 2026-11-29 at 1280×800 in Douce light, "Treelab account" in the theme's dark ink on the dark sidebar,
-/// hardly visible. The entry draws a surface of the theme under its text, as Ginkgo's entry above it
-/// does, and Dorée keeps its text readable on that surface, dark and light.
+/// hardly visible. The entry draws a surface of the theme under its text, and Dorée keeps its text
+/// readable on that surface, dark and light.
 @Suite struct AccountBarSurfaceTests {
     @Test func theEntryDrawsItsTextOnAThemeSurface() throws {
         let surface = try #require(AccountBarEntry.surface, "the entry draws no surface: its text sits on cmux's sidebar")

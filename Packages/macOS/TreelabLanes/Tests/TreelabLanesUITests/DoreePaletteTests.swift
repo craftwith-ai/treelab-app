@@ -63,7 +63,7 @@ import Testing
         let darkKey = center.palette.key
         center.systemAppearanceChanged(isDark: false)
         #expect(!center.palette.isDark)
-        // Ginkgo's heart and voice line are rebuilt on `.id(palette.key)`: the key must change with the mode.
+        // A view rebuilt on `.id(palette.key)` follows the mode only if the key changes with it.
         #expect(center.palette.key != darkKey)
         #expect(Self.hex(center.palette.background) == reference.modes["light"]?["background"])
         center.systemAppearanceChanged(isDark: true)
