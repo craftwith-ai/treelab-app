@@ -37,6 +37,14 @@
 #                 and the shell started again: a command sent afterwards prints its output.
 #   stop          rpc engine.stop: rc 0, the process gone within 10 s.
 #   normal        launch without --hidden: Dock icon, window on screen, mode visible (then stop it yourself).
+#   crash         (after hidden) the private app's relaunch after a death: two background workspaces in their own
+#                 folders, saved in the session file; kill -9 of the engine's pid (only when it is this app's running
+#                 sh.treelab.app); open -g -j … --hidden again: new pid, PONG, same socket, still hidden (no Dock icon,
+#                 no window, not in front), both workspaces back in their folders. Ends with the engine hidden: repeat it.
+#   agent         (after hidden) a workspace an earlier run left in the agent folder is closed (forced) first; then a
+#                 Claude Code session started in a new background terminal (one short prompt to haiku),
+#                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
+#                 the restored terminal runs Claude again on the same session id, still hidden.
 #   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
 #                 (no close/⌘Q in between: done by hand).
 #
@@ -48,7 +56,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP="$ROOT/build/treelab/Treelab.app"
 BUNDLE_ID="sh.treelab.app"
-STATE_DIR="$(perl -e 'print((getpwuid($<))[7])')/.local/state/treelab"
+HOME_DIR="$(perl -e 'print((getpwuid($<))[7])')"
+STATE_DIR="$HOME_DIR/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
 # This bench talks to the engine from an ordinary shell, which the engine's default cmuxOnly mode refuses (only its own
 # terminals and the signed private app get in): every launch here sets the automation mode for that process only,
@@ -59,8 +68,8 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
-    hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all)
+    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
+    hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|crash|agent|all)
       PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -70,9 +79,10 @@ done
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 
-# Absolute: the yield-open probe runs the bundled CLI from its own working directory.
+# Absolute and real (links resolved): the yield-open probe runs the bundled CLI from its own working directory, and the
+# kill guard compares the running engine's path, which macOS gives with links resolved.
 [[ -d "$APP" ]] || fail "no app at $APP"
-APP="$(cd "$APP" && pwd)"
+APP="$(cd "$APP" && pwd -P)"
 
 CLI="$APP/Contents/Resources/bin/cmux"
 [[ -x "$CLI" ]] || fail "no bundled CLI at $CLI"
@@ -80,9 +90,10 @@ id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info
 [[ "$id" == "$BUNDLE_ID" ]] || fail "refusing: $APP is '$id', not $BUNDLE_ID"
 mkdir -p "$WORK"
 
-# The presence probe, built once per source version.
+# The presence probe, built once per source version. HIDDEN_MODE_CHECK_PROBE stands in for it in the offline tests
+# (test-hidden-mode-check.sh); the kill guard still reads the process's path from ps.
 PROBE_SRC="$ROOT/scripts/treelab/probe/app-presence.swift"
-PROBE="$WORK/app-presence-$(shasum -a 256 "$PROBE_SRC" | cut -c1-12)"
+PROBE="${HIDDEN_MODE_CHECK_PROBE:-$WORK/app-presence-$(shasum -a 256 "$PROBE_SRC" | cut -c1-12)}"
 if [[ ! -x "$PROBE" ]]; then
   env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$PROBE_SRC" -o "$PROBE" >/dev/null \
     || fail "cannot build the presence probe"
@@ -487,6 +498,227 @@ phase_normal() {
   ok "normal launch: Dock icon, window on screen, mode visible"
 }
 
+# --- Death and relaunch (lane relance-signature, lot 01; engine contract v2) ---------------------------------------
+# The private app watches the engine's pid; when it dies without engine.stop, it relaunches it with the same hidden
+# open as the first launch. These phases kill the engine with SIGKILL (no chance to save or clean up), relaunch it
+# that way and check what comes back.
+
+SESSION_FILE="$HOME_DIR/Library/Application Support/cmux/session-$BUNDLE_ID.json"
+CRASH_DIRS=("$WORK/crash-a" "$WORK/crash-b")
+AGENT_DIR="$WORK/agent"
+
+# Refuses (rc 1, the process left alone) unless <pid> is the running sh.treelab.app launched from $APP.
+guard_engine_pid() {
+  local pid="$1" running exe
+  running="$(pid_now)"
+  [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$running" ]] \
+    || fail "refusing to kill pid ${pid:-none}: not the running $BUNDLE_ID (${running:-none})"
+  exe="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
+  # ps gives the path the process was started with; compare real paths, as for $APP.
+  [[ -n "$exe" ]] && exe="$(cd "$(dirname "$exe")" 2>/dev/null && pwd -P)/$(basename "$exe")"
+  [[ "$exe" == "$APP/Contents/MacOS/"* ]] || fail "refusing to kill pid $pid: ${exe:-nothing} is not inside $APP"
+}
+
+# Every string of a JSON document on stdin that names one of the given folders (real paths compared), sorted.
+dirs_named_in_json() {
+  python3 -c '
+import json, os, sys
+wanted = {os.path.realpath(d): d for d in sys.argv[1:]}
+found = set()
+def walk(v):
+    if isinstance(v, dict):
+        for x in v.values(): walk(x)
+    elif isinstance(v, list):
+        for x in v: walk(x)
+    elif isinstance(v, str) and v.startswith("/"):
+        real = os.path.realpath(v.rstrip("/") or "/")
+        if real in wanted: found.add(wanted[real])
+walk(json.load(sys.stdin))
+print("\n".join(sorted(found)))
+' "$@"
+}
+
+engine_dirs() { tl rpc workspace.list | dirs_named_in_json "$@"; }
+engine_has_dirs() { [[ "$(engine_dirs "$@" | grep -c .)" == "$#" ]]; }
+session_has_dirs() { [[ -f "$SESSION_FILE" && "$(dirs_named_in_json "$@" <"$SESSION_FILE" | grep -c .)" == "$#" ]]; }
+
+workspace_in() { # <dir>: creates a background workspace whose terminal starts in <dir> unless one is there
+  mkdir -p "$1"
+  engine_has_dirs "$1" && return 0
+  tl rpc workspace.create "{\"working_directory\":\"$1\",\"focus\":false}" >/dev/null \
+    || fail "cannot create a workspace in $1"
+}
+
+kill_engine() { # <pid>: SIGKILL (the guard checked again right before), then waits until no Treelab runs
+  guard_engine_pid "$1"
+  kill -9 "$1"
+  wait_for 10 not_running || fail "pid $1 still runs 10 s after kill -9"
+  ok "pid $1 killed (SIGKILL): no Treelab runs"
+}
+
+now_s() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+
+relaunch_hidden() { # <old pid>: the private app's relaunch; checks the hidden state, prints the time to PONG
+  local before new started ready
+  before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
+  sleep 1 # last-socket-path's mtime has a one-second grain
+  started="$(now_s)"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
+  wait_for 30 socket_path_newer_than "$before" || fail "relaunch: no new socket path within 30 s"
+  wait_ready
+  ready="$(perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$started" "$(now_s)")"
+  perl -e 'exit($ARGV[0] <= 30 ? 0 : 1)' "$ready" || fail "relaunch: PONG ${ready} s after open, more than 30 s"
+  ok "relaunch: PONG ${ready} s after open"
+  sleep 3 # a late window or Dock icon would show up by now
+  new="$(pid_now)"
+  [[ -n "$new" && "$new" != "$1" ]] || fail "relaunch: no new engine process (pid ${new:-none}, was $1)"
+  expect_presence accessory 0 || fail "relaunch: the engine shows a Dock icon or a window"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "relaunch: mode is not hidden"
+  [[ "$(status_field terminal_shown)" == "false" ]] || fail "relaunch: terminal_shown is not false"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "relaunch: dock_icon is not false"
+  [[ "$(status_field pid)" == "$new" ]] || fail "relaunch: engine status pid differs from the running app"
+  wait_for 5 not_in_front || fail "relaunch: the hidden engine took the front"
+  ok "relaunch: hidden, no Dock icon, no window, PONG, new pid $new"
+}
+
+phase_crash() {
+  socket_path >/dev/null || exit 1
+  local pid socket_before
+  pid="$(status_field pid)"
+  guard_engine_pid "$pid"
+  expect_presence accessory 0 || fail "crash: the engine is not hidden (run the hidden phase first)"
+  socket_before="$(socket_path)"
+  for dir in "${CRASH_DIRS[@]}"; do workspace_in "$dir"; done
+  wait_for 20 engine_has_dirs "${CRASH_DIRS[@]}" || fail "crash: the engine does not report both folders"
+  wait_for 30 session_has_dirs "${CRASH_DIRS[@]}" || fail "crash: the saved session does not name both folders within 30 s"
+  expect_presence accessory 0 || fail "crash: creating the workspaces showed a Dock icon or a window"
+  ok "crash: two workspaces in their folders, saved in the session"
+  kill_engine "$pid"
+  relaunch_hidden "$pid"
+  [[ "$(socket_path)" == "$socket_before" ]] || fail "crash: the socket moved to $(socket_path) (was $socket_before)"
+  wait_for 20 engine_has_dirs "${CRASH_DIRS[@]}" \
+    || fail "crash: a workspace folder did not come back ($(engine_dirs "${CRASH_DIRS[@]}" | tr '\n' ' '))"
+  ok "crash: same socket $socket_before, both workspaces back in their folders"
+}
+
+# The id of the workspace whose terminal works in <dir> (the innermost object with an id that names the folder).
+workspace_id_in() {
+  tl rpc workspace.list | python3 -c '
+import json, os, sys
+want = os.path.realpath(sys.argv[1])
+def names(v):
+    if isinstance(v, dict): return any(names(x) for x in v.values())
+    if isinstance(v, list): return any(names(x) for x in v)
+    return isinstance(v, str) and v.startswith("/") and os.path.realpath(v.rstrip("/") or "/") == want
+def find(v):
+    if isinstance(v, dict):
+        for x in v.values():
+            hit = find(x)
+            if hit: return hit
+        if names(v):
+            return v.get("id") or v.get("workspace_id")
+    elif isinstance(v, list):
+        for x in v:
+            hit = find(x)
+            if hit: return hit
+    return None
+print(find(json.load(sys.stdin)) or "")
+' "$1"
+}
+
+# The Claude session id bound to the workspace's terminal (surface.resume.get, binding kind claude), or nothing.
+claude_session_of() {
+  tl rpc surface.resume.get "{\"workspace_id\":\"$1\"}" 2>/dev/null | python3 -c '
+import json, sys
+b = (json.load(sys.stdin) or {}).get("resume_binding") or {}
+print(b.get("checkpoint_id") or "" if b.get("kind") == "claude" else "")
+' 2>/dev/null || true
+}
+
+transcript_of() { find "$HOME_DIR/.claude/projects" -name "$1.jsonl" -size +0 2>/dev/null | head -1; }
+claude_runs_on() { pgrep -f -- "$1" >/dev/null && ps -axo command= | grep -F -- "$1" | grep -q -i claude; }
+session_bound() { [[ -n "$(claude_session_of "$1")" ]]; }
+
+# Claude's folder trust question defaults to "No, exit", and a key sent before it reads input is lost: move to "Yes"
+# and press enter only once the pointer is seen on that line.
+trust_folder() { # <workspace>
+  local _
+  sleep 1
+  tl send-key --workspace "$1" down >/dev/null || return 1
+  for _ in $(seq 1 20); do
+    if tl read-screen --workspace "$1" 2>/dev/null | grep -qE '❯ *Yes, I trust this folder'; then
+      tl send-key --workspace "$1" enter >/dev/null
+      return
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+has_transcript() { [[ -n "$(transcript_of "$1")" ]]; }
+session_records_running() { python3 "$ROOT/scripts/treelab/session-agent-running.py" "$SESSION_FILE" "$1"; }
+
+# A workspace left in the agent folder by an earlier run holds the Claude it resumed: typing the command there again would
+# go to that Claude. Each run starts from a new workspace.
+close_agent_workspaces() {
+  local ws _
+  for _ in 1 2 3 4 5; do
+    ws="$(workspace_id_in "$AGENT_DIR")"
+    [[ -n "$ws" ]] || return 0
+    tl rpc workspace.close "{\"workspace_id\":\"$ws\",\"force\":true}" >/dev/null \
+      || fail "agent: cannot close the earlier agent workspace $ws"
+    ok "agent: closed the workspace $ws left in $AGENT_DIR by an earlier run"
+  done
+  fail "agent: workspaces in $AGENT_DIR remain after five closes"
+}
+
+phase_agent() {
+  socket_path >/dev/null || exit 1
+  local pid ws sid screen _
+  pid="$(status_field pid)"
+  guard_engine_pid "$pid"
+  expect_presence accessory 0 || fail "agent: the engine is not hidden (run the hidden phase first)"
+  close_agent_workspaces
+  workspace_in "$AGENT_DIR"
+  wait_for 20 engine_has_dirs "$AGENT_DIR" || fail "agent: no workspace reports $AGENT_DIR"
+  ws="$(workspace_id_in "$AGENT_DIR")"
+  [[ -n "$ws" ]] || fail "agent: no workspace id for $AGENT_DIR"
+  # One short prompt to the smallest model: Claude writes its transcript only once a message is sent, and a
+  # session without a transcript is not resumed (upstream drops it as transcriptless).
+  tl send --workspace "$ws" "claude --model haiku 'Reply with the single word ok.'\\n" >/dev/null \
+    || fail "agent: cannot type into the agent workspace"
+  for _ in $(seq 1 60); do # a fresh folder: accept Claude's trust question once
+    screen="$(tl read-screen --workspace "$ws" 2>/dev/null || true)"
+    if grep -q "Yes, I trust this folder" <<<"$screen"; then
+      trust_folder "$ws" || fail "agent: could not answer Yes to Claude's folder trust question"
+      break
+    fi
+    session_bound "$ws" && break
+    sleep 0.5
+  done
+  wait_for 90 session_bound "$ws" || fail "agent: no Claude session bound to the terminal within 90 s"
+  sid="$(claude_session_of "$ws")"
+  wait_for 90 has_transcript "$sid" || fail "agent: Claude wrote no transcript for session $sid within 90 s"
+  wait_for 30 session_has_dirs "$AGENT_DIR" || fail "agent: the saved session does not name $AGENT_DIR"
+  expect_presence accessory 0 || fail "agent: starting Claude showed a Dock icon or a window"
+  claude_runs_on "$sid" || ok "agent: (Claude's command line does not name the session; checked after relaunch)"
+  ok "agent: Claude session $sid bound to the hidden terminal, transcript written"
+  # The engine saves every 8 s, not when an agent starts: killed before that save, it has no agent to resume (contract
+  # v2 § 5). The private app's engine dies at any time; this phase checks what a recorded agent becomes.
+  wait_for 30 session_records_running "$sid" \
+    || fail "agent: the saved session does not record Claude session $sid as running within 30 s"
+  ok "agent: the saved session records Claude session $sid as running"
+  kill_engine "$pid"
+  wait_for 10 not_claude_on "$sid" || fail "agent: Claude session $sid still runs after the engine died"
+  relaunch_hidden "$pid"
+  wait_for 60 claude_runs_on "$sid" || fail "agent: no Claude process resumed session $sid within 60 s"
+  ws="$(workspace_id_in "$AGENT_DIR")"
+  [[ "$(claude_session_of "$ws")" == "$sid" ]] || fail "agent: the restored terminal is not bound to session $sid"
+  expect_presence accessory 0 || fail "agent: resuming Claude showed a Dock icon or a window"
+  ok "agent: Claude resumed on session $sid in the restored terminal, engine still hidden"
+}
+not_claude_on() { ! claude_runs_on "$1"; }
+
 case "$PHASE" in
   hidden) phase_hidden ;;
   reopen) phase_reopen ;;
@@ -502,6 +734,8 @@ case "$PHASE" in
   hidden-always) phase_hidden_always ;;
   stop) phase_stop ;;
   normal) phase_normal ;;
+  crash) phase_crash ;;
+  agent) phase_agent ;;
   all) phase_hidden; phase_reopen; phase_open; phase_always; phase_stop; phase_hidden_always; phase_stop
        phase_normal; phase_stop ;;
 esac
