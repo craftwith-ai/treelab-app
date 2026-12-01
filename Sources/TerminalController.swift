@@ -2511,6 +2511,9 @@ class TerminalController {
         var passwordAuthorization = SocketPasswordAuthorization()
         var pendingCodeRouterHandoffChallenge:
             PendingCodeRouterHandoffChallenge?
+        // Treelab: whether this connection's peer runs under the trusted launcher app (the private
+        // app that launches the engine), checked at most once per connection (TreelabLauncherTrust).
+        var treelabLauncherPeerVerdict: Bool?
         let rateLimiter = ControlClientRateLimiter()
         while let line = await lineReader.nextLine(shouldContinueReading: {
             self.socketServer.isConnectionAuthorizationCurrent(authorizationGeneration)
@@ -2564,7 +2567,17 @@ class TerminalController {
                 peerProcessStartTime: peerProcessStartTime,
                 authorizationGeneration: authorizationGeneration,
                 pendingCodeRouterHandoffChallenge:
-                    pendingCodeRouterHandoffChallenge
+                    pendingCodeRouterHandoffChallenge,
+                isTrustedLauncherPeer: { processID in
+                    if let verdict = treelabLauncherPeerVerdict { return verdict }
+                    let verdict = TreelabLauncherTrust.current?.admits(
+                        peerProcessID: processID,
+                        peerProcessStartTime: peerProcessStartTime,
+                        currentStartTime: { transport.processStartTime(of: $0) }
+                    ) ?? false
+                    treelabLauncherPeerVerdict = verdict
+                    return verdict
+                }
             ) else {
                 let response = pid == nil
                     ? Self.socketClientVerificationFailedResponse

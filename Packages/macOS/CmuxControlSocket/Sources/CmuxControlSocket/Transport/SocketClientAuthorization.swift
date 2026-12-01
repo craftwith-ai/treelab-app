@@ -70,6 +70,11 @@ public struct SocketClientAuthorization {
     /// relying solely on socket-file permissions. This keeps restrictive
     /// modes fail-closed if a permission change cannot be applied to the
     /// filesystem entry of an already running listener.
+    ///
+    /// In `cmuxOnly`, a same-user peer that `isTrustedLauncherPeer` accepts
+    /// (Treelab: the private app that launched the engine, and what it
+    /// starts) is admitted like a descendant; it is asked only for a peer
+    /// that is not a descendant. Other modes ignore it.
     public func authorizedCommand(
         _ command: String,
         accessMode: SocketControlMode,
@@ -77,6 +82,7 @@ public struct SocketClientAuthorization {
         peerHasSameUID: Bool,
         capabilityAuthority: SocketClientCapabilityAuthority,
         isDescendant: (pid_t) -> Bool,
+        isTrustedLauncherPeer: (pid_t) -> Bool = { _ in false },
         now: Date = Date()
     ) -> String? {
         switch accessMode {
@@ -88,7 +94,10 @@ public struct SocketClientAuthorization {
                 peerProcessID: peerProcessID,
                 peerHasSameUID: peerHasSameUID,
                 capabilityAuthority: capabilityAuthority,
-                isDescendant: isDescendant,
+                isDescendant: { processID in
+                    isDescendant(processID)
+                        || (peerHasSameUID && isTrustedLauncherPeer(processID))
+                },
                 now: now
             )
         case .automation, .password:
