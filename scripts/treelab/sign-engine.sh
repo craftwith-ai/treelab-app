@@ -249,7 +249,8 @@ PY
 gatekeeper() {
   local out rc=0
   out="$("${SPCTL[@]}" -a -vv -t exec "$1" 2>&1)" || rc=$?
-  GATEKEEPER_SAID="$(tr '\n' ' ' <<< "$out")"
+  # Its words without the scratch path it judged, on one line.
+  GATEKEEPER_SAID="$(paste -sd ' ' - <<< "${out//"$1: "/}")"
   [[ "$rc" -eq 0 ]] && grep -q ': accepted$' <<< "$out" && grep -qx 'source=Notarized Developer ID' <<< "$out"
 }
 
@@ -331,7 +332,8 @@ deposit_mode() {
   local sha size authority
   sha="$(sha256_of "$TMP/final.zip")"
   size="$(stat -f %z "$TMP/final.zip")"
-  authority="$(/usr/bin/codesign -dv "$app" 2>&1 || true)"
+  # The first Authority is the signing certificate; codesign prints it only from --verbose=2 on.
+  authority="$(/usr/bin/codesign -dv --verbose=2 "$app" 2>&1 || true)"
   authority="$(sed -n 's/^Authority=//p' <<< "$authority" | head -1)"
   [[ -n "$authority" ]] || authority=adhoc
   {

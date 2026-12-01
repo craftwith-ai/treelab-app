@@ -68,6 +68,14 @@ sha256_of() { shasum -a 256 "$1" | cut -c1-64; }
 
 # --- verify ---------------------------------------------------------------------------------------
 
+# signature_of <app>: "adhoc", the signing certificate (first Authority, printed only from --verbose=2 on), or "".
+signature_of() {
+  local info
+  info="$(/usr/bin/codesign -dv --verbose=2 "$1" 2>&1 || true)"
+  if grep -q '^Signature=adhoc$' <<< "$info"; then echo adhoc
+  else sed -n 's/^Authority=//p' <<< "$info" | head -1; fi
+}
+
 # verify_sheet <sheet>: 0 when the archive next to it, its .sha256 file and the unpacked app match it.
 verify_sheet() {
   local sheet="$1"
@@ -115,6 +123,13 @@ verify_sheet() {
   [[ "$actual" == "$version" ]] || { bad "version is '$actual', the sheet says $version"; return 1; }
   actual="$(plist_value "$app" CFBundleVersion)"
   [[ "$actual" == "$build" ]] || { bad "build is '$actual', the sheet says $build"; return 1; }
+  local signature
+  signature="$(sheet_value "$sheet" SIGNATURE)"
+  if [[ -n "$signature" ]]; then
+    actual="$(signature_of "$app")"
+    [[ "$actual" == "$signature" ]] ||
+      { bad "SIGNATURE is '$signature', the unpacked app is signed by '${actual:-nobody}'"; return 1; }
+  fi
   verify_notarized "$sheet" "$archive" "$app" "$out.err" || return 1
   rm -rf "$out" "$out.err"
   echo "VERIFIED=$sheet"
@@ -262,9 +277,7 @@ package_mode() {
     [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9.]*$ ]] || die "unexpected name, version or build '$value' in the app (nothing deposited)"
   done
   [[ -n "$bundle_id" ]] || die "the app has no CFBundleIdentifier (nothing deposited)"
-  signature="$(/usr/bin/codesign -dv "$app" 2>&1 || true)"
-  if grep -q '^Signature=adhoc$' <<< "$signature"; then signature=adhoc
-  else signature="$(sed -n 's/^Authority=//p' <<< "$signature" | head -1)"; fi
+  signature="$(signature_of "$app")"
 
   local base="$name-$version-$build-$short"
   local zip="$DEST/$base.zip" sheet="$DEST/$base.txt"
