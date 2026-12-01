@@ -1,3 +1,4 @@
+import CmuxFoundation
 public import Foundation
 #if canImport(Security)
 import Security
@@ -22,11 +23,13 @@ public struct SocketControlPasswordStore: Sendable {
 
     private static let keychainMigrationDefaultsKey = "socketControlPasswordMigrationVersion"
     private static let keychainMigrationVersion = 1
-    private static let legacyKeychainService = "com.cmuxterm.app.socket-control"
     private static let legacyKeychainAccount = "local-socket-password"
 
     private let environment: [String: String]
     private let fileURLOverride: URL?
+    /// The keychain service of the legacy password entry, named by the brand
+    /// (``AppBranding/socketControlKeychainService``): Treelab never reads nor deletes cmux's.
+    let legacyKeychainService: String
     private let loadKeychainPassword: @Sendable () -> String?
     private let deleteKeychainPassword: @Sendable () -> Bool
     // FileManager is Apple-documented thread-safe for the file operations used here
@@ -39,19 +42,23 @@ public struct SocketControlPasswordStore: Sendable {
     ///   - environment: The process environment used to read `CMUX_SOCKET_PASSWORD`.
     ///   - fileURL: An explicit password file URL; defaults to the Application Support location.
     ///   - fileManager: The file manager used to read and write the password file; defaults to `.default`.
+    ///   - branding: The brand whose legacy keychain entry is read and deleted; defaults to the running app's.
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fileURL: URL? = nil,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        branding: AppBranding = .current
     ) {
         // An init body (unlike a default-argument value) may reference private statics,
         // so the real keychain accessors stay private to the type.
+        let service = branding.socketControlKeychainService
         self.init(
             environment: environment,
             fileURL: fileURL,
             fileManager: fileManager,
-            loadKeychainPassword: { Self.loadLegacyPasswordFromKeychain() },
-            deleteKeychainPassword: { Self.deleteLegacyPasswordFromKeychain() }
+            legacyKeychainService: service,
+            loadKeychainPassword: { Self.loadLegacyPasswordFromKeychain(service: service) },
+            deleteKeychainPassword: { Self.deleteLegacyPasswordFromKeychain(service: service) }
         )
     }
 
@@ -60,17 +67,20 @@ public struct SocketControlPasswordStore: Sendable {
     ///   - environment: The process environment used to read `CMUX_SOCKET_PASSWORD`.
     ///   - fileURL: An explicit password file URL; defaults to the Application Support location.
     ///   - fileManager: The file manager used to read and write the password file; defaults to `.default`.
+    ///   - legacyKeychainService: The service the keychain accessors stand for; defaults to the running app's.
     ///   - loadKeychainPassword: Reads the legacy keychain password.
     ///   - deleteKeychainPassword: Deletes the legacy keychain entry.
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fileURL: URL? = nil,
         fileManager: FileManager = .default,
+        legacyKeychainService: String = AppBranding.current.socketControlKeychainService,
         loadKeychainPassword: @escaping @Sendable () -> String?,
         deleteKeychainPassword: @escaping @Sendable () -> Bool
     ) {
         self.environment = environment
         self.fileURLOverride = fileURL
+        self.legacyKeychainService = legacyKeychainService
         self.fileManager = fileManager
         self.loadKeychainPassword = loadKeychainPassword
         self.deleteKeychainPassword = deleteKeychainPassword
@@ -328,11 +338,11 @@ public struct SocketControlPasswordStore: Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func loadLegacyPasswordFromKeychain() -> String? {
+    private static func loadLegacyPasswordFromKeychain(service: String) -> String? {
 #if canImport(Security)
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "com.cmuxterm.app.socket-control",
+            kSecAttrService: service,
             kSecAttrAccount: "local-socket-password",
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne,
@@ -349,11 +359,11 @@ public struct SocketControlPasswordStore: Sendable {
 #endif
     }
 
-    private static func deleteLegacyPasswordFromKeychain() -> Bool {
+    private static func deleteLegacyPasswordFromKeychain(service: String) -> Bool {
 #if canImport(Security)
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "com.cmuxterm.app.socket-control",
+            kSecAttrService: service,
             kSecAttrAccount: "local-socket-password",
         ]
         let status = SecItemDelete(query as CFDictionary)

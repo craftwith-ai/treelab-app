@@ -7,6 +7,8 @@
 # First, Treelab's own working-folder checks, so an upstream merge that brings back a
 # hard-coded ~/.cmuxterm (Swift or terminal script) turns this red: the guard on the tree, its
 # fixture test, and the Claude wrapper and shell integration tests under CMUX_USER_STATE_DIR.
+# Then the keychain-name guard and its test, so a merge that brings back one of cmux's keychain
+# names (resume-approval secret, legacy socket password) turns this red too.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
@@ -19,6 +21,8 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-check-state-dir.sh"
   "python3 scripts/treelab/test-wrapper-state-dir.py"
   "python3 scripts/treelab/test-shell-state-dir.py"
+  "bash scripts/treelab/check-keychain-names.sh"
+  "bash scripts/treelab/test-check-keychain-names.sh"
 )
 
 cd "$ROOT"
