@@ -1,3 +1,4 @@
+import CmuxFoundation
 import AppKit
 import Foundation
 
@@ -11,7 +12,12 @@ import Foundation
 /// `~/.config/cmux/skills/` so the prompt's file reference resolves for any
 /// agent, with no network access.
 enum CloudAgentSkillLauncher {
-    static let installedSkillRelativePath = ".config/cmux/skills/cmux-cloud.md"
+    /// The installed skill: `<home>/.config/<brand>/skills/cmux-cloud.md`.
+    static func installedSkillURL(homeDirectory: URL, branding: AppBranding = .current) -> URL {
+        branding.configDirectory(homeDirectory: homeDirectory)
+            .appendingPathComponent("skills", isDirectory: true)
+            .appendingPathComponent("cmux-cloud.md", isDirectory: false)
+    }
 
     /// The bundled skill markdown (`Resources/en.lproj/cloud-agent-skill.md`).
     static func skillMarkdown(bundle: Bundle = .main) -> String? {
@@ -33,7 +39,7 @@ enum CloudAgentSkillLauncher {
         guard let markdown = skillMarkdown(bundle: bundle) else {
             throw LauncherError.skillResourceMissing
         }
-        let url = homeDirectory.appendingPathComponent(installedSkillRelativePath)
+        let url = installedSkillURL(homeDirectory: homeDirectory)
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true

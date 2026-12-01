@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import CmuxTerminalCore
 
@@ -5,10 +6,7 @@ extension SessionPersistencePolicy {
     static func defaultCmuxCrashDirectoryURL(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        homeDirectory
-            .appendingPathComponent(".local", isDirectory: true)
-            .appendingPathComponent("state", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
+        AppBranding.current.stateDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("crash", isDirectory: true)
     }
 
@@ -20,9 +18,11 @@ extension SessionPersistencePolicy {
         if let xdgStateHome = environment["XDG_STATE_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !xdgStateHome.isEmpty {
             urls.append(
-                URL(fileURLWithPath: (xdgStateHome as NSString).expandingTildeInPath, isDirectory: true)
-                    .appendingPathComponent("cmux", isDirectory: true)
-                    .appendingPathComponent("crash", isDirectory: true)
+                AppBranding.current.stateDirectory(xdgStateHome: URL(
+                    fileURLWithPath: (xdgStateHome as NSString).expandingTildeInPath,
+                    isDirectory: true
+                ))
+                .appendingPathComponent("crash", isDirectory: true)
             )
         }
 

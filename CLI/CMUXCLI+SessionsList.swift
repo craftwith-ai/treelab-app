@@ -1,4 +1,5 @@
 import CmuxFoundation
+import CmuxSettings
 import Foundation
 
 extension CMUXCLI {
@@ -475,10 +476,7 @@ extension CMUXCLI {
         homeDirectory: String,
         fileManager: FileManager
     ) -> [String: Any] {
-        let root = URL(fileURLWithPath: homeDirectory, isDirectory: true)
-            .appendingPathComponent(".local", isDirectory: true)
-            .appendingPathComponent("state", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
+        let root = CmuxStateDirectory.url(homeDirectory: URL(fileURLWithPath: homeDirectory, isDirectory: true))
             .appendingPathComponent("agent-artifacts", isDirectory: true)
             .appendingPathComponent(provider, isDirectory: true)
             .appendingPathComponent(sessionID, isDirectory: true)

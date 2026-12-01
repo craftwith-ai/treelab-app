@@ -4,8 +4,9 @@ import Foundation
 extension CMUXCLI {
     static let settingsDocsURL = "https://cmux.com/docs/configuration#cmux-json"
     static let settingsSchemaURL = "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json"
-    static let primarySettingsDisplayPath = "~/.config/cmux/cmux.json"
-    static let legacySettingsDisplayPath = "~/.config/cmux/settings.json"
+    // The app's own settings files (`CmuxConfigLocation`): the CLI also reads them through these paths.
+    static let primarySettingsDisplayPath = "\(AppBranding.current.configDirectoryDisplayPath)/cmux.json"
+    static let legacySettingsDisplayPath = "\(AppBranding.current.configDirectoryDisplayPath)/settings.json"
     static let fallbackSettingsDisplayPath =
         "~/Library/Application Support/\(AppBranding.current.bundleIdentifier)/settings.json"
     static let ghosttyConfigDisplayPath = "~/.config/ghostty/config"

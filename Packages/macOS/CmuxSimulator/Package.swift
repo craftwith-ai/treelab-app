@@ -32,7 +32,11 @@ let package = Package(
         ),
         .target(
             name: "CmuxSimulatorWorker",
-            dependencies: ["CmuxSimulator", "CmuxSimulatorSystem"],
+            dependencies: [
+                "CmuxSimulator",
+                "CmuxSimulatorSystem",
+                .product(name: "CmuxFoundation", package: "CmuxFoundation"),
+            ],
             resources: [
                 .copy("Resources/CameraInjector"),
                 .copy("Resources/SimulatorAXSettings"),

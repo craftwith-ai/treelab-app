@@ -245,6 +245,10 @@ public struct AppBranding: Equatable, Sendable {
             .appendingPathComponent(directoryName, isDirectory: true)
     }
 
+    /// ``configDirectory(homeDirectory:)`` written from `~` (`~/.config/cmux`, `~/.config/treelab`),
+    /// for messages and for the CLI paths it expands back.
+    public var configDirectoryDisplayPath: String { "~/.config/\(directoryName)" }
+
     /// The folder of the agent and terminal working files: per-pane command shims, Claude
     /// settings, agent session stores, the event log, automation rules and the CLI's own state.
     ///
@@ -311,6 +315,44 @@ public struct AppBranding: Equatable, Sendable {
     /// The Application Support folder of this brand inside `applicationSupport`.
     public func applicationSupportDirectory(in applicationSupport: URL) -> URL {
         applicationSupport.appendingPathComponent(applicationSupportDirectoryName, isDirectory: true)
+    }
+
+    /// The log folder of this brand inside `~/Library/Logs` (`logs`): upstream's `Logs/cmux`,
+    /// Treelab's `Logs/sh.treelab.app`, named like ``applicationSupportDirectory(in:)``.
+    public func logsDirectory(in logs: URL) -> URL {
+        logs.appendingPathComponent(applicationSupportDirectoryName, isDirectory: true)
+    }
+
+    /// A log file kept directly in `~/Library/Logs` (`logs`):
+    /// `<applicationSupportDirectoryName>-<name>.log` (upstream's `cmux-update.log`).
+    public func logFile(named name: String, in logs: URL) -> URL {
+        logs.appendingPathComponent("\(applicationSupportDirectoryName)-\(name).log", isDirectory: false)
+    }
+
+    /// The cache folder of this brand inside `~/Library/Caches` (`caches`): upstream's
+    /// `Caches/cmux`, Treelab's `Caches/sh.treelab.app`.
+    public func cachesDirectory(in caches: URL) -> URL {
+        caches.appendingPathComponent(applicationSupportDirectoryName, isDirectory: true)
+    }
+
+    /// The command-line cache folder: `<home>/.cache/<directoryName>`.
+    public func dotCacheDirectory(homeDirectory: URL) -> URL {
+        homeDirectory
+            .appendingPathComponent(".cache", isDirectory: true)
+            .appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    /// The state folder of this brand under an explicit `$XDG_STATE_HOME`: `<xdgStateHome>/<directoryName>`.
+    public func stateDirectory(xdgStateHome: URL) -> URL {
+        xdgStateHome.appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    /// A reverse-DNS identifier beside this brand's bundle identifier: its last component
+    /// replaced by `name` (`com.cmuxterm.simulator-tools`, `sh.treelab.simulator-tools`).
+    public func siblingIdentifier(named name: String) -> String {
+        var components = bundleIdentifier.split(separator: ".", omittingEmptySubsequences: false)
+        if components.count > 1 { components.removeLast() }
+        return (components + [Substring(name)]).joined(separator: ".")
     }
 
     /// Puts this brand's name in a translated string that names the upstream app.

@@ -188,6 +188,14 @@ struct cmuxApp: App {
             ).path,
             1
         )
+        // The agent wrappers cache what they discover in this app's cache folder.
+        setenv(
+            TerminalSurface.cacheDirectoryEnvironmentKey,
+            TerminalSurface.cacheDirectoryURL(
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+            ).path,
+            1
+        )
         let computerUseRuntimeService = ComputerUseRuntimeService(paths: computerUsePaths)
         self.computerUseRuntimeService = computerUseRuntimeService
         _ = KeyboardShortcutSettings.settingsFileStore

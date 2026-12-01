@@ -31,6 +31,7 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/check-app-support.sh"
   "bash scripts/treelab/test-check-app-support.sh"
   "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
+  "bash scripts/treelab/test-claude-wrapper-cache-dir.sh"
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
 )

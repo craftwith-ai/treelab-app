@@ -1,3 +1,4 @@
+import CmuxFoundation
 import AppKit
 import CmuxSettings
 import CmuxSettingsUI
@@ -22,8 +23,8 @@ enum DevWindowDisplayDefault {
     /// `cmux.json`. Read for migration and as a first-launch fallback, then
     /// ignored.
     static var legacyFileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/cmux/dev-window-display")
+        AppBranding.current.configDirectory(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+            .appendingPathComponent("dev-window-display", isDirectory: false)
     }
 
     /// The trimmed display name in the legacy file, or `nil` when absent/empty.
