@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import SwiftUI
 
@@ -238,8 +239,8 @@ extension DockSplitStore {
            !testPath.isEmpty {
             return URL(fileURLWithPath: testPath)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/cmux/dock.json", isDirectory: false)
+        return AppBranding.current.configDirectory(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+            .appendingPathComponent("dock.json", isDirectory: false)
     }
 
     nonisolated private static func existingDirectory(_ rawPath: String) -> String? {

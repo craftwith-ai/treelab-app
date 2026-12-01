@@ -542,7 +542,12 @@ public enum AuthEnvironment: Sendable {
         var paths: [String] = []
         if let tag = ProcessInfo.processInfo.environment["CMUX_TAG"],
            tag.range(of: #"^[A-Za-z0-9._-]+\z"#, options: .regularExpression) != nil {
-            paths.append((home as NSString).appendingPathComponent(".config/cmux/dev-profiles/\(tag).env"))
+            paths.append(
+                AppBranding.current.configDirectory(homeDirectory: URL(fileURLWithPath: home, isDirectory: true))
+                    .appendingPathComponent("dev-profiles", isDirectory: true)
+                    .appendingPathComponent("\(tag).env", isDirectory: false)
+                    .path
+            )
         }
         paths.append((home as NSString).appendingPathComponent(".cmux-dev.env"))
         return paths

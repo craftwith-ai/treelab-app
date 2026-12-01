@@ -1,3 +1,4 @@
+public import CmuxFoundation
 public import Foundation
 
 /// Privileged agent feedback sink (the Mac to phone feedback loop).
@@ -6,7 +7,7 @@ public import Foundation
 /// it caps each text field by character count *before* any large allocation,
 /// rejects an oversized base64 blob without ever decoding it, decodes and
 /// size-checks the blob, then writes a self-contained bundle directory under
-/// `~/.cache/cmux-dogfood-feedback/<ISO8601>_<shortid>/` (a `bundle.json`
+/// ``defaultCacheRoot(homeDirectory:branding:)``/`<ISO8601>_<shortid>/` (a `bundle.json`
 /// manifest plus the decoded `diagnostic.log`) and prunes old bundles.
 ///
 /// The service is `nonisolated`: it holds no UI state, the cheap field caps run
@@ -32,7 +33,7 @@ public struct DogfoodFeedbackService: Sendable {
     ///   - fileManagerProvider: returns the file manager used for all I/O.
     ///     Defaults to `FileManager.default`.
     ///   - cacheRoot: the directory bundles are written under. Defaults to
-    ///     `~/.cache/cmux-dogfood-feedback`.
+    ///     ``defaultCacheRoot(homeDirectory:branding:)`` of the user's home.
     ///   - now: the clock used to timestamp bundle names and manifests. Defaults
     ///     to the current date.
     public init(
@@ -43,10 +44,17 @@ public struct DogfoodFeedbackService: Sendable {
     ) {
         self.limits = limits
         self.fileManagerProvider = fileManagerProvider
-        self.cacheRoot = cacheRoot ?? FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cache", isDirectory: true)
-            .appendingPathComponent("cmux-dogfood-feedback", isDirectory: true)
+        self.cacheRoot = cacheRoot
+            ?? Self.defaultCacheRoot(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         self.now = now
+    }
+
+    /// The default bundle folder: `<home>/.cache/<directoryName>-dogfood-feedback`
+    /// (`~/.cache/cmux-dogfood-feedback` for cmux, `~/.cache/treelab-dogfood-feedback` for Treelab).
+    public static func defaultCacheRoot(homeDirectory: URL, branding: AppBranding = .current) -> URL {
+        homeDirectory
+            .appendingPathComponent(".cache", isDirectory: true)
+            .appendingPathComponent("\(branding.directoryName)-dogfood-feedback", isDirectory: true)
     }
 
     /// The privileged feedback domain. Mirrors `isManaflowEmail` in

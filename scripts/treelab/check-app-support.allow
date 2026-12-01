@@ -1,15 +1,15 @@
 # Lines scripts/treelab/check-app-support.sh lets through: path, a tab, the trimmed line.
 # A logger subsystem, not a folder.
 Sources/GhosttyTerminalView.swift	private static let releaseBundleIdentifier = "com.cmuxterm.app"
-# Lane dossier-cmuxterm, lot 04 (other cmux folders: ~/.local/state/cmux, ~/Library/Logs/cmux,
-# ~/.cache/cmux, ~/Library/Caches/cmux, ~/.config/cmux): that batch routes them through AppBranding
-# and removes them here. A line listed twice covers two identical lines of the same file.
-CLI/CMUXCLI+SessionsList.swift	.appendingPathComponent("cmux", isDirectory: true)
-Packages/macOS/CmuxControlSocket/Sources/CmuxControlSocket/MobileTaskAttachments/MobileTaskAttachmentStore.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/AppDelegate.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/GhosttyCrashBreadcrumb.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/GhosttyCrashBreadcrumb.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/SessionPersistencePolicy+CrashStorage.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/SessionPersistencePolicy+CrashStorage.swift	.appendingPathComponent("cmux", isDirectory: true)
-Sources/SidebarWorkspaceGroupConfigOpener.swift	.appendingPathComponent("cmux", isDirectory: true)
-Packages/macOS/CmuxSimulator/Sources/CmuxSimulatorWorker/Camera/SimulatorCameraInjectorCompiler.swift	.appendingPathComponent("cmux/SimulatorCameraInjector/\(cacheKey)")
+# Upstream fallbacks of the terminal scripts, used only without the folder the app exports: Treelab
+# exports CMUX_APP_SUPPORT_DIR, CMUX_CACHE_DIR and CMUX_CUA_STATE_DIR to its terminals (Sources/cmuxApp.swift),
+# read before the wrappers clear CMUX_* (scripts/treelab/test-claude-wrapper-cache-dir.sh, case F).
+Resources/bin/cmux-claude-wrapper	[[ "$cache_root" == /* ]] || cache_root="${HOME}/Library/Caches/cmux"
+Resources/bin/cmux-claude-wrapper	state_dir="${CMUX_CUA_STATE_DIR:-${HOME}/Library/Application Support/cmux/cmux-cua/runtime/${runtime_scope}/state}"
+Resources/bin/cmux-codex-wrapper	support="$home/Library/Application Support/cmux"
+Resources/bin/cmux-codex-wrapper	state_dir="${CMUX_CUA_STATE_DIR:-${HOME}/Library/Application Support/cmux/cmux-cua/runtime/${runtime_scope}/state}"
+# The zsh bootstrap script the CLI runs on a cmux Cloud VM (Linux user's home), not on this Mac.
+CLI/cmux.swift	mkdir -p /etc/cmux "$cmux_home/.config/cmux"
+CLI/cmux.swift	chown -R "$cmux_user:$cmux_user" "$cmux_home/.config/cmux" 2>/dev/null || true
+# A folder on the remote SSH host the paste is copied to, not on this Mac.
+Packages/macOS/CmuxRemoteSession/Sources/CmuxRemoteSession/Values/RemotePasteFileTransferPolicy.swift	".cache/cmux/paste/" + sessionID.uuidString.lowercased()

@@ -32,7 +32,11 @@ let package = Package(
         ),
         .target(
             name: "CmuxSimulatorWorker",
-            dependencies: ["CmuxSimulator", "CmuxSimulatorSystem"],
+            dependencies: [
+                "CmuxSimulator",
+                "CmuxSimulatorSystem",
+                .product(name: "CmuxFoundation", package: "CmuxFoundation"),
+            ],
             resources: [
                 .copy("Resources/CameraInjector"),
                 .copy("Resources/SimulatorAXSettings"),
@@ -82,7 +86,11 @@ let package = Package(
         ),
         .testTarget(
             name: "CmuxSimulatorWorkerTests",
-            dependencies: ["CmuxSimulator", "CmuxSimulatorWorker"],
+            dependencies: [
+                "CmuxSimulator",
+                "CmuxSimulatorWorker",
+                .product(name: "CmuxFoundation", package: "CmuxFoundation"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
             ]

@@ -1558,15 +1558,26 @@ claude_builtin_command_name() {
     return 1
 }
 
+# Where discovered Claude commands are cached: the app's cache folder (CMUX_CACHE_DIR, exported
+# from AppBranding), or upstream cmux's ~/Library/Caches/cmux without it.
+cmux_claude_command_cache_dir() {
+    local cache_root="${CMUX_CACHE_DIR:-}"
+    [[ "$cache_root" == /* ]] || cache_root="${HOME}/Library/Caches/cmux"
+    printf '%s/claude-commands-v1\n' "$cache_root"
+}
+
 claude_discovered_command_name() (
     # Keep discovery optional, bounded, and outside the project. Perl ships on
     # macOS and already supplies process deadlines for the other agent wrappers.
     [[ -x /usr/bin/perl && "${HOME:-}" == /* ]] || return 1
+    # Read before the CMUX_* variables are cleared below.
+    local cache_dir
+    cache_dir="$(cmux_claude_command_cache_dir)"
     cmux_claude_wrapper_prepare_custom_path_environment "$REAL_CLAUDE"
     clear_inherited_claude_auth_selection_env
     clear_cmux_claude_passthrough_env
     LC_ALL=C /usr/bin/perl - "$REAL_CLAUDE" "$1" \
-        "$HOME/Library/Caches/cmux/claude-commands-v1" 2>/dev/null <<'PERL'
+        "$cache_dir" 2>/dev/null <<'PERL'
 use strict;
 use warnings;
 use Cwd qw(abs_path);

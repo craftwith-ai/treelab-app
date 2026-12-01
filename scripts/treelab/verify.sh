@@ -13,7 +13,11 @@
 # AGENTS.md (CLAUDE.md) turns this red as well.
 # The Application Support guard and its test, so a merge that brings back a hard-coded
 # `Application Support/cmux` folder or cmux's Release config identifier turns this red, and the
-# Codex wrapper test, so its Computer Use switch is read in the brand's folder.
+# Codex wrapper test, so its Computer Use switch is read in the brand's folder. The Claude wrapper
+# and Ghostty helper tests, so its command cache and the helper's crash reports stay Treelab's.
+#
+# The idle CPU measure's offline test (lane repos-processeur), so a change to idle-cpu.sh or its probes that
+# breaks the arithmetic, the cause ranking or a refusal turns this red without launching Treelab.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
@@ -31,8 +35,11 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/check-app-support.sh"
   "bash scripts/treelab/test-check-app-support.sh"
   "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
+  "bash scripts/treelab/test-claude-wrapper-cache-dir.sh"
+  "bash scripts/treelab/test-ghostty-helper-crash-dir.sh"
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
+  "bash scripts/treelab/test-idle-cpu.sh"
 )
 
 cd "$ROOT"

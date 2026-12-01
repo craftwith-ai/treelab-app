@@ -54,6 +54,10 @@ CLEAN_ENV=(
   PATH="$ZIG_BIN:$HOME/.cargo/bin:$RUSTUP_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   CMUX_WIREGUARD_GO_REQUIRE="${CMUX_WIREGUARD_GO_REQUIRE:-0}"
   CMUX_GHOSTTYKIT_CACHE_DIR="$HOME/.cache/treelab/ghosttykit"
+  # The ghostty helper bundled in the app keeps Sentry on: a crash of it writes a report under
+  # ~/.local/state/<subdir>, Treelab's folder, never cmux's; its build cache stays Treelab's too.
+  CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="treelab/crash"
+  CMUX_GHOSTTY_HELPER_CACHE_DIR="$HOME/.cache/treelab/ghostty-cli-helper"
   # Upstream's build names the Computer Use helper with it (name, permission prompts); the
   # helper's folder keeps upstream's name, the runtime looks it up by that path.
   CMUX_CUA_HELPER_DISPLAY_NAME="$APP_NAME Computer Use"

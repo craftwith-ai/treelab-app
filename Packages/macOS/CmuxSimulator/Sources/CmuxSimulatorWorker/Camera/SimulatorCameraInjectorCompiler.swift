@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 struct SimulatorCameraInjectorCompiler: Sendable {
@@ -18,6 +19,14 @@ struct SimulatorCameraInjectorCompiler: Sendable {
     private static let buildInputNames = sourceNames + headerNames
     private let subprocessRunner: SimulatorSubprocessRunner
     private let fileSystem: SimulatorCameraFileSystem
+
+    /// The folder of one compiled injector: `<caches>/<brand>/SimulatorCameraInjector/<cacheKey>`
+    /// (`Caches/cmux/…` for cmux, `Caches/sh.treelab.app/…` for Treelab).
+    static func cacheRoot(caches: URL, cacheKey: String, branding: AppBranding = .current) -> URL {
+        branding.cachesDirectory(in: caches)
+            .appendingPathComponent("SimulatorCameraInjector", isDirectory: true)
+            .appendingPathComponent(cacheKey, isDirectory: true)
+    }
     private let resourceDirectory: URL?
 
     init(
@@ -63,8 +72,7 @@ struct SimulatorCameraInjectorCompiler: Sendable {
             ),
             sdk: sdk
         ).cacheKey
-        let cacheRoot = try fileSystem.cachesDirectory()
-            .appendingPathComponent("cmux/SimulatorCameraInjector/\(cacheKey)")
+        let cacheRoot = Self.cacheRoot(caches: try fileSystem.cachesDirectory(), cacheKey: cacheKey)
         let libraryURL = cacheRoot.appendingPathComponent("libCmuxSimulatorCameraInjector.dylib")
         if fileSystem.isReadableFile(atPath: libraryURL.path) {
             return libraryURL

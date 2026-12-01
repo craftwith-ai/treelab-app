@@ -1,11 +1,13 @@
+import CmuxSettings
 import AppKit
 import CmuxWorkspaces
 import Foundation
 
 /// Opens workspace-group configuration and documentation surfaces.
 enum SidebarWorkspaceGroupConfigOpener {
-    /// Opens the cmux config file (`~/.config/cmux/cmux.json`) in the user's
-    /// configured editor, materializing an empty config first if none exists.
+    /// Opens the settings file the app reads (`CmuxConfigLocation`: `~/.config/cmux/cmux.json`
+    /// for cmux, `~/.config/treelab/cmux.json` for Treelab) in the user's configured editor,
+    /// materializing an empty config first if none exists.
     @MainActor
     static func openCmuxConfigInEditor() {
         let opener = PreferredEditorService(defaults: .standard)
@@ -26,16 +28,13 @@ enum SidebarWorkspaceGroupConfigOpener {
         open(materializedCmuxConfigURL(home: home))
     }
 
-    /// Resolves `~/.config/cmux/cmux.json` under `home`, materializing an empty
+    /// Resolves the app's `cmux.json` (`CmuxConfigLocation`) under `home`, materializing an empty
     /// config first if none exists. Shared by the external-editor path above and
     /// in-app openers (e.g. the plus-button menu's "Customize Workspace Layouts…").
     static func materializedCmuxConfigURL(
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        let configURL = home
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
-            .appendingPathComponent("cmux.json", isDirectory: false)
+        let configURL = CmuxConfigLocation(home: home).userConfigFile
         if !FileManager.default.fileExists(atPath: configURL.path) {
             try? FileManager.default.createDirectory(
                 at: configURL.deletingLastPathComponent(),

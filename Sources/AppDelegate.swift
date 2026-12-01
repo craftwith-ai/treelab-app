@@ -1547,10 +1547,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let hangDirectory = fileManager.urls(
             for: .libraryDirectory,
             in: .userDomainMask
-        ).first?
-            .appendingPathComponent("Logs", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
-            .appendingPathComponent("hangs", isDirectory: true)
+        ).first.map {
+            AppBranding.current.logsDirectory(in: $0.appendingPathComponent("Logs", isDirectory: true))
+                .appendingPathComponent("hangs", isDirectory: true)
+        }
         let captureStore = hangDirectory.map {
             MainThreadHangCaptureStore(
                 directory: $0,
