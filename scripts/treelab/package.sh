@@ -10,21 +10,26 @@
 #     its sheet <…>.txt (KEY=value: commit, version, path, sha256…) and <…>.zip.sha256 (shasum format),
 #     and verifies the deposit. Never overwrites: a commit already deposited is refused before building.
 #   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
-#     Checks each sheet (default: every <…>-<commit12>.txt in <dir>, and an archive without its sheet
-#     fails): size and sha256 of its archive, the .sha256 file, then the unpacked app:
-#     codesign --verify --deep --strict, bundle id, version and build.
+#     Checks each sheet (default: every <…>-<commit12>.txt and <…>-<commit12>-developer-id.txt in <dir>, and
+#     an archive without its sheet fails): size and sha256 of its archive, the .sha256 file, then the unpacked
+#     app: codesign --verify --deep --strict, bundle id, version and build. A sheet with TEAM_ID: the signature's
+#     team. A notarized sheet (NOTARIZATION=Accepted, required for a -developer-id one, from sign-engine.sh
+#     --deposit): stapler validate, and Gatekeeper (spctl -a -vv -t exec) accepts a quarantined copy with
+#     source=Notarized Developer ID.
 #   scripts/treelab/package.sh --compare <archive A> <archive B>
 #     Unpacks both, counts the files identical, different and present on one side only (KEY=value),
 #     then names each of those files.
 # Exit: 0 done, 1 a check failed (nothing deposited when packaging), 2 refused (usage, changed tree,
 # commit already deposited, no sheet).
-# Tests replace the build and the identity check with TREELAB_BUILD_SCRIPT and TREELAB_CHECK_IDENTITY;
-# the sheet names the build script actually used.
+# Tests replace the build and the identity check with TREELAB_BUILD_SCRIPT and TREELAB_CHECK_IDENTITY,
+# xcrun stapler and spctl with TREELAB_STAPLER and TREELAB_SPCTL; the sheet names the build script actually used.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_SCRIPT="${TREELAB_BUILD_SCRIPT:-$ROOT/scripts/treelab/build.sh}"
 CHECK_IDENTITY="${TREELAB_CHECK_IDENTITY:-$ROOT/scripts/treelab/check-identity.sh}"
+if [[ -n "${TREELAB_STAPLER:-}" ]]; then STAPLER=("$TREELAB_STAPLER"); else STAPLER=(xcrun stapler); fi
+if [[ -n "${TREELAB_SPCTL:-}" ]]; then SPCTL=("$TREELAB_SPCTL"); else SPCTL=(/usr/sbin/spctl); fi
 DEST="$HOME/LAB/echanges/moteur"
 MODE=package
 ARGS=()
@@ -53,7 +58,8 @@ cleanup() {
   rm -rf "$TMP_ROOT"
 }
 trap cleanup EXIT
-# Deposited names end with the commit's 12 hex characters (<Name>-<version>-<build>-<commit12>).
+# Deposited names end with the commit's 12 hex characters (<Name>-<version>-<build>-<commit12>), and
+# sign-engine.sh --deposit adds -developer-id after them.
 HEX12='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 
 plist_value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
@@ -109,8 +115,37 @@ verify_sheet() {
   [[ "$actual" == "$version" ]] || { bad "version is '$actual', the sheet says $version"; return 1; }
   actual="$(plist_value "$app" CFBundleVersion)"
   [[ "$actual" == "$build" ]] || { bad "build is '$actual', the sheet says $build"; return 1; }
+  verify_notarized "$sheet" "$archive" "$app" "$out.err" || return 1
   rm -rf "$out" "$out.err"
   echo "VERIFIED=$sheet"
+}
+
+# verify_notarized <sheet> <archive> <unpacked app> <scratch file>: the team, the stapled ticket and Gatekeeper's
+# verdict a Developer ID sheet promises; nothing to check for an ad hoc sheet.
+verify_notarized() {
+  local sheet="$1" archive="$2" app="$3" scratch="$4" team notarization actual said rc=0
+  bad() { echo "FAIL: $sheet: $*" >&2; }
+  team="$(sheet_value "$sheet" TEAM_ID)"
+  notarization="$(sheet_value "$sheet" NOTARIZATION)"
+  if [[ "$archive" == *-developer-id.zip && ( -z "$team" || "$notarization" != Accepted ) ]]; then
+    bad "a Developer ID sheet needs TEAM_ID and NOTARIZATION=Accepted"; return 1
+  fi
+  if [[ -n "$team" ]]; then
+    actual="$(/usr/bin/codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+    [[ "$actual" == "$team" ]] || { bad "the signature's team is '$actual', the sheet says TEAM_ID=$team"; return 1; }
+  fi
+  [[ -n "$notarization" ]] || return 0
+  [[ "$notarization" == Accepted ]] || { bad "NOTARIZATION is '$notarization', not Accepted"; return 1; }
+  "${STAPLER[@]}" validate "$app" > "$scratch" 2>&1 ||
+    { bad "the stapled ticket does not validate: $(tail -2 "$scratch" | tr '\n' ' ')"; return 1; }
+  # Judged as a download: the copy and its content carry the quarantine flag.
+  find "$app" \( -type f -o -type d \) -print0 |
+    xargs -0 xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");package-verify;" ||
+    { bad "cannot quarantine the unpacked copy for Gatekeeper"; return 1; }
+  said="$("${SPCTL[@]}" -a -vv -t exec "$app" 2>&1)" || rc=$?
+  if [[ "$rc" -ne 0 ]] || ! grep -q ': accepted$' <<< "$said" || ! grep -qx 'source=Notarized Developer ID' <<< "$said"; then
+    bad "Gatekeeper does not accept the app as notarized (rc $rc): $(tr '\n' ' ' <<< "$said")"; return 1
+  fi
 }
 
 verify_mode() {
@@ -118,11 +153,12 @@ verify_mode() {
   if ((${#sheets[@]} == 0)) && [[ -d "$DEST" ]]; then
     # Every deposited sheet by its name (a broken one fails, it is never skipped), and every archive
     # whose sheet is missing.
-    while IFS= read -r sheet; do sheets+=("$sheet"); done \
-      < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.txt" | LC_ALL=C sort)
+    while IFS= read -r sheet; do sheets+=("$sheet"); done < <(find "$DEST" -maxdepth 1 -type f \
+      \( -name "[!.]*-$HEX12.txt" -o -name "[!.]*-$HEX12-developer-id.txt" \) | LC_ALL=C sort)
     while IFS= read -r zip; do
       if [[ ! -f "${zip%.zip}.txt" ]]; then orphans+=("$zip"); fi
-    done < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.zip" | LC_ALL=C sort)
+    done < <(find "$DEST" -maxdepth 1 -type f \
+      \( -name "[!.]*-$HEX12.zip" -o -name "[!.]*-$HEX12-developer-id.zip" \) | LC_ALL=C sort)
   fi
   ((${#sheets[@]} + ${#orphans[@]} > 0)) || refuse "no sheet to verify in $DEST (pass a sheet or --dest)"
   for zip in "${orphans[@]+"${orphans[@]}"}"; do
