@@ -221,6 +221,12 @@ run_pkg --verify "$VSHEET"
 check "E: wrong version rc 1 (got $RC)" test "$RC" -eq 1
 check "E: ...names the version" err_has "version"
 
+variant signer   # the sheet names a signer the unpacked app does not carry
+set_value SIGNATURE "Developer ID Application: Nobody Test (ABCDEFGHIJ)" "$VSHEET"
+run_pkg --verify "$VSHEET"
+check "E: SIGNATURE not the app's signer rc 1 (got $RC)" test "$RC" -eq 1
+check "E: ...names SIGNATURE" grep -q "SIGNATURE" "$WORK/err"
+
 variant sidecar
 printf '%064d  %s\n' 0 "$BASE.zip" > "$VDIR/$BASE.zip.sha256"
 run_pkg --verify "$VSHEET"

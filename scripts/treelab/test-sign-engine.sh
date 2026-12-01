@@ -193,6 +193,9 @@ check "C4 sheet: notarization Accepted and its submission id" \
 check "C5 sheet: source archive and fingerprint, same commit" test "$(sheet SOURCE_ARCHIVE) $(sheet SOURCE_SHA256) $(sheet COMMIT)" == \
   "$BASE.zip $(sed -n 's/^SHA256=//p' "$DEST/$BASE.txt") $COMMIT"
 check "C6 sheet: stapled, signer named" test "$(sheet STAPLED) $(sheet SIGNER)" == "yes scripts/treelab/sign-engine.sh"
+check "C6 sheet: SIGNATURE is the app's signature (adhoc here)" test "$(sheet SIGNATURE)" == adhoc
+check "C6 sheet: Gatekeeper's verdict without the scratch path" \
+  test "$(sheet GATEKEEPER)" == "accepted source=Notarized Developer ID"
 check "C7 .sha256 matches the signed archive" \
   test "$(cat "$OUT.zip.sha256" 2>/dev/null)" == "$(shasum -a 256 "$OUT.zip" 2>/dev/null | cut -c1-64)  $BASE-developer-id.zip"
 check "C8 notarytool: submit --wait with the profile, then log" \
