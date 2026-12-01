@@ -2,14 +2,17 @@
 # Tests scripts/treelab/package.sh without a real build: a throwaway git repository holds a copy of the
 # script, a fake build writes a tiny Treelab.app signed ad hoc, a fake identity check records its call,
 # and HOME points inside the test folder (the real ~/LAB/echanges is never touched).
-#   A. a clean commit is packaged: archive, sheet and .sha256 deposited, sheet fields right, no partial file;
+#   A. a clean commit is packaged (a leftover in the work folder is emptied first): archive, sheet and
+#      .sha256 deposited, sheet fields right (build script and identity check named), no partial file;
 #   B. --verify (every sheet, one named sheet) rc 0, and `shasum -a 256 -c` agrees without the script;
 #   C. refused rc 2 before any build: the same commit already deposited, a changed tracked file, an
 #      untracked file;
-#   D. rc 1 and nothing deposited when the build fails or leaves the tree changed;
+#   D. rc 1 and nothing deposited when the build fails, leaves the tree changed or moves HEAD, and no
+#      archive left behind when the deposit stops before its sheet;
 #   E. --verify rc 1 for a changed byte, a missing archive, a sheet without SHA256, an archive name with
-#      a "/", a wrong version, a wrong .sha256 file, and an app whose content no longer matches its
-#      signature (archive and fingerprints rebuilt around it);
+#      a "/", a wrong version, a wrong .sha256 file, an app whose content no longer matches its
+#      signature (archive and fingerprints rebuilt around it), and, by default, a broken sheet or an
+#      archive without its sheet next to a good one;
 #   F. --compare: 0 difference for the same archive, the changed file named otherwise;
 #   G. usage: --verify with no sheet in the default folder and an unknown option are refused rc 2.
 # Usage: scripts/treelab/test-package.sh   (exit 0 = all pass)
@@ -48,6 +51,9 @@ echo "build $out" >> "$STUB_LOG"
 mkdir -p "$out/DerivedData"
 ditto "$FAKE_APP" "$out/Treelab.app"
 if [[ -n "${STUB_DIRTY:-}" ]]; then echo changed >> "$STUB_DIRTY"; fi
+if [[ -n "${STUB_COMMIT_IN:-}" ]]; then
+  git -C "$STUB_COMMIT_IN" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m moved
+fi
 echo "App path: $out/Treelab.app"
 STUB
 cat > "$WORK/stub-check.sh" <<'STUB'
@@ -89,8 +95,10 @@ empty_dir() { [[ -z "$(ls -A "$1" 2>/dev/null)" ]]; }
 
 # --- A. packaging a clean commit ----------------------------------------------------------------
 DEST="$WORK/dest"
+mkdir -p "$REPO/build/treelab-package/Old.app"   # a leftover app: the work folder must be emptied first
 run_pkg --dest "$DEST"
 check "A: clean commit packaged rc 0 (got $RC)" test "$RC" -eq 0
+check "A: leftover in the work folder removed" test ! -e "$REPO/build/treelab-package/Old.app"
 [[ "$RC" -eq 0 ]] || sed 's/^/  err: /' "$WORK/err" >&2
 SHEET="$DEST/$BASE.txt"
 ZIP="$DEST/$BASE.zip"
@@ -109,6 +117,7 @@ if [[ -f "$SHEET" && -f "$ZIP" ]]; then
     test "$(value SHA256 "$SHEET")" = "$(shasum -a 256 "$ZIP" | cut -c1-64)"
   check "A: sheet SIZE = archive size" test "$(value SIZE "$SHEET")" = "$(stat -f %z "$ZIP")"
   check "A: sheet names the build script used" grep -q "^BUILDER=.*stub-build.sh$" "$SHEET"
+  check "A: sheet names the identity check used" grep -q "^CHECKER=.*stub-check.sh$" "$SHEET"
 fi
 check "A: one build into build/treelab-package" grep -qx "build $REPO/build/treelab-package" "$WORK/stub.log"
 check "A: identity check run on the built app" grep -qx "check $REPO/build/treelab-package/Treelab.app" "$WORK/stub.log"
@@ -156,6 +165,19 @@ check "D: ...nothing deposited" empty_dir "$WORK/dest-dirtied"
 check "D: ...and says the tree changed" err_has "changed"
 printf 'engine\n' > "$REPO/README"
 
+# The .sha256 file cannot be written (a folder holds its name): the deposit stops before its sheet.
+mkdir -p "$WORK/dest-stopped/$BASE.zip.sha256"
+run_pkg --dest "$WORK/dest-stopped"
+check "D: deposit stopped before its sheet fails (got $RC)" test "$RC" -ne 0
+check "D: ...no archive left without its sheet" test ! -e "$WORK/dest-stopped/$BASE.zip"
+
+# Last of the packaging runs: HEAD moves during the build (the repository keeps the new commit).
+EXTRA=(STUB_COMMIT_IN="$REPO")
+run_pkg --dest "$WORK/dest-moved"
+check "D: HEAD moved during the build rc 1 (got $RC)" test "$RC" -eq 1
+check "D: ...nothing deposited" empty_dir "$WORK/dest-moved"
+check "D: ...and says HEAD moved" err_has "HEAD moved"
+
 # --- E. verification failures -------------------------------------------------------------------
 # variant <name>: a copy of the good deposit in $WORK/<name>, its sheet in VSHEET
 variant() { rm -rf "${WORK:?}/${1:?}"; cp -R "$DEST" "$WORK/$1"; VDIR="$WORK/$1"; VSHEET="$VDIR/$BASE.txt"; }
@@ -185,6 +207,7 @@ variant slash
 set_value ARCHIVE "../$BASE.zip" "$VSHEET"
 run_pkg --verify "$VSHEET"
 check "E: archive name with a / rc 1 (got $RC)" test "$RC" -eq 1
+check "E: ...refused as not a plain name" err_has "plain"
 
 variant version
 set_value VERSION 9.9.9 "$VSHEET"
@@ -210,6 +233,17 @@ printf '%s  %s\n' "$new_sha" "$BASE.zip" > "$VDIR/$BASE.zip.sha256"
 run_pkg --verify "$VSHEET"
 check "E: content no longer matching its signature rc 1 (got $RC)" test "$RC" -eq 1
 check "E: ...names the signature" err_has "codesign"
+
+variant broken   # default --verify: a second sheet without its ARCHIVE line is a failure, not skipped
+grep -v '^ARCHIVE=' "$VSHEET" > "$VDIR/Treelab-0.65.2-111-aaaaaaaaaaaa.txt"
+run_pkg --verify --dest "$VDIR"
+check "E: default --verify with a broken sheet beside a good one rc 1 (got $RC)" test "$RC" -eq 1
+
+variant orphan   # default --verify: an archive without its sheet is a failure
+cp "$VDIR/$BASE.zip" "$VDIR/Treelab-0.65.2-111-bbbbbbbbbbbb.zip"
+run_pkg --verify --dest "$VDIR"
+check "E: default --verify with an archive without its sheet rc 1 (got $RC)" test "$RC" -eq 1
+check "E: ...names the archive without sheet" err_has "bbbbbbbbbbbb.zip"
 
 # --- F. comparison ------------------------------------------------------------------------------
 run_pkg --compare "$ZIP" "$ZIP"
