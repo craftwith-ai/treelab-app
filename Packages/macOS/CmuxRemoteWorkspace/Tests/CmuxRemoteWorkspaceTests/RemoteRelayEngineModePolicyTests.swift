@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CmuxRemoteWorkspace
 
-/// Treelab engine contract v1 (lot 23): the `engine.*` methods hide, show or stop the whole engine.
+/// Treelab engine contract v1 (lot 23, reglages-caches lot 01): the `engine.*` methods hide, show or stop the whole engine.
 /// Only the Mac itself (the private Treelab app, through the local socket) may send them; a remote
 /// relay session must never reach them, at either gate.
 @Suite("Remote relay denies the Treelab engine methods")
@@ -10,6 +10,7 @@ struct RemoteRelayEngineModePolicyTests {
     private static let engineMethods = [
         "engine.status",
         "engine.open_terminal",
+        "engine.open_settings", // reglages-caches lot 01
         "engine.set_always_visible",
         "engine.stop",
     ]
