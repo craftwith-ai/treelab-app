@@ -60,8 +60,11 @@ import Testing
         let reference = try Self.reference()
         let center = center(systemIsDark: true)
         #expect(Self.hex(center.palette.background) == reference.modes["dark"]?["background"])
+        let darkKey = center.palette.key
         center.systemAppearanceChanged(isDark: false)
         #expect(!center.palette.isDark)
+        // Ginkgo's heart and voice line are rebuilt on `.id(palette.key)`: the key must change with the mode.
+        #expect(center.palette.key != darkKey)
         #expect(Self.hex(center.palette.background) == reference.modes["light"]?["background"])
         center.systemAppearanceChanged(isDark: true)
         #expect(center.palette.isDark)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests scripts/treelab/frozen-screens.py on a throwaway checkout: each frozen screen is counted from its own
-# names only, build folders and the script's own files are skipped, --zero exits 0 only for a screen with no
-# reference left, and an unknown screen is refused.
+# names only, a theme file counts by its file name, build folders and the script's own files are skipped, --zero
+# exits 0 only for a screen with no reference left, --show and --zero are not combined, and an unknown screen is
+# refused.
 # Usage: scripts/treelab/test-frozen-screens.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -18,11 +19,14 @@ run() { # run <args…>: output in $WORK/out, exit code in $rc
 }
 line() { grep -E "^SCREEN=$1 " "$WORK/out" || true; }
 
-# A throwaway checkout: two Appearance references in two files, one Feed reference, a Ginkgo one in a comment,
-# and decoys that must not count (a build folder, the harness's own files, a Ghostty terminal theme).
+# A throwaway checkout: two Appearance references in two files and a forgotten theme file (its content names
+# nothing), one Feed reference, a Ginkgo one in a comment, and decoys that must not count (a build folder, the
+# harness's own files, a Ghostty terminal theme, a theme file in a build folder).
 R="$WORK/repo"
 mkdir -p "$R/Packages/macOS/TreelabLanes/Sources/UI" "$R/Packages/macOS/TreelabLanes/.build/debug" "$R/Sources" \
-         "$R/scripts/treelab" "$R/build/treelab" "$R/docs"
+         "$R/scripts/treelab" "$R/build/treelab" "$R/docs" "$R/Packages/macOS/TreelabLanes/Examples"
+echo '{"format": 1, "id": "exemple.oubli"}' >"$R/Packages/macOS/TreelabLanes/Examples/oubli.treelabtheme"
+echo '{"format": 1}' >"$R/build/treelab/copie.treelabtheme"
 cat >"$R/Packages/macOS/TreelabLanes/Sources/UI/Settings.swift" <<'SWIFT'
 struct AppearanceSettingsSection {}
 let picker = ThemePicker()
@@ -45,8 +49,8 @@ git -C "$R" -c user.name=test -c user.email=test@invalid commit -q -m base
 
 run
 if [[ "$rc" == "0" ]]; then pass "a plain count exits 0"; else fail "a plain count exited $rc: $(cat "$WORK/out")"; fi
-if [[ "$(line apparence)" == "SCREEN=apparence REFS=3 FILES=2" ]]; then
-  pass "Appearance: 3 references in 2 files, decoys skipped"
+if [[ "$(line apparence)" == "SCREEN=apparence REFS=4 FILES=3" ]]; then
+  pass "Appearance: 3 references in 2 files and a theme file by its name, decoys skipped"
 else
   fail "Appearance line: '$(line apparence)'"
 fi
@@ -78,6 +82,16 @@ if [[ "$rc" == "0" ]] && grep -q "^Packages/macOS/TreelabLanes/Sources/UI/Settin
 else
   fail "--show apparence: rc $rc, $(cat "$WORK/out")"
 fi
+
+if grep -q "^Packages/macOS/TreelabLanes/Examples/oubli.treelabtheme:0: (theme file)$" "$WORK/out"; then
+  pass "--show names a theme file by its path"
+else
+  fail "--show apparence lists no theme file: $(cat "$WORK/out")"
+fi
+
+# --show counts one screen only: combined with --zero it would answer for another screen than the one asked.
+run --show apparence --zero file
+if [[ "$rc" == "2" ]]; then pass "--show with --zero is refused"; else fail "--show apparence --zero file exited $rc"; fi
 
 run --zero theme
 if [[ "$rc" == "2" ]] && grep -qi "unknown screen" "$WORK/out"; then pass "an unknown screen is refused"; else fail "--zero theme exited $rc"; fi

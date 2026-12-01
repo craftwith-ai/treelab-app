@@ -3,7 +3,8 @@
 
 Since 2026-11-30 the fork is the engine only (the terminal); its consumer screens leave it one by one, each when the
 private Treelab app delivers its replacement. A reference is a line of a text file that names a screen's own types,
-views, demo options or text keys; comments count too. Scanned folders: Sources, Packages/macOS, CLI, Resources,
+views, demo options or text keys; comments count too. A screen's own files (theme files) count once each by their
+name, shown as <path>:0: (theme file). Scanned folders: Sources, Packages/macOS, CLI, Resources,
 cmuxTests and scripts, tracked and new files alike (git grep --untracked); ignored folders (.build, build,
 DerivedData) and this script's own files are skipped.
 
@@ -11,7 +12,7 @@ Usage: scripts/treelab/frozen-screens.py [--root DIR] [--zero SCREEN]... [--show
   (no option)   one line per screen, SCREEN=<name> REFS=<lines> FILES=<files>, then its files with their count.
   --zero S      exits 1 while screen S still has a reference (ZERO=no <screens>), 0 once every one given is gone
                 (ZERO=yes <screens>).
-  --show S      prints every reference of S as <path>:<line>: <text>.
+  --show S      prints every reference of S as <path>:<line>: <text> (not combined with --zero).
 Screens: apparence, file, ginkgo, accueil, compte, confidentialite. Exit 2: unknown screen, bad option or a git error.
 """
 import argparse
@@ -57,6 +58,23 @@ SCREENS = {
 }
 
 
+# Each screen's own files, counted by their name whatever their content.
+OWN_FILE_SUFFIXES = {"apparence": (".treelabtheme",)}
+
+
+def own_files(root: Path, screen: str) -> list:
+    """The files of `screen` named by their suffix under the scanned folders, tracked or new, ignored ones skipped."""
+    suffixes = OWN_FILE_SUFFIXES.get(screen, ())
+    if not suffixes:
+        return []
+    command = ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "--", *SCANNED]
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or f"git ls-files exited {result.returncode}")
+    paths = sorted({path for path in result.stdout.splitlines() if path.endswith(suffixes) and (root / path).is_file()})
+    return [(path, 0, "(theme file)") for path in paths]
+
+
 def references(root: Path, screen: str) -> list:
     """The references of `screen` under `root`: a list of (path, line number, line text)."""
     command = ["git", "-C", str(root), "grep", "-n", "-I", "-P", "--untracked", "--no-color"]
@@ -70,14 +88,16 @@ def references(root: Path, screen: str) -> list:
     for line in result.stdout.splitlines():
         path, number, text = line.split(":", 2)
         found.append((path, int(number), text.strip()))
-    return found
+    return own_files(root, screen) + found
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--zero", action="append", default=[], metavar="SCREEN")
-    parser.add_argument("--show", metavar="SCREEN")
+    # --show counts one screen only: combined with --zero it would answer for another screen than the one asked.
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--zero", action="append", default=[], metavar="SCREEN")
+    choice.add_argument("--show", metavar="SCREEN")
     args = parser.parse_args()
     unknown = [s for s in args.zero + ([args.show] if args.show else []) if s not in SCREENS]
     if unknown:
