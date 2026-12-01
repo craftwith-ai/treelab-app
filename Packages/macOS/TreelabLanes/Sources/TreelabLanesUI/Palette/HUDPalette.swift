@@ -1,9 +1,7 @@
 public import SwiftUI
-public import TreelabTheme
 
-/// The palette and shapes of the theme the person chose (``TreelabThemeCenter``), read by every
-/// Treelab screen. Its colors come from a theme file only; the blue HUD (today's look) is the
-/// default theme.
+/// The palette and shapes every Treelab screen reads: Dorée (``DoreePalette``), dark or light like
+/// the Mac (``TreelabPaletteCenter``).
 public struct HUDPalette: Sendable {
     /// Window background.
     public let background: Color
@@ -39,77 +37,44 @@ public struct HUDPalette: Sendable {
     public let shape: ThemeShape
     /// `true` for a dark palette.
     public let isDark: Bool
-    /// Says which theme, mode and accent this is: views drawn outside SwiftUI are rebuilt when it changes.
+    /// Says which mode this is: views drawn outside SwiftUI are rebuilt when it changes.
     public let key: String
 
-    /// The palette of a resolved theme.
-    public init(_ resolved: ResolvedTheme) {
-        self.init(palette: resolved.palette, shape: resolved.theme.shape, isDark: resolved.mode == .dark,
-                  key: "\(resolved.theme.id)/\(resolved.mode.rawValue)/\(resolved.accentID ?? "")")
+    /// Dorée, dark or light.
+    /// - Parameter isDark: `true` for the dark colors.
+    public static func doree(isDark: Bool) -> HUDPalette {
+        HUDPalette(colors: DoreePalette.colors(isDark: isDark), shape: DoreePalette.shape, isDark: isDark,
+                   key: isDark ? "doree/dark" : "doree/light")
     }
 
-    init(palette: ThemePalette, shape: ThemeShape, isDark: Bool, key: String) {
-        background = Color(palette[.background])
-        bar = Color(palette[.bar])
-        card = Color(palette[.card])
-        cardRaised = Color(palette[.cardRaised])
-        buttonFill = Color(palette[.buttonFill])
-        line = Color(palette[.line])
-        lineBright = Color(palette[.lineBright])
-        text = Color(palette[.text])
-        textSecondary = Color(palette[.textSecondary])
-        accent = Color(palette[.accent])
-        onAccent = Color(palette[.onAccent])
-        working = Color(palette[.working])
-        waiting = Color(palette[.waiting])
-        stopped = Color(palette[.stopped])
-        error = Color(palette[.error])
+    init(colors: [ThemeRole: ThemeColor], shape: ThemeShape, isDark: Bool, key: String) {
+        func color(_ role: ThemeRole) -> Color { Color(colors[role] ?? ThemeColor(red: 0, green: 0, blue: 0)) }
+        background = color(.background)
+        bar = color(.bar)
+        card = color(.card)
+        cardRaised = color(.cardRaised)
+        buttonFill = color(.buttonFill)
+        line = color(.line)
+        lineBright = color(.lineBright)
+        text = color(.text)
+        textSecondary = color(.textSecondary)
+        accent = color(.accent)
+        onAccent = color(.onAccent)
+        working = color(.working)
+        waiting = color(.waiting)
+        stopped = color(.stopped)
+        error = color(.error)
         self.shape = shape
         self.isDark = isDark
         self.key = key
     }
 
-    /// Only when no built-in theme file can be read (a damaged app): the Mac's own colors.
-    static let emergency = HUDPalette(
-        background: Color(nsColor: .windowBackgroundColor), bar: Color(nsColor: .underPageBackgroundColor),
-        card: Color(nsColor: .controlBackgroundColor), cardRaised: Color(nsColor: .selectedContentBackgroundColor),
-        buttonFill: Color(nsColor: .controlColor), line: Color(nsColor: .separatorColor), lineBright: Color(nsColor: .tertiaryLabelColor),
-        text: Color(nsColor: .labelColor), textSecondary: Color(nsColor: .secondaryLabelColor), accent: Color(nsColor: .controlAccentColor),
-        onAccent: Color(nsColor: .alternateSelectedControlTextColor), working: Color(nsColor: .controlAccentColor),
-        waiting: Color(nsColor: .systemOrange), stopped: Color(nsColor: .secondaryLabelColor), error: Color(nsColor: .systemRed),
-        shape: ThemeShape(cardCorner: 6, controlCorner: 5, controls: .rounded, primary: .outline, titles: .capitals, titleDesign: .standard),
-        isDark: true, key: "emergency"
-    )
-
-    private init(background: Color, bar: Color, card: Color, cardRaised: Color, buttonFill: Color, line: Color, lineBright: Color,
-                 text: Color, textSecondary: Color, accent: Color, onAccent: Color, working: Color, waiting: Color, stopped: Color,
-                 error: Color, shape: ThemeShape, isDark: Bool, key: String) {
-        self.background = background
-        self.bar = bar
-        self.card = card
-        self.cardRaised = cardRaised
-        self.buttonFill = buttonFill
-        self.line = line
-        self.lineBright = lineBright
-        self.text = text
-        self.textSecondary = textSecondary
-        self.accent = accent
-        self.onAccent = onAccent
-        self.working = working
-        self.waiting = waiting
-        self.stopped = stopped
-        self.error = error
-        self.shape = shape
-        self.isDark = isDark
-        self.key = key
-    }
-
-    /// The palette of the theme chosen now.
+    /// The palette drawn now (Dorée, in the Mac's mode).
     @MainActor public static var current: HUDPalette {
-        TreelabThemeCenter.shared.palette
+        TreelabPaletteCenter.shared.palette
     }
 
-    /// The color of one role of the theme.
+    /// The color of one role.
     public func color(_ role: ThemeRole) -> Color {
         switch role {
         case .background: background
@@ -135,7 +100,7 @@ public struct HUDPalette: Sendable {
         isDark ? .dark : .light
     }
 
-    /// A corner radius drawn for the blue HUD at `hudRadius` points, scaled to this theme's cards
+    /// A corner radius drawn for the blue HUD at `hudRadius` points, scaled to the palette's cards
     /// (the blue HUD's cards have 6 points: its own radii are unchanged).
     public func radius(_ hudRadius: CGFloat) -> CGFloat {
         hudRadius * CGFloat(shape.cardCorner) / 6
@@ -146,9 +111,9 @@ public struct HUDPalette: Sendable {
         shape.controls == .pill ? 999 : CGFloat(shape.controlCorner)
     }
 
-    /// The HUD's corner brackets and square panels (Ginkgo, the counter) belong to the themes whose
+    /// The HUD's corner brackets and square panels (Ginkgo, the counter) belong to palettes whose
     /// cards are nearly square (6 points at most, the blue HUD's): on a round card a bracket would
-    /// float off its curve, so round themes outline their panels instead.
+    /// float off its curve, so a round palette such as Dorée outlines its panels instead.
     public var drawsCornerBrackets: Bool {
         shape.cardCorner <= 6
     }
@@ -158,12 +123,12 @@ public struct HUDPalette: Sendable {
         drawsCornerBrackets ? 0 : CGFloat(shape.cardCorner)
     }
 
-    /// Radius of the buttons drawn on those panels: square with the brackets, the theme's buttons otherwise.
+    /// Radius of the buttons drawn on those panels: square with the brackets, the palette's buttons otherwise.
     public var panelControlRadius: CGFloat {
         drawsCornerBrackets ? 0 : controlRadius
     }
 
-    /// A title font in this theme's design.
+    /// A title font in the palette's design.
     public func titleFont(size: CGFloat, weight: Font.Weight) -> Font {
         let design: Font.Design = switch shape.titleDesign {
         case .standard: .default
@@ -176,7 +141,7 @@ public struct HUDPalette: Sendable {
 }
 
 extension Color {
-    /// The SwiftUI color of a theme color.
+    /// The SwiftUI color of a palette color.
     init(_ color: ThemeColor) {
         self.init(.sRGB, red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255, opacity: 1)
     }

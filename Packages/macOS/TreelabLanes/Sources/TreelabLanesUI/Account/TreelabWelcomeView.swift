@@ -3,12 +3,12 @@ import SwiftUI
 import TreelabAccount
 
 /// The welcome, at Treelab's first launch (plan "Accueil · première ouverture" of the accepted
-/// mock-up): Treelab's words on the left; five steps on the right — welcome, your style (lot 16),
-/// the free trial without a card, Ginkgo (key, microphone, listening), notifications — each with
-/// its reason and "Later".
+/// mock-up): Treelab's words on the left; four steps on the right — welcome, the free trial
+/// without a card, Ginkgo (key, microphone, listening), notifications — each with its reason and
+/// "Later".
 struct TreelabWelcomeView: View {
     /// The number of steps.
-    nonisolated static let stepCount = 5
+    nonisolated static let stepCount = 4
 
     let model: AccountModel
     @Bindable var state: AccountWindowsState
@@ -123,9 +123,8 @@ private struct WelcomeSteps: View {
                 VStack(alignment: .leading, spacing: size.cardSpacing) {
                     switch step {
                     case 1: OverviewStep()
-                    case 2: StyleStep()
-                    case 3: TrialStep(model: model)
-                    case 4: GinkgoStep(model: model)
+                    case 2: TrialStep(model: model)
+                    case 3: GinkgoStep(model: model)
                     default: NotificationsStep(notifications: notifications)
                     }
                     AccountNoticeLine(model: model)
@@ -172,8 +171,7 @@ private struct StepIndicator: View {
     private let text = AccountText()
 
     var body: some View {
-        let names = [text.welcomeOverviewWelcome, ThemeText().overviewStyle, text.welcomeOverviewAccount, "Ginkgo",
-                     text.welcomeOverviewNotifications]
+        let names = [text.welcomeOverviewWelcome, text.welcomeOverviewAccount, "Ginkgo", text.welcomeOverviewNotifications]
         HStack(spacing: 8) {
             ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                 let number = index + 1
@@ -217,18 +215,7 @@ private struct StepTitle: View {
     }
 }
 
-/// Step 2: the style; a choice redraws every Treelab screen at once.
-private struct StyleStep: View {
-    private let text = ThemeText()
-
-    var body: some View {
-        StepTitle(title: text.stepTitle)
-        HUDNote(text: text.stepDetail)
-        ThemePicker()
-    }
-}
-
-/// Step 1: the five steps ahead, and the promise about what leaves the Mac.
+/// Step 1: the four steps ahead, and the promise about what leaves the Mac.
 private struct OverviewStep: View {
     @Environment(\.accountScreenSize) private var size
     private var palette: HUDPalette { .current }
@@ -238,10 +225,9 @@ private struct OverviewStep: View {
         StepTitle(title: text.welcomeOverviewTitle)
         VStack(alignment: .leading, spacing: 10) {
             row(1, text.welcomeOverviewWelcome, text.welcomeOverviewWelcomeDetail)
-            row(2, ThemeText().overviewStyle, ThemeText().overviewStyleDetail)
-            row(3, text.welcomeOverviewAccount, text.welcomeOverviewAccountDetail)
-            row(4, "Ginkgo", text.welcomeOverviewGinkgoDetail)
-            row(5, text.welcomeOverviewNotifications, text.welcomeOverviewNotificationsDetail)
+            row(2, text.welcomeOverviewAccount, text.welcomeOverviewAccountDetail)
+            row(3, "Ginkgo", text.welcomeOverviewGinkgoDetail)
+            row(4, text.welcomeOverviewNotifications, text.welcomeOverviewNotificationsDetail)
         }
         HUDCard(title: text.privacyCardLeaves, accent: palette.accent) {
             HUDNote(text: text.welcomePrivacy, color: palette.text)
