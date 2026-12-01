@@ -1,4 +1,5 @@
 import CmuxChief
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 
@@ -29,6 +30,7 @@ struct ChiefTurnContextBuilder: Sendable {
             socketPath: socketPath,
             chiefHomePath: input.home.root.path,
             workspacesSummary: workspaces,
+            settingsFilePath: "\(AppBranding.current.configDirectoryDisplayPath)/cmux.json",
             dangerouslySkipPermissions: settings.dangerouslySkipPermissions)
         prompt.apply(memory.snapshot())
         let preamble = await freshness.preamble(for: input.conversation, freshSession: input.resumeSession == nil,

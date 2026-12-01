@@ -1,4 +1,5 @@
 import AppKit
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 
@@ -151,10 +152,10 @@ enum CmuxSettingActionRunner {
             defaultValue: "Couldn't Change Setting"
         )
         alert.informativeText = (error as? LocalizedError)?.errorDescription
-            ?? String(
+            ?? AppBranding.current.withOwnFolders(String(
                 localized: "settingAction.failed.unreadable",
                 defaultValue: "cmux couldn't read or save ~/.config/cmux/cmux.json. Check it for a syntax error, then try again."
-            )
+            ))
         if let window = window ?? NSApp.keyWindow {
             alert.beginSheetModal(for: window)
         } else {

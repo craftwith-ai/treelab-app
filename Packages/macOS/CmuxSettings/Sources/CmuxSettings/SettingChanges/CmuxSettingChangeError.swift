@@ -51,11 +51,11 @@ public enum CmuxSettingChangeError: LocalizedError, Sendable, Equatable {
                 path
             )
         case .unknownPreset(let name):
-            return localization.format(
+            return AppBranding.current.withOwnFolders(localization.format(
                 "config.settingChange.unknownPreset",
                 defaultValue: "No setting preset named '%@'. Add it under settingPresets in ~/.config/cmux/cmux.json.",
                 name
-            )
+            ))
         case .invalidPreset(let name):
             return localization.format(
                 "config.settingChange.invalidPreset",
