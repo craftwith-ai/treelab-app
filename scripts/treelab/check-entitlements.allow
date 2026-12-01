@@ -1,0 +1,17 @@
+# Entitlements Treelab signs with (scripts/treelab/sign-engine.sh), one per line: <file> <key>=<JSON value>.
+# Read by scripts/treelab/check-entitlements.py (verify.sh): any difference with the files turns it red.
+# A change of entitlement is reviewed first, then written here.
+scripts/treelab/treelab.entitlements com.apple.security.automation.apple-events=true
+scripts/treelab/treelab.entitlements com.apple.security.cs.allow-jit=true
+scripts/treelab/treelab.entitlements com.apple.security.cs.allow-unsigned-executable-memory=true
+scripts/treelab/treelab.entitlements com.apple.security.cs.disable-library-validation=true
+scripts/treelab/treelab.entitlements com.apple.security.device.audio-input=true
+scripts/treelab/treelab.entitlements com.apple.security.device.camera=true
+scripts/treelab/treelab.entitlements com.apple.security.personal-information.addressbook=true
+scripts/treelab/treelab.entitlements com.apple.security.personal-information.calendars=true
+scripts/treelab/treelab.entitlements com.apple.security.personal-information.location=true
+scripts/treelab/treelab.entitlements com.apple.security.personal-information.photos-library=true
+
+cmux-helper.entitlements com.apple.security.cs.allow-jit=true
+cmux-helper.entitlements com.apple.security.cs.allow-unsigned-executable-memory=true
+cmux-helper.entitlements com.apple.security.cs.disable-library-validation=true
