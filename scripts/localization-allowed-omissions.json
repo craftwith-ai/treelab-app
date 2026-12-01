@@ -5309,17 +5309,5 @@
     "identityLocales": {
       "fr": "CONVERSATION is the French title of Ginkgo's conversation card in the accepted mock-up and shares the English spelling."
     }
-  },
-  "treelab.theme.mode.title": {
-    "source": "MODE",
-    "identityLocales": {
-      "fr": "MODE is the French title of the light/dark card in Treelab's theme picker (Your style, Appearance) and shares the English spelling."
-    }
-  },
-  "treelab.theme.accent.title": {
-    "source": "ACCENT",
-    "identityLocales": {
-      "fr": "ACCENT is the French title of the accent color card in Treelab's theme picker (lot 15 mock-up) and shares the English spelling."
-    }
   }
 }
