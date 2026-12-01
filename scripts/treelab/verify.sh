@@ -8,12 +8,12 @@
 # hard-coded ~/.cmuxterm (Swift or terminal script) turns this red: the guard on the tree, its
 # fixture test, and the Claude wrapper and shell integration tests under CMUX_USER_STATE_DIR.
 # Then the keychain-name guard and its test, so a merge that brings back one of cmux's keychain
-# names (resume-approval secret, legacy socket password) turns this red too. Then the Application
-# Support guard and its test, so a merge that brings back a hard-coded `Application Support/cmux`
-# folder or cmux's Release config identifier turns this red as well, and the Codex wrapper test,
-# so its Computer Use switch is read in the brand's folder. Then the Exigence guard and its test,
-# so a merge that drops or changes the product requirement heading AGENTS.md (CLAUDE.md) turns
-# this red as well.
+# names (resume-approval secret, legacy socket password) turns this red too. Then the Exigence
+# guard and its test, so a merge that drops or changes the product requirement heading
+# AGENTS.md (CLAUDE.md) turns this red as well.
+# The Application Support guard and its test, so a merge that brings back a hard-coded
+# `Application Support/cmux` folder or cmux's Release config identifier turns this red, and the
+# Codex wrapper test, so its Computer Use switch is read in the brand's folder.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
