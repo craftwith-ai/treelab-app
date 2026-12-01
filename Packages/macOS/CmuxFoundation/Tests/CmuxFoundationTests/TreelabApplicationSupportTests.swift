@@ -46,4 +46,23 @@ import Testing
         let cmuxURLs = cmux.loadConfigURLs(currentBundleIdentifier: "com.cmuxterm.app.debug", appSupportDirectory: support)
         #expect(cmuxURLs.map { $0.deletingLastPathComponent().lastPathComponent } == ["com.cmuxterm.app"])
     }
+
+    @Test func treelabChannelBuildFallsBackToTheTreelabReleaseConfig() throws {
+        let fileManager = FileManager.default
+        let support = fileManager.temporaryDirectory
+            .appendingPathComponent("treelab-app-support-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fileManager.removeItem(at: support) }
+        for folder in ["sh.treelab.app", "com.cmuxterm.app"] {
+            let config = support
+                .appendingPathComponent(folder, isDirectory: true)
+                .appendingPathComponent("config.ghostty", isDirectory: false)
+            try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("theme = \(folder)\n".utf8).write(to: config)
+        }
+
+        // A Treelab channel build without its own config falls back to Treelab's Release folder.
+        let treelab = CmuxGhosttyConfigPathResolver(branding: .treelab)
+        let urls = treelab.loadConfigURLs(currentBundleIdentifier: "sh.treelab.app.debug", appSupportDirectory: support)
+        #expect(urls.map { $0.deletingLastPathComponent().lastPathComponent } == ["sh.treelab.app"])
+    }
 }
