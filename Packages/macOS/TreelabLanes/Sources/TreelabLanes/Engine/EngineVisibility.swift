@@ -62,6 +62,13 @@ public struct EngineVisibility: Sendable, Equatable {
         arguments.dropFirst().contains(hiddenLaunchArgument)
     }
 
+    /// The launch arguments upstream reads as an explicit open intent (which skips restoring the last session): every
+    /// argument after the program path except macOS's `-psn_…` and the engine's own `--hidden`. The private app launches
+    /// and relaunches the engine with `--hidden` (contract v1 § 2, v2 § 3), and that relaunch must bring the session back.
+    public static func openIntentArguments(_ arguments: [String]) -> [String] {
+        arguments.dropFirst().filter { !$0.hasPrefix("-psn_") && $0 != hiddenLaunchArgument }
+    }
+
     public static func alwaysVisible(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: alwaysVisibleDefaultsKey)
     }
