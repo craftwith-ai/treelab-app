@@ -37,6 +37,9 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
     func scope(for pid: Int, key: CmuxTopProcessScopeCacheKey, executablePath: String?) -> CmuxTopProcessScope? {
         guard let scopeMemo else { return scope(for: pid, key: key) }
         return scopeMemo.value(for: key, executablePath: executablePath) {
+            // The kernel refuses another user's arguments: asking would only cost a process-table
+            // walk to tell the refusal from a race. Not kept, so a change of user is seen next time.
+            guard Int32(exactly: pid).map(ProcessArgumentsAccess.mayRead(pid:)) ?? true else { return .transient(nil) }
             switch CmuxTopProcessSnapshot.cmuxScopeRead(for: pid, expectedCacheKey: key) {
             case .read(let value): .lasting(value)
             case .denied, .raced: .transient(nil)

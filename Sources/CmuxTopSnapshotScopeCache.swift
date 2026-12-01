@@ -24,15 +24,6 @@ enum CmuxTopProcessScopeRead: Equatable {
 }
 
 extension CmuxTopProcessSnapshot {
-    static func scopeCacheKey(from kinfo: kinfo_proc) -> CmuxTopProcessScopeCacheKey {
-        let startTime = kinfo.kp_proc.p_un.__p_starttime
-        return CmuxTopProcessScopeCacheKey(
-            pid: Int(kinfo.kp_proc.p_pid),
-            startSeconds: Int(startTime.tv_sec),
-            startMicroseconds: Int(startTime.tv_usec)
-        )
-    }
-
     static func scopeCacheKey(from bsdInfo: proc_bsdinfo) -> CmuxTopProcessScopeCacheKey {
         CmuxTopProcessScopeCacheKey(
             pid: Int(bsdInfo.pbi_pid),
@@ -86,13 +77,18 @@ extension CmuxTopProcessSnapshot {
         return .read(cmuxScope(fromKernProcArgs: Array(buffer.prefix(Int(size)))))
     }
 
-    // True when `pid` is still the same process (same start time) as the key.
+    // True when `pid` is still the same process (same start time) as the key. A census asks this
+    // several times per process: this user's processes are looked up directly, and only another
+    // user's process costs a walk of the kernel's process table (`ProcessBirthReader`).
     static func processMatchesKey(
         _ pid: Int,
         _ expectedCacheKey: CmuxTopProcessScopeCacheKey
     ) -> Bool {
-        guard let process = kinfoProc(for: pid) else { return false }
-        return scopeCacheKey(from: process) == expectedCacheKey
+        guard pid > 0, pid <= Int(Int32.max),
+              let birth = ProcessBirthReader.birth(of: Int32(pid)) else { return false }
+        return CmuxTopProcessScopeCacheKey(
+            pid: pid, startSeconds: birth.seconds, startMicroseconds: birth.microseconds
+        ) == expectedCacheKey
     }
 
     static func cmuxScope(fromKernProcArgs bytes: [UInt8]) -> CmuxTopProcessScope? {
@@ -191,21 +187,6 @@ extension CmuxTopProcessSnapshot {
             return uuid
         }
         return nil
-    }
-
-    private static func kinfoProc(for pid: Int) -> kinfo_proc? {
-        guard pid > 0, pid <= Int(Int32.max) else { return nil }
-
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, Int32(pid)]
-        var process = kinfo_proc()
-        var length = MemoryLayout<kinfo_proc>.stride
-        let result = sysctl(&mib, u_int(mib.count), &process, &length, nil, 0)
-        guard result == 0,
-              length >= MemoryLayout<kinfo_proc>.stride,
-              process.kp_proc.p_pid == pid_t(pid) else {
-            return nil
-        }
-        return process
     }
 }
 
