@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// Diff viewer layout resolution and the globally persisted viewer display
@@ -68,8 +69,7 @@ extension CMUXCLI {
         ).first else {
             return nil
         }
-        return appSupport
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: appSupport)
             .appendingPathComponent("diff-viewer", isDirectory: true)
             .appendingPathComponent("preferences.json", isDirectory: false)
     }

@@ -10,12 +10,26 @@ public import Foundation
 /// bundle-id→URL transforms have no natural receiver type; modernization into
 /// an instantiated, dependency-injected resolver is deferred to the engine lift.
 public struct CmuxGhosttyConfigPathResolver {
-    /// The bundle identifier of the released cmux app, used as the canonical
-    /// config location and the fallback for dev/nightly/rc/staging channels.
-    public static let releaseBundleIdentifier = "com.cmuxterm.app"
+    /// The bundle identifier of the running brand's released app, used as the canonical
+    /// config location and the fallback for dev/nightly/rc/staging channels
+    /// (`com.cmuxterm.app` for cmux, `sh.treelab.app` for Treelab, so Treelab never loads
+    /// nor watches the config of a cmux running beside it).
+    public static let releaseBundleIdentifier = releaseBundleIdentifier(for: .current)
     private static let releaseFallbackChannelSuffixes = ["debug", "nightly", "rc", "staging"]
 
-    public init() {}
+    /// The released app's bundle identifier for `branding`.
+    public static func releaseBundleIdentifier(for branding: AppBranding) -> String {
+        branding.bundleIdentifier
+    }
+
+    /// The released app's bundle identifier this resolver falls back to.
+    public let releaseIdentifier: String
+
+    /// - Parameter branding: The brand whose released app owns the canonical config (the
+    ///   running one by default).
+    public init(branding: AppBranding = .current) {
+        releaseIdentifier = Self.releaseBundleIdentifier(for: branding)
+    }
 
     /// The path cmux writes edits to: always `config.ghostty` under the active
     /// bundle's Application Support directory.
@@ -58,7 +72,7 @@ public struct CmuxGhosttyConfigPathResolver {
     ) -> [URL] {
         guard let currentBundleIdentifier, !currentBundleIdentifier.isEmpty else {
             return preferredExistingConfigURLs(
-                for: Self.releaseBundleIdentifier,
+                for: releaseIdentifier,
                 appSupportDirectory: appSupportDirectory,
                 fileManager: fileManager
             )
@@ -74,7 +88,7 @@ public struct CmuxGhosttyConfigPathResolver {
         }
         if allowsReleaseFallback(currentBundleIdentifier) {
             let releaseURLs = preferredExistingConfigURLs(
-                for: Self.releaseBundleIdentifier,
+                for: releaseIdentifier,
                 appSupportDirectory: appSupportDirectory,
                 fileManager: fileManager
             )
@@ -91,7 +105,7 @@ public struct CmuxGhosttyConfigPathResolver {
         appSupportDirectory: URL
     ) -> URL {
         guard let currentBundleIdentifier, !currentBundleIdentifier.isEmpty else {
-            return appSupportDirectory.appendingPathComponent(Self.releaseBundleIdentifier, isDirectory: true)
+            return appSupportDirectory.appendingPathComponent(releaseIdentifier, isDirectory: true)
         }
         return appSupportDirectory.appendingPathComponent(currentBundleIdentifier, isDirectory: true)
     }
@@ -153,7 +167,7 @@ public struct CmuxGhosttyConfigPathResolver {
         _ bundleIdentifier: String,
         channelSuffix: String
     ) -> Bool {
-        let channelBundleIdentifier = "\(Self.releaseBundleIdentifier).\(channelSuffix)"
+        let channelBundleIdentifier = "\(releaseIdentifier).\(channelSuffix)"
         return bundleIdentifier == channelBundleIdentifier
             || bundleIdentifier.hasPrefix("\(channelBundleIdentifier).")
     }

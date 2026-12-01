@@ -11,6 +11,9 @@
 # names (resume-approval secret, legacy socket password) turns this red too. Then the Exigence
 # guard and its test, so a merge that drops or changes the product requirement heading
 # AGENTS.md (CLAUDE.md) turns this red as well.
+# The Application Support guard and its test, so a merge that brings back a hard-coded
+# `Application Support/cmux` folder or cmux's Release config identifier turns this red, and the
+# Codex wrapper test, so its Computer Use switch is read in the brand's folder.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
@@ -25,6 +28,9 @@ TREELAB_CHECKS=(
   "python3 scripts/treelab/test-shell-state-dir.py"
   "bash scripts/treelab/check-keychain-names.sh"
   "bash scripts/treelab/test-check-keychain-names.sh"
+  "bash scripts/treelab/check-app-support.sh"
+  "bash scripts/treelab/test-check-app-support.sh"
+  "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
 )

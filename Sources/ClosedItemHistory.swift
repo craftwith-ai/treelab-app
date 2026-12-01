@@ -1,3 +1,4 @@
+import CmuxFoundation
 import CmuxSurfaceCatalogModel
 import CmuxWorkspaces
 import Foundation
@@ -788,8 +789,7 @@ final class ClosedItemHistoryStore: ObservableObject {
             with: "_",
             options: .regularExpression
         )
-        return resolvedAppSupport
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: resolvedAppSupport)
             .appendingPathComponent("closed-item-history-\(safeBundleId).json", isDirectory: false)
     }
 

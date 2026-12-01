@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// Persists MANUAL checkpoints per session as one small JSON file under
@@ -22,8 +23,7 @@ actor VaultSessionCheckpointStore {
         } else {
             let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
-            self.rootDirectory = base
-                .appendingPathComponent("cmux", isDirectory: true)
+            self.rootDirectory = AppBranding.current.applicationSupportDirectory(in: base)
                 .appendingPathComponent("VaultCheckpoints", isDirectory: true)
         }
     }

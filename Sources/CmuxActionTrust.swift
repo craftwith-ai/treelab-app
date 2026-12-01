@@ -1,3 +1,4 @@
+import CmuxFoundation
 import CryptoKit
 import Foundation
 
@@ -32,10 +33,10 @@ final class CmuxActionTrust {
     private var trustedFingerprints: Set<String>
 
     private init() {
-        let appSupport = FileManager.default.urls(
+        let appSupport = AppBranding.current.applicationSupportDirectory(in: FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
-        ).first!.appendingPathComponent("cmux")
+        ).first!)
         storePath = appSupport.appendingPathComponent("trusted-actions.json").path
 
         let fm = FileManager.default

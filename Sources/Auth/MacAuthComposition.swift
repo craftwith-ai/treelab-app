@@ -2,6 +2,7 @@ import CmuxCloud
 import CMUXAuthCore
 import CmuxAuthRuntime
 import AppKit
+import CmuxFoundation
 import Foundation
 import Network
 import StackAuth
@@ -252,8 +253,7 @@ struct MacAuthComposition {
             for: .applicationSupportDirectory,
             in: .userDomainMask
         ).first ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return support
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: support)
             .appendingPathComponent(bundleIdentifier ?? "cmux", isDirectory: true)
     }
 

@@ -38,12 +38,22 @@ extension TerminalSurface {
     /// Spawn-time fallback for the app-managed Computer Use setting.
     public static let computerUseAppEnabledEnvironmentKey = "CMUX_COMPUTER_USE_APP_ENABLED"
 
+    /// The app's Application Support folder, exported so the agent wrappers read
+    /// this app's live computer-use setting, never the one of another cmux brand.
+    public static let applicationSupportDirectoryEnvironmentKey = "CMUX_APP_SUPPORT_DIR"
+
+    /// `~/Library/Application Support/<brand folder>` for this app (``AppBranding``).
+    public static func applicationSupportDirectoryURL(homeDirectory: URL) -> URL {
+        AppBranding.current.applicationSupportDirectory(
+            in: homeDirectory
+                .appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent("Application Support", isDirectory: true)
+        )
+    }
+
     /// The live computer-use authority read by every generated agent shim.
     public static func computerUseLiveSettingFileURL(homeDirectory: URL) -> URL {
-        homeDirectory
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent(AppBranding.current.applicationSupportDirectoryName, isDirectory: true)
+        applicationSupportDirectoryURL(homeDirectory: homeDirectory)
             .appendingPathComponent("cmux-cua", isDirectory: true)
             .appendingPathComponent("enabled", isDirectory: false)
     }

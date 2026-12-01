@@ -1,3 +1,4 @@
+public import CmuxFoundation
 public import Foundation
 
 /// Where a cmux install keeps its session snapshot files.
@@ -54,12 +55,19 @@ public struct SessionSnapshotFileLocation: Sendable, Equatable {
     /// The user's Application Support directory the `cmux/` folder lives in.
     public let appSupportDirectory: URL
 
+    /// The brand whose Application Support folder holds the files (`cmux/` upstream,
+    /// `sh.treelab.app/` for Treelab).
+    public let branding: AppBranding
+
     /// Creates a location rooted at an Application Support directory.
     ///
-    /// - Parameter appSupportDirectory: The user's Application Support
-    ///   directory (tests pass a temporary directory).
-    public init(appSupportDirectory: URL) {
+    /// - Parameters:
+    ///   - appSupportDirectory: The user's Application Support
+    ///     directory (tests pass a temporary directory).
+    ///   - branding: The brand that owns the files (the running one by default).
+    public init(appSupportDirectory: URL, branding: AppBranding = .current) {
         self.appSupportDirectory = appSupportDirectory
+        self.branding = branding
     }
 
     /// The primary snapshot file for `bundleIdentifier`.
@@ -109,10 +117,10 @@ public struct SessionSnapshotFileLocation: Sendable, Equatable {
         return directory.appendingPathComponent("\(baseName)\(suffix).json", isDirectory: false)
     }
 
-    /// `<appSupport>/cmux/`, the folder holding every install's snapshot
-    /// files and the shared `session-history/` archive.
+    /// `<appSupport>/cmux/` (Treelab: `<appSupport>/sh.treelab.app/`), the folder holding
+    /// every install's snapshot files and the shared `session-history/` archive.
     public var cmuxDirectoryURL: URL {
-        appSupportDirectory.appendingPathComponent("cmux", isDirectory: true)
+        branding.applicationSupportDirectory(in: appSupportDirectory)
     }
 
     /// The file-name-safe form of `bundleIdentifier` used in snapshot and

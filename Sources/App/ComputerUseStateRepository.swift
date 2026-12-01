@@ -1,4 +1,5 @@
 import CmuxComputerUse
+import CmuxFoundation
 import Foundation
 
 /// Reads and validates the computer-use driver's untrusted per-process state files.
@@ -138,10 +139,10 @@ struct ComputerUseStateRepository: Sendable {
     }
 
     static func defaultStateDirectory(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        homeDirectory
+        let applicationSupport = homeDirectory
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: applicationSupport)
             .appendingPathComponent("cmux-cua", isDirectory: true)
             .appendingPathComponent("state", isDirectory: true)
     }

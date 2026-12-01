@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// Persists the user's diff viewer display preferences (layout plus the
@@ -43,8 +44,7 @@ final class DiffViewerPreferencesStore: @unchecked Sendable {
             return URL(fileURLWithPath: override, isDirectory: false)
         }
         guard let appSupportDirectory else { return nil }
-        return appSupportDirectory
-            .appendingPathComponent("cmux", isDirectory: true)
+        return AppBranding.current.applicationSupportDirectory(in: appSupportDirectory)
             .appendingPathComponent("diff-viewer", isDirectory: true)
             .appendingPathComponent("preferences.json", isDirectory: false)
     }
