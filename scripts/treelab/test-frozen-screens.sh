@@ -20,8 +20,10 @@ run() { # run <args…>: output in $WORK/out, exit code in $rc
 line() { grep -E "^SCREEN=$1 " "$WORK/out" || true; }
 
 # A throwaway checkout: two Appearance references in two files and a forgotten theme file (its content names
-# nothing), one Feed reference, a Ginkgo one in a comment, and decoys that must not count (a build folder, the
-# harness's own files, a Ghostty terminal theme, a theme file in a build folder).
+# nothing), one Feed reference, a Ginkgo one in a comment, names prefixed by another word (isTreelabFeedPresented,
+# openTreelabGinkgo, makeTreelabAccountCenter) and a Feed model name (choiceDigit) that count, and decoys that must
+# not count (a build folder, the harness's own files, a Ghostty terminal theme, a theme file in a build folder,
+# upstream's feedback names).
 R="$WORK/repo"
 mkdir -p "$R/Packages/macOS/TreelabLanes/Sources/UI" "$R/Packages/macOS/TreelabLanes/.build/debug" "$R/Sources" \
          "$R/scripts/treelab" "$R/build/treelab" "$R/docs" "$R/Packages/macOS/TreelabLanes/Examples"
@@ -41,6 +43,16 @@ echo 'ThemePicker() TreelabFeedView' >"$R/scripts/treelab/test-frozen-screens.sh
 echo 'ThemePicker() in a document' >"$R/docs/notes.md"
 echo 'struct ThemePickerRow {} // upstream cmux, not Treelab' >"$R/Sources/Upstream.swift"
 echo 'theme = "Treelab Dark"' >"$R/Sources/GhosttyThemes.swift"
+cat >>"$R/Sources/Upstream.swift" <<'SWIFT'
+struct TreelabFeedbackBridgeTests {} // upstream feedback, not the Feed
+let treelabFeedbackURL = ""
+SWIFT
+cat >"$R/Sources/Prefixed.swift" <<'SWIFT'
+private var isTreelabFeedPresented: Bool { false }
+func openTreelabGinkgo() {}
+let digit = LanesModel.choiceDigit("1", keyCode: 18, withModifiers: false)
+let center = makeTreelabAccountCenter()
+SWIFT
 # A git checkout like the real one: build folders ignored, one file committed and the others new (untracked).
 printf '.build/\nbuild/\nDerivedData/\n' >"$R/.gitignore"
 git -C "$R" init -q
@@ -54,9 +66,14 @@ if [[ "$(line apparence)" == "SCREEN=apparence REFS=4 FILES=3" ]]; then
 else
   fail "Appearance line: '$(line apparence)'"
 fi
-if [[ "$(line file)" == "SCREEN=file REFS=1 FILES=1" ]]; then pass "Feed counted apart"; else fail "Feed line: '$(line file)'"; fi
-if [[ "$(line ginkgo)" == "SCREEN=ginkgo REFS=1 FILES=1" ]]; then pass "a comment counts"; else fail "Ginkgo line: '$(line ginkgo)'"; fi
-for screen in accueil compte confidentialite; do
+if [[ "$(line file)" == "SCREEN=file REFS=3 FILES=2" ]]; then
+  pass "Feed counted apart, prefixed and model names included, upstream feedback skipped"
+else
+  fail "Feed line: '$(line file)'"
+fi
+if [[ "$(line ginkgo)" == "SCREEN=ginkgo REFS=2 FILES=2" ]]; then pass "a comment and a prefixed name count"; else fail "Ginkgo line: '$(line ginkgo)'"; fi
+if [[ "$(line compte)" == "SCREEN=compte REFS=1 FILES=1" ]]; then pass "a prefixed account name counts"; else fail "compte line: '$(line compte)'"; fi
+for screen in accueil confidentialite; do
   if [[ "$(line "$screen")" == "SCREEN=$screen REFS=0 FILES=0" ]]; then pass "$screen at 0"; else fail "$screen line: '$(line "$screen")'"; fi
 done
 if grep -q "Packages/macOS/TreelabLanes/Sources/UI/Settings.swift: 2" "$WORK/out"; then
@@ -69,11 +86,11 @@ run --zero apparence
 if [[ "$rc" == "1" ]]; then pass "--zero exits 1 while references remain"; else fail "--zero apparence exited $rc"; fi
 if grep -q "^ZERO=no apparence" "$WORK/out"; then pass "--zero names what is left"; else fail "no ZERO=no line: $(cat "$WORK/out")"; fi
 
-run --zero accueil --zero compte
-if [[ "$rc" == "0" ]] && grep -q "^ZERO=yes accueil compte$" "$WORK/out"; then
+run --zero accueil --zero confidentialite
+if [[ "$rc" == "0" ]] && grep -q "^ZERO=yes accueil confidentialite$" "$WORK/out"; then
   pass "--zero exits 0 for screens already gone"
 else
-  fail "--zero accueil compte exited $rc: $(cat "$WORK/out")"
+  fail "--zero accueil confidentialite exited $rc: $(cat "$WORK/out")"
 fi
 
 run --show apparence
@@ -87,6 +104,15 @@ if grep -q "^Packages/macOS/TreelabLanes/Examples/oubli.treelabtheme:0: (theme f
   pass "--show names a theme file by its path"
 else
   fail "--show apparence lists no theme file: $(cat "$WORK/out")"
+fi
+
+run --show file
+if [[ "$rc" == "0" ]] && grep -q "^Sources/Prefixed.swift:1: private var isTreelabFeedPresented" "$WORK/out" \
+   && grep -q "^Sources/Prefixed.swift:3: let digit = LanesModel.choiceDigit" "$WORK/out" \
+   && ! grep -q "^Sources/Upstream.swift:" "$WORK/out"; then
+  pass "--show file names the prefixed and model names, never upstream's feedback"
+else
+  fail "--show file: rc $rc, $(cat "$WORK/out")"
 fi
 
 # --show counts one screen only: combined with --zero it would answer for another screen than the one asked.

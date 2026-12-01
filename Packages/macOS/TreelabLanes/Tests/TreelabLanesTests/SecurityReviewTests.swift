@@ -17,14 +17,6 @@ struct SecurityReviewTests {
         #expect(crlf.first?.first("BATCH") == "lot-01")
     }
 
-    @Test("a question id that could become an option or carry other text is refused")
-    func questionID() {
-        for bad in ["", "-x", "--recommended", "a b", "a\nb", "$(x)", String(repeating: "a", count: 129)] {
-            #expect(LabQuestionID(bad) == nil, "\(bad) must be refused")
-        }
-        for good in ["q-17", "a1b2c3", "2026-11-27T08:00:00Z.4f"] { #expect(LabQuestionID(good) != nil) }
-    }
-
     @Test("lab inside a folder whose parent others may write is refused")
     func ancestorWritable() throws {
         let tmp = try TemporaryFolder()
@@ -47,8 +39,8 @@ struct SecurityReviewTests {
         let tmp = try TemporaryFolder()
         let lab = try tmp.write("lab", "#!/bin/sh\necho OK\n", mode: 0o755)
         let runner = ProcessLabCommandRunner(executable: lab, locator: LabExecutableLocator(candidates: [lab]))
-        #expect(try await runner.run(.next(project: LabName("p")!, lane: LabName("l")!)).standardOutput == "OK\n")
+        #expect(try await runner.run(.ginkgoStatus).standardOutput == "OK\n")
         chmod(lab.path, 0o777)
-        await #expect(throws: LanesProblem.self) { _ = try await runner.run(.next(project: LabName("p")!, lane: LabName("l")!)) }
+        await #expect(throws: LanesProblem.self) { _ = try await runner.run(.ginkgoStatus) }
     }
 }

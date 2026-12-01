@@ -34,7 +34,9 @@ struct SnapshotFolderReaderTests {
         #expect(result.lanes.map(\.lane) == ["api", "sync", "web"])
         #expect(result.lanes.first { $0.lane == "sync" }?.permanent == true)
         let snapshot = LanesSnapshotBuilder().snapshot(projects: result.projects, lanes: result.lanes, labVersion: result.labVersion)
-        #expect(snapshot.requests.map(\.record.lane) == ["web", "api"])
+        let web = try #require(result.lanes.first { $0.lane == "web" }?.waitingSince)
+        let api = try #require(result.lanes.first { $0.lane == "api" }?.waitingSince)
+        #expect(web < api, "each wait is dated by its waits-for file")
         #expect(snapshot.total == StatusCounts(waitingForYou: 2, working: 0, stopped: 0, offCounter: 1))
         #expect(result.refused.isEmpty)
     }

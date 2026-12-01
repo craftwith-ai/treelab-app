@@ -69,8 +69,6 @@ public final class GinkgoModel {
     public private(set) var notice: GinkgoNotice?
     /// The voice levels, outside observation.
     @ObservationIgnored public let levels = GinkgoLevels()
-    /// Called when Ginkgo starts talking about a lane, so the Feed can show its request.
-    @ObservationIgnored public var onAbout: (@MainActor (GinkgoAbout) -> Void)?
 
     /// The preference key of "Keep Ginkgo active".
     public static let keepActiveKey = "TreelabGinkgoKeepActive"
@@ -298,7 +296,6 @@ public final class GinkgoModel {
                 return
             }
             let wasConversation = session.state.isConversation
-            let previousAbout = session.about
             guard session.apply(envelope) else { return }
             switch envelope.event {
             case .bye:
@@ -319,7 +316,6 @@ public final class GinkgoModel {
             default:
                 break
             }
-            if let about = session.about, about != previousAbout { onAbout?(about) }
             if wasConversation, !session.state.isConversation, !keepActive, !quitSent {
                 quitSent = true
                 source.send(.quit)

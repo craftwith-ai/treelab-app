@@ -40,3 +40,23 @@ extension View {
                                radius: radius ?? palette.panelRadius))
     }
 }
+
+/// The four corner brackets of a HUD card.
+struct HUDCorners: View {
+    let color: Color
+    var length: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width, h = geometry.size.height, l = length
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: l)); path.addLine(to: .zero); path.addLine(to: CGPoint(x: l, y: 0))
+                path.move(to: CGPoint(x: w - l, y: 0)); path.addLine(to: CGPoint(x: w, y: 0)); path.addLine(to: CGPoint(x: w, y: l))
+                path.move(to: CGPoint(x: w, y: h - l)); path.addLine(to: CGPoint(x: w, y: h)); path.addLine(to: CGPoint(x: w - l, y: h))
+                path.move(to: CGPoint(x: l, y: h)); path.addLine(to: CGPoint(x: 0, y: h)); path.addLine(to: CGPoint(x: 0, y: h - l))
+            }
+            .stroke(color, lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
+    }
+}
