@@ -1,5 +1,7 @@
 # cmux agent notes
 
+**Exigence** (2026-12-01) : l'application d'une vie — juste, sûre et privée par construction, rapide et sobre pour le Mac, jamais de raccourci ; l'agent tranche seul la technique et note son choix dans la fiche du lot ; ordre, règles et limites : `docs/masterplan.md`, Décisions durables du 2026-12-01.
+
 Keep repo-wide decisions here; procedures belong in [CONTRIBUTING.md](CONTRIBUTING.md),
 [area instructions](#area-instructions) and [task skills](skills/README.md).
 Read the matching skill before changing an area, then only the references needed.
