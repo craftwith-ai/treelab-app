@@ -30,12 +30,12 @@ struct ChiefTurnContextBuilder: Sendable {
             socketPath: socketPath,
             chiefHomePath: input.home.root.path,
             workspacesSummary: workspaces,
+            settingsFilePath: "\(AppBranding.current.configDirectoryDisplayPath)/cmux.json",
             dangerouslySkipPermissions: settings.dangerouslySkipPermissions)
         prompt.apply(memory.snapshot())
         let preamble = await freshness.preamble(for: input.conversation, freshSession: input.resumeSession == nil,
                                                 current: ChiefMemoryState(memory: memory))
-        // The prompt names upstream's settings folder; Treelab's agent must write in its own.
-        return ChiefTurnContext(systemPrompt: AppBranding.current.withOwnFolders(ChiefSystemPrompt(context: prompt).build()),
+        return ChiefTurnContext(systemPrompt: ChiefSystemPrompt(context: prompt).build(),
                                 workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
                                 environment: Self.environment(socketPath: socketPath, home: input.home),
                                 engine: ChiefTurnEngine(harness: settings.resolvedHarness.rawValue, model: settings.resolvedModel,
