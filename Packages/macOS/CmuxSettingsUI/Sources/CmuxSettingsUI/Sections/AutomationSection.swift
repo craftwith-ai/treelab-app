@@ -188,7 +188,7 @@ public struct AutomationSection: View {
             .accessibilityIdentifier("SettingsAutomationRulesStatus")
 
             SettingsCardDivider()
-            SettingsCardNote(AppBranding.current.withUserStatePath(String(
+            SettingsCardNote(AppBranding.current.withOwnFolders(String(
                 localized: "settings.automation.rules.note",
                 defaultValue: "Rules live in ~/.cmuxterm/automations.json. Edit the JSON directly, then reload the running engine. The cmux automation CLI remains available for test and log diagnostics.",
                 bundle: .module
