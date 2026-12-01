@@ -4,154 +4,6 @@ import os
 
 @testable import TreelabLanes
 
-/// The findings of the batch's single review, each one written red before its fix.
-@Suite("Review findings")
-@MainActor
-struct ReviewFixesTests {
-    nonisolated static let twoQuestions = """
-    WAITS=box
-    QID=q-2
-    QUESTION_1=Where?
-    OPTION_1_1=Here
-    OPTION_1_2=There
-    QUESTION_2=When?
-    OPTION_2_1=Now
-    OPTION_2_2=Later
-    """
-
-    /// One waiting lane `demo/api` (plus `demo/web`, waiting later), read through scripted watchers.
-    func fixture(_ tmp: TemporaryFolder) throws -> URL {
-        let snap = try tmp.folder("snap")
-        let root = tmp.url.appendingPathComponent("work/demo").path
-        try tmp.write("snap/version", "1.8.2\n")
-        try tmp.write("snap/projects/demo/project", "PROJECT=demo\nROOT=\(root)\n")
-        let t = Date(timeIntervalSince1970: 1_700_000_000)
-        try tmp.write("work/demo/.worktrees/api/.lab/waits-for", "q\n", mode: 0o600, date: t)
-        try tmp.write("work/demo/.worktrees/web/.lab/waits-for", "q\n", mode: 0o600, date: t.addingTimeInterval(60))
-        for lane in ["api", "web"] {
-            try tmp.write("snap/projects/demo/lanes/\(lane)", "PROJECT=demo\nLANE=\(lane)\nWAITS_FOR=you\nWHY=question waiting: x\nSESSION=live\nFOR_YOU=yes\nWRITTEN=\(root)/.worktrees/\(lane)/.lab/waits-for\n")
-        }
-        return snap
-    }
-
-    func model(_ snap: URL, _ runner: RecordingLabRunner, entries: ScriptedWatcher = ScriptedWatcher()) async -> LanesModel {
-        let service = LanesService(reader: SnapshotFolderReader(folder: snap), runner: runner, readerPID: 9,
-                                   files: ScriptedWatcher(), entries: entries, exits: ScriptedExits())
-        let model = LanesModel(service: service, runner: runner)
-        model.start()
-        _ = await eventually { await MainActor.run { model.state.loaded } }
-        return model
-    }
-
-    func answering(_ box: String) -> RecordingLabRunner {
-        RecordingLabRunner { command in
-            LabCommandOutput(status: 0, standardOutput: command.arguments.prefix(2) == ["ginkgo", "question"] ? box : "", standardError: "")
-        }
-    }
-
-    func opened(_ model: LanesModel) async {
-        model.openFeed()
-        _ = await eventually { await MainActor.run { model.questionLaneID == "demo/api" } }
-    }
-
-    // Finding 1: keys 1 to 9 pick a choice, from the model (the palette focus lock no longer applies to the Feed).
-    @Test("key 2 on a one-question box sends that choice to lab")
-    func digitSends() async throws {
-        let tmp = try TemporaryFolder()
-        let runner = answering(LanesModelTests.box)
-        let model = await model(try fixture(tmp), runner)
-        await opened(model)
-        #expect(model.pressDigit(2))
-        #expect(await eventually { await runner.commands.contains(.answerChoices(project: LabName("demo")!, lane: LabName("api")!, qid: LabQuestionID("q-17")!, choices: [1: [2]])) })
-        #expect(!model.pressDigit(7), "no seventh option: the key is left alone")
-    }
-
-    // Finding 10: Return sends the picks of a box with several questions when nothing is typed.
-    @Test("on a two-question box keys pick, then Return sends the picks")
-    func returnSendsPicks() async throws {
-        let tmp = try TemporaryFolder()
-        let runner = answering(Self.twoQuestions)
-        let model = await model(try fixture(tmp), runner)
-        await opened(model)
-        #expect(model.pressDigit(2))
-        model.pick(question: 2, option: 1)
-        #expect(model.picks == [1: [2], 2: [1]])
-        #expect(await !runner.commands.contains { if case .answerChoices = $0 { true } else { false } })
-        await model.submit()
-        #expect(await runner.commands.contains(.answerChoices(project: LabName("demo")!, lane: LabName("api")!, qid: LabQuestionID("q-2")!, choices: [1: [2], 2: [1]])))
-    }
-
-    // Finding 11: the typed answer belongs to its lane; moving to another request does not lose it.
-    @Test("a typed answer stays with its lane when the selection moves")
-    func draftPerLane() async throws {
-        let tmp = try TemporaryFolder()
-        let model = await model(try fixture(tmp), answering(LanesModelTests.box))
-        await opened(model)
-        model.draftAnswer = "a long answer"
-        model.moveSelection(1)
-        #expect(model.selectedRequest?.id == "demo/web")
-        #expect(model.draftAnswer.isEmpty)
-        model.moveSelection(-1)
-        #expect(model.draftAnswer == "a long answer")
-    }
-
-    // Finding 7: after an answer, and when the lane is written again, the question is read again.
-    @Test("the question is read again after an answer and when the selected lane changes")
-    func questionReadAgain() async throws {
-        let tmp = try TemporaryFolder()
-        let entries = ScriptedWatcher()
-        let snap = try fixture(tmp)
-        let runner = answering(LanesModelTests.box)
-        let model = await model(snap, runner, entries: entries)
-        await opened(model)
-        let question = LabCommand.question(project: LabName("demo")!, lane: LabName("api")!)
-        let asked: @Sendable () async -> Int = { await runner.commands.filter { $0 == question }.count }
-        let first = await asked()
-        await model.answer(choices: [1: [1]])
-        #expect(await eventually { await asked() > first })
-        let second = await asked()
-        try tmp.write("work/demo/.worktrees/api/.lab/waits-for", "q2\n", mode: 0o600, date: Date(timeIntervalSince1970: 1_700_000_500))
-        entries.emit(snap.appendingPathComponent("projects/demo/lanes").path)
-        #expect(await eventually { await asked() > second })
-    }
-
-    // Security review of the fixes: picks belong to the question they were made for. When lab
-    // asks a new question (new QID) before Send, the old picks are dropped, never sent with it.
-    @Test("picks made for one question are never sent with the next one")
-    func picksBelongToTheirQuestion() async throws {
-        let tmp = try TemporaryFolder()
-        let entries = ScriptedWatcher()
-        let snap = try fixture(tmp)
-        let asked = OSAllocatedUnfairLock(initialState: Self.twoQuestions)
-        let runner = RecordingLabRunner { command in
-            LabCommandOutput(status: 0, standardOutput: command.arguments.prefix(2) == ["ginkgo", "question"] ? asked.withLock { $0 } : "", standardError: "")
-        }
-        let model = await model(snap, runner, entries: entries)
-        await opened(model)
-        #expect(model.pressDigit(2))
-        #expect(model.picks == [1: [2]])
-        asked.withLock { $0 = Self.twoQuestions.replacingOccurrences(of: "QID=q-2", with: "QID=q-3") }
-        try tmp.write("work/demo/.worktrees/api/.lab/waits-for", "q3\n", mode: 0o600, date: Date(timeIntervalSince1970: 1_700_000_900))
-        entries.emit(snap.appendingPathComponent("projects/demo/lanes").path)
-        #expect(await eventually { await MainActor.run { if case let .box(qid, _) = model.question { qid == "q-3" } else { false } } })
-        #expect(model.picks.isEmpty)
-        await model.submit()
-        #expect(await !runner.commands.contains { if case .answerChoices = $0 { true } else { false } })
-    }
-
-    // Finding 12: a question id lab cannot have written is said, not silently dropped.
-    @Test("a refused question id is shown and nothing is sent")
-    func refusedQuestionID() async throws {
-        let tmp = try TemporaryFolder()
-        let runner = answering(LanesModelTests.box.replacingOccurrences(of: "QID=q-17", with: "QID=q/17"))
-        let model = await model(try fixture(tmp), runner)
-        await opened(model)
-        await model.answer(choices: [1: [1]])
-        guard case .refused = model.notice else { Issue.record("no notice: \(String(describing: model.notice))"); return }
-        #expect(await !runner.commands.contains { if case .answerChoices = $0 { true } else { false } })
-    }
-}
-
 @Suite("Review findings, reading and lab")
 struct ReviewFixesServiceTests {
     // Finding 3: a WAKE_AT that is not a real date is ignored (it used to crash the app).
@@ -189,7 +41,7 @@ struct ReviewFixesServiceTests {
         let current = tmp.url.appendingPathComponent("current")
         try FileManager.default.createSymbolicLink(atPath: current.path, withDestinationPath: tmp.url.appendingPathComponent("releases/one").path)
         let runner = ProcessLabCommandRunner(locator: LabExecutableLocator(candidates: [current.appendingPathComponent("lab")]))
-        let command = LabCommand.next(project: LabName("p")!, lane: LabName("l")!)
+        let command = LabCommand.ginkgoStatus
         #expect(try await runner.run(command).standardOutput == "one\n")
         try FileManager.default.removeItem(at: current)
         try FileManager.default.createSymbolicLink(atPath: current.path, withDestinationPath: tmp.url.appendingPathComponent("releases/two").path)
@@ -300,7 +152,7 @@ struct RealLabFindingsTests {
         let runner = ProcessLabCommandRunner(executable: URL(fileURLWithPath: "/usr/bin/true"))
         #expect(runner.wait(for: .snapshot(readerPID: 1, project: nil, lane: nil)) >= .seconds(600))
         #expect(runner.wait(for: .snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l"))) == .seconds(120))
-        #expect(runner.wait(for: .next(project: LabName("p")!, lane: LabName("l")!)) == .seconds(120))
+        #expect(runner.wait(for: .ginkgoStatus) == .seconds(120))
     }
 
     // The app showed 0 everywhere for the 93 s of that first snapshot: the files lab already
@@ -327,30 +179,6 @@ struct RealLabFindingsTests {
 @Suite("Seen on the screens")
 struct ScreenFindingsTests {
     // The Feed got no digit: the app's key monitor now hands plain 1–9 to the model.
-    @Test("only a plain digit 1 to 9 picks a choice")
-    func choiceDigit() {
-        // keyCode 0 is the A key: the characters alone decide.
-        #expect(LanesModel.choiceDigit("2", keyCode: 0, withModifiers: false) == 2)
-        #expect(LanesModel.choiceDigit("9", keyCode: 0, withModifiers: false) == 9)
-        for other in ["0", "12", "a", "", "²", "٣"] { #expect(LanesModel.choiceDigit(other, keyCode: 0, withModifiers: false) == nil, "\(other)") }
-        #expect(LanesModel.choiceDigit(nil, keyCode: 0, withModifiers: false) == nil)
-        #expect(LanesModel.choiceDigit("2", keyCode: 19, withModifiers: true) == nil, "Command-2 and the like stay shortcuts")
-    }
-
-    // Seen on the screens: on a French keyboard the key marked 2 types « é » without Shift, and
-    // the Feed picked nothing. The key's place on the number row (or the keypad) decides too.
-    @Test("the key marked 1 to 9 picks a choice on any keyboard layout")
-    func choiceDigitAnyLayout() {
-        #expect(LanesModel.choiceDigit("&", keyCode: 18, withModifiers: false) == 1)
-        #expect(LanesModel.choiceDigit("é", keyCode: 19, withModifiers: false) == 2)
-        #expect(LanesModel.choiceDigit("\"", keyCode: 20, withModifiers: false) == 3)
-        #expect(LanesModel.choiceDigit("ç", keyCode: 25, withModifiers: false) == 9)
-        #expect(LanesModel.choiceDigit("2", keyCode: 84, withModifiers: false) == 2, "keypad 2")
-        #expect(LanesModel.choiceDigit("à", keyCode: 29, withModifiers: false) == nil, "the 0 key picks nothing")
-        #expect(LanesModel.choiceDigit("é", keyCode: 19, withModifiers: true) == nil, "Command stays a shortcut")
-    }
-
-    // The banner and the Feed showed lab's English prefixes ("question waiting: …").
     @Test("the reason shown drops lab's prefix and keeps the sentence")
     func reason() throws {
         func record(_ why: String) throws -> LaneRecord {

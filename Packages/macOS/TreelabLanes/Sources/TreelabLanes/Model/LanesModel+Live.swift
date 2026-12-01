@@ -19,11 +19,11 @@ extension LanesModel {
             entries: KernelDirectoryWatcher(),
             exits: KernelProcessExitWatcher()
         )
-        return LanesModel(service: service, runner: runner)
+        return LanesModel(service: service)
     }
 
-    /// The model on an invented demo folder (`app-snapshot/`, `questions/`): reads like the real
-    /// one, runs no program (``DemoLabRunner``), refuses every action.
+    /// The model on an invented demo folder (`app-snapshot/`): reads like the real one and runs no
+    /// program (``DemoLabRunner``).
     /// - Parameters:
     ///   - folder: the demo folder.
     ///   - readerPID: Treelab's process id.
@@ -38,6 +38,6 @@ extension LanesModel {
             entries: KernelDirectoryWatcher(),
             exits: KernelProcessExitWatcher()
         )
-        return LanesModel(service: service, runner: runner)
+        return LanesModel(service: service)
     }
 }

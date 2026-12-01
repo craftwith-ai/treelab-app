@@ -2,12 +2,10 @@ public import SwiftUI
 public import TreelabLanes
 
 /// A thin banner above a workspace showing the lane its folder belongs to: name, status,
-/// batch and lab's reason. Nothing outside lab's lanes. « Open the Feed » asks the banner's own
-/// window to show it (`treelabFeedRequested`).
+/// batch and lab's reason. Nothing outside lab's lanes.
 public struct LaneBanner: View {
     private let model: LanesModel
     private let directory: String?
-    @State private var host = HostWindow()
     private var palette: HUDPalette { .current }
     private let text = LanesText()
 
@@ -46,21 +44,11 @@ public struct LaneBanner: View {
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
-                if lane.status == .waitingForYou {
-                    Button(text.openFeed) {
-                        model.select(lane.id)
-                        host.requestFeed()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.waiting)
-                }
             }
             .padding(.horizontal, 12)
             .frame(height: Self.height)
             .frame(maxWidth: .infinity)
             .background(palette.bar)
-            .background(HostWindowReader(host: host))
             .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
             .accessibilityElement(children: .combine)
         }

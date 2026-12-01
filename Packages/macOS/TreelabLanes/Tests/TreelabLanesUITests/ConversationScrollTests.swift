@@ -57,7 +57,7 @@ struct ConversationScrollTests {
                 GinkgoConversationCard(session: session, wholeOnly: false, size: size)
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(session.did.suffix(2).enumerated()), id: \.offset) { _, did in GinkgoDidRow(did: did) }
-                    if let about = session.about { GinkgoAboutCard(about: about) {} }
+                    if let about = session.about { GinkgoAboutCard(about: about) }
                     if let close = session.pendingClose { GinkgoConfirmCard(close: close, size: size) {} }
                 }
                 Color.clear.frame(height: 110)

@@ -38,8 +38,6 @@ enum CommandPaletteOverlayState: Equatable, Sendable {
     case closed
     case palette
     case agentInbox
-    /// Treelab's Feed, full window.
-    case treelabFeed
     /// Ginkgo's voice screen, full window.
     case treelabGinkgo
 

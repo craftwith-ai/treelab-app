@@ -55,3 +55,13 @@ func eventually(_ seconds: Double = 3, _ condition: @Sendable () async -> Bool) 
     }
     return await condition()
 }
+
+extension LanesSnapshot {
+    /// Every project's indicators summed: what the tests check was read (the engine itself no
+    /// longer shows a total since the counter card left it).
+    var total: StatusCounts {
+        var sum = StatusCounts()
+        for lane in projects.flatMap(\.lanes) { sum.add(lane.status) }
+        return sum
+    }
+}
