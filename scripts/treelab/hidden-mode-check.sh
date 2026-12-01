@@ -43,6 +43,10 @@ BUNDLE_ID="sh.treelab.app"
 HOME_DIR="$(perl -e 'print((getpwuid($<))[7])')"
 STATE_DIR="$HOME_DIR/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
+# This bench talks to the engine from an ordinary shell, which the engine's default cmuxOnly mode refuses (only its own
+# terminals and the signed private app get in): every launch here sets the automation mode for that process only,
+# never the stored setting. The private app launches with the same open command and arguments, without this variable.
+ENGINE_ENV=(--env CMUX_SOCKET_MODE=automation)
 PHASE=""
 
 while [[ $# -gt 0 ]]; do
@@ -181,7 +185,7 @@ phase_hidden() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" \
     || fail "Treelab did not write a new socket path within 30 s"
   wait_ready
@@ -200,7 +204,7 @@ phase_reopen() {
   [[ -n "$pid" ]] || fail "run the hidden phase first"
   expect_presence accessory 0 || fail "reopen: the engine is not hidden before the second open"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   sleep 3 # a window or Dock icon shown by the reopen would be up by now
   expect_presence accessory 0 || fail "reopen: a second hidden open showed a Dock icon or a window"
   [[ "$(pid_now)" == "$pid" ]] || fail "reopen: the engine was restarted (pid $(pid_now), was $pid)"
@@ -255,7 +259,7 @@ phase_hidden_always() {
   defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   local rc=0
   if ! wait_for 30 socket_path_newer_than "$before"; then rc=1; echo "FAIL: no new socket path within 30 s" >&2; fi
   if [[ $rc == 0 ]]; then wait_ready; fi
@@ -353,7 +357,7 @@ phase_stop() {
 
 phase_normal() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab already runs: quit it first"
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open -g "$APP"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open "${ENGINE_ENV[@]}" -g "$APP"
   wait_ready
   wait_for 15 expect_presence regular some || fail "normal launch: expected a Dock icon and a window on screen"
   [[ "$(status_field mode)" == "visible" ]] || fail "normal launch: mode is not visible"
@@ -424,7 +428,7 @@ relaunch_hidden() { # <old pid>: the private app's relaunch; checks the hidden s
   sleep 1 # last-socket-path's mtime has a one-second grain
   started="$(now_s)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" || fail "relaunch: no new socket path within 30 s"
   wait_ready
   ready="$(perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$started" "$(now_s)")"
@@ -498,6 +502,22 @@ print(b.get("checkpoint_id") or "" if b.get("kind") == "claude" else "")
 transcript_of() { find "$HOME_DIR/.claude/projects" -name "$1.jsonl" -size +0 2>/dev/null | head -1; }
 claude_runs_on() { pgrep -f -- "$1" >/dev/null && ps -axo command= | grep -F -- "$1" | grep -q -i claude; }
 session_bound() { [[ -n "$(claude_session_of "$1")" ]]; }
+
+# Claude's folder trust question defaults to "No, exit", and a key sent before it reads input is lost: move to "Yes"
+# and press enter only once the pointer is seen on that line.
+trust_folder() { # <workspace>
+  local _
+  sleep 1
+  tl send-key --workspace "$1" down >/dev/null || return 1
+  for _ in $(seq 1 20); do
+    if tl read-screen --workspace "$1" 2>/dev/null | grep -qE '❯ *Yes, I trust this folder'; then
+      tl send-key --workspace "$1" enter >/dev/null
+      return
+    fi
+    sleep 0.25
+  done
+  return 1
+}
 has_transcript() { [[ -n "$(transcript_of "$1")" ]]; }
 
 phase_agent() {
@@ -516,7 +536,10 @@ phase_agent() {
     || fail "agent: cannot type into the agent workspace"
   for _ in $(seq 1 60); do # a fresh folder: accept Claude's trust question once
     screen="$(tl read-screen --workspace "$ws" 2>/dev/null || true)"
-    if grep -q -i "trust" <<<"$screen"; then tl send-key --workspace "$ws" enter >/dev/null || true; break; fi
+    if grep -q "Yes, I trust this folder" <<<"$screen"; then
+      trust_folder "$ws" || fail "agent: could not answer Yes to Claude's folder trust question"
+      break
+    fi
     session_bound "$ws" && break
     sleep 0.5
   done
