@@ -41,10 +41,11 @@ public actor WorkstreamPersistence {
     }
 
     /// Default JSONL path in the user's cmuxterm state directory.
-    public static func defaultFileURL() -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return home
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+    ///
+    /// - Parameter stateDirectory: The brand's working folder, given by the app
+    ///   (`AppBranding.userStateDirectory(homeDirectory:)` in CmuxFoundation).
+    public static func defaultFileURL(stateDirectory: URL) -> URL {
+        stateDirectory
             .appendingPathComponent("workstream.jsonl", isDirectory: false)
     }
 

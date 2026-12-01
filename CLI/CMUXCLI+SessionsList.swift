@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
@@ -75,9 +76,9 @@ extension CMUXCLI {
         let stateDir = sessionsListExpandedPath(
             stateDirRaw
                 ?? processEnv["CMUX_AGENT_HOOK_STATE_DIR"]
-                ?? URL(fileURLWithPath: processEnv["HOME"] ?? NSHomeDirectory(), isDirectory: true)
-                    .appendingPathComponent(".cmuxterm", isDirectory: true)
-                    .path
+                ?? AppBranding.current.userStateDirectory(
+                    homeDirectory: URL(fileURLWithPath: processEnv["HOME"] ?? NSHomeDirectory(), isDirectory: true)
+                ).path
         )
         let defaultCodexHome = sessionsListExpandedPath(
             codexHomeRaw
@@ -310,7 +311,7 @@ extension CMUXCLI {
     }
 
     func sessionsUsage() -> String {
-        String(localized: "cli.sessions.usage", defaultValue: """
+        AppBranding.current.withUserStatePath(String(localized: "cli.sessions.usage", defaultValue: """
         Usage: cmux sessions list [options]
                cmux sessions [options]
 
@@ -338,7 +339,7 @@ extension CMUXCLI {
         Compatibility aliases:
           cmux sessions debug [options]
           cmux session-debug [options]
-        """)
+        """))
     }
 
     private func sessionsListAgentSpecs() -> [SessionListAgentSpec] {

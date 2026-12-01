@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
@@ -19,8 +20,8 @@ extension CMUXCLI {
         )
         let inspection = CodexWriterLockInspector().inspect(sessionID: sessionID, codexHome: home)
         let lease = try AgentRestoreLaunchLease(
-            directory: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent(".cmuxterm/agent-restore-launches", isDirectory: true),
+            directory: AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
+                .appendingPathComponent("agent-restore-launches", isDirectory: true),
             account: inspection.codexHome, sessionID: sessionID
         )
         if try !lease.tryAcquire() {

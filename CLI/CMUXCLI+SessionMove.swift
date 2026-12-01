@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import Foundation
 
 /// `cmux session move <id> --to <ssh-destination|local>`: stop-state move of a
@@ -363,8 +364,8 @@ struct SessionMoveRecordStore {
     let directory: URL
 
     init(home: String) {
-        directory = URL(fileURLWithPath: home, isDirectory: true)
-            .appendingPathComponent(".cmuxterm/agent-moves", isDirectory: true)
+        directory = AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: home, isDirectory: true))
+            .appendingPathComponent("agent-moves", isDirectory: true)
     }
 
     func load(sessionID: String) -> SessionMoveRecord? {

@@ -1,4 +1,5 @@
 import CmuxAgentJournal
+import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
@@ -207,8 +208,7 @@ extension CMUXCLI {
             return URL(fileURLWithPath: override)
         }
         let home = FileManager.default.homeDirectoryForCurrentUser
-        return home
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        return AppBranding.current.userStateDirectory(homeDirectory: home)
             .appendingPathComponent("agent-journal-dead-letter.jsonl", isDirectory: false)
     }
 

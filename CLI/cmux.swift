@@ -391,7 +391,7 @@ final class ClaudeHookSessionStore {
             release()
         }
     }
-    private static let defaultStatePath = "~/.cmuxterm/claude-hook-sessions.json"
+    private static let defaultStatePath = AppBranding.current.userStateDirectoryDisplayPath + "/claude-hook-sessions.json"
     private static let maxStateAgeSeconds: TimeInterval = 60 * 60 * 24 * 7
     private static let maxPendingCursorShellApprovals = 16
     private static let maxPendingCursorShellCommandLength = 64 * 1024
@@ -5414,8 +5414,7 @@ struct CMUXCLI {
     }
 
     private static func vmCreateIdempotencyStoreURL() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
             .appendingPathComponent("vm-create-idempotency.json", isDirectory: false)
     }
 
@@ -27211,8 +27210,7 @@ struct CMUXCLI {
         tmuxShimScript: String
     ) throws -> URL {
         let homePath = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        let root = URL(fileURLWithPath: homePath, isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let root = AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath, isDirectory: true))
             .appendingPathComponent(directoryName, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: nil)
         let tmuxURL = root.appendingPathComponent("tmux", isDirectory: false)
@@ -27230,8 +27228,7 @@ struct CMUXCLI {
         guard homePath.hasPrefix("/") else {
             throw CLIError(message: "Claude NODE_OPTIONS restore module needs an absolute HOME")
         }
-        let root = URL(fileURLWithPath: homePath, isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let root = AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath, isDirectory: true))
             .appendingPathComponent("cmux-claude-node-options", isDirectory: true)
         let restoreModuleURL = root.appendingPathComponent("restore-node-options.cjs", isDirectory: false)
         let fileManager = FileManager.default
@@ -29078,8 +29075,7 @@ struct CMUXCLI {
 
     private func omoShadowConfigDir() -> URL {
         let homePath = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        return URL(fileURLWithPath: homePath, isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        return AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath, isDirectory: true))
             .appendingPathComponent("omo-config", isDirectory: true)
     }
 
@@ -36430,7 +36426,7 @@ struct CMUXCLI {
     func agentHookStatePath(sessionStoreSuffix: String, env: [String: String]) -> String {
         let filename = "\(sessionStoreSuffix)-hook-sessions.json"
         guard let overrideDirectory = normalizedHookValue(env["CMUX_AGENT_HOOK_STATE_DIR"]) else {
-            return "~/.cmuxterm/\(filename)"
+            return "\(AppBranding.current.userStateDirectoryDisplayPath)/\(filename)"
         }
         return URL(fileURLWithPath: NSString(string: overrideDirectory).expandingTildeInPath, isDirectory: true)
             .appendingPathComponent(filename, isDirectory: false)
@@ -43348,8 +43344,7 @@ export default {
     private func prepareOpenTUIFeedApp(bunPath: String) throws -> URL {
         let fileManager = FileManager.default
         let homePath = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        let appDirectory = URL(fileURLWithPath: homePath, isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let appDirectory = AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath, isDirectory: true))
             .appendingPathComponent("feed-tui-opentui", isDirectory: true)
         try fileManager.createDirectory(at: appDirectory, withIntermediateDirectories: true)
 
@@ -44211,8 +44206,7 @@ export default {
 
     private func runFeedClear() throws {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let path = home
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let path = AppBranding.current.userStateDirectory(homeDirectory: home)
             .appendingPathComponent("workstream.jsonl", isDirectory: false)
         let fm = FileManager.default
         guard fm.fileExists(atPath: path.path) else {
