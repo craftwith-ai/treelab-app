@@ -1,4 +1,5 @@
 import CryptoKit
+import CmuxFoundation
 import CmuxTerminalCore
 import Darwin
 import Foundation
@@ -41,7 +42,7 @@ enum CMUXAgentTurnDiffBaselineFile {
                 .appendingPathComponent("agent-turn-diff-baselines.json", isDirectory: false)
                 .path
         }
-        return homeExpandedPath("~/.cmuxterm/agent-turn-diff-baselines.json", env: env)
+        return homeExpandedPath(AppBranding.current.userStateDirectoryDisplayPath + "/agent-turn-diff-baselines.json", env: env)
     }
 
     private static func normalized(_ value: String?) -> String? {

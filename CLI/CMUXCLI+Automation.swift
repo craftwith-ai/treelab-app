@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
@@ -284,7 +285,7 @@ extension CMUXCLI {
     }
 
     static func automationUsage() -> String {
-        String(
+        AppBranding.current.withUserStatePath(String(
             localized: "cli.automation.help",
             defaultValue: """
         Usage: cmux automation <list|show|test|enable|disable|logs|reload> [args]
@@ -299,7 +300,7 @@ extension CMUXCLI {
           cmux automation logs [--limit <n>]
           cmux automation reload
         """
-        )
+        ))
     }
 
     private func automationLocalized(_ key: String, defaultValue: String) -> String {

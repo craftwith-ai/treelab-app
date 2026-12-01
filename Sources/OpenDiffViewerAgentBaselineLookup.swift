@@ -140,8 +140,7 @@ extension AppDelegate {
             return URL(fileURLWithPath: expandedOverride, isDirectory: true)
                 .appendingPathComponent("agent-turn-diff-baselines.json", isDirectory: false)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        return AppBranding.current.userStateDirectory(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
             .appendingPathComponent("agent-turn-diff-baselines.json", isDirectory: false)
     }
 

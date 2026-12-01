@@ -1,4 +1,5 @@
 import Foundation
+import CmuxFoundation
 import CmuxControlSocket
 
 extension TerminalController {
@@ -60,7 +61,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }
@@ -79,7 +80,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }
@@ -112,7 +113,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }
@@ -138,7 +139,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }
@@ -162,7 +163,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }
@@ -175,7 +176,7 @@ extension TerminalController {
         guard let automationEngine else {
             return .err(
                 code: "unavailable",
-                message: String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload."),
+                message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
                 data: nil
             )
         }

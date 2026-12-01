@@ -1,6 +1,7 @@
 import CmuxCloudTui
 import CmuxAuthRuntime
 import CmuxMobileHost
+import CmuxFoundation
 import CryptoKit
 import CmuxSettings
 import Darwin
@@ -229,7 +230,7 @@ public struct VMTunnelManager: Sendable {
     /// `~/.cmuxterm/wireguard`, 0700, alongside the cmux-tui client state,
     /// which follows the same file-permission model for its device key.
     public var stateDir: URL {
-        home.appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: home)
             .appendingPathComponent("wireguard", isDirectory: true)
     }
 

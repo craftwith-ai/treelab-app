@@ -152,4 +152,13 @@ struct WorkstreamPersistenceTests {
         try await persistence.clear()
         #expect(!FileManager.default.fileExists(atPath: tmp.path))
     }
+
+    @Test("defaultFileURL lives in the state folder the app gives")
+    func defaultFileURLUsesGivenStateDirectory() {
+        let stateDirectory = URL(fileURLWithPath: "/Users/someone/.local/state/treelab", isDirectory: true)
+        #expect(
+            WorkstreamPersistence.defaultFileURL(stateDirectory: stateDirectory).path
+                == "/Users/someone/.local/state/treelab/workstream.jsonl"
+        )
+    }
 }

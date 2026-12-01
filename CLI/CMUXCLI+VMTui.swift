@@ -85,14 +85,12 @@ extension CMUXCLI {
     /// Per-Mac cmux-tui client state (device key, known daemons), separate from any
     /// interactive `cmux-tui` the person uses so machines never share identity.
     static func vmTuiClientStateDir() -> URL {
-        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
             .appendingPathComponent("cmux-tui-client", isDirectory: true)
     }
 
     static func vmTuiDevicesStoreURL() -> URL {
-        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
             .appendingPathComponent("vm-tui-devices.json", isDirectory: false)
     }
 

@@ -1,0 +1,7 @@
+Sources/TerminalController+Automation.swift	message: AppBranding.current.withUserStatePath(String(localized: "automation.error.engineUnavailable", defaultValue: "Automation is unavailable. Check ~/.cmuxterm/automations.json, then run cmux automation reload.")),
+CLI/CMUXCLI+Automation.swift	Rules live in ~/.cmuxterm/automations.json.
+CLI/CMUXCLI+SessionsList.swift	Print saved agent session records from ~/.cmuxterm/*-hook-sessions.json.
+Packages/macOS/CmuxSettingsUI/Sources/CmuxSettingsUI/Sections/AutomationSection.swift	defaultValue: "Rules live in ~/.cmuxterm/automations.json. Edit the JSON directly, then reload the running engine. The cmux automation CLI remains available for test and log diagnostics.",
+CLI/CMUXCLI+AgentHookDefinitions.swift	let sessionStoreSuffix: String // e.g. "cursor" -> ~/.cmuxterm/cursor-hook-sessions.json
+Resources/shell-integration/fish/config.fish	test -n "$shim_state"; or set shim_state "$HOME/.cmuxterm" # upstream cmux, without CMUX_USER_STATE_DIR
+agent-chat/transcript-sources.ts	hookStateDir: env.hookStateDir ?? nonEmpty(process.env.CMUX_AGENT_HOOK_STATE_DIR) ?? nonEmpty(process.env.CMUX_USER_STATE_DIR) ?? join(home, ".cmuxterm"),

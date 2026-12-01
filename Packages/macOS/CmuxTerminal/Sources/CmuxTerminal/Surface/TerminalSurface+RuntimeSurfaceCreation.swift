@@ -143,6 +143,13 @@ extension TerminalSurface {
         if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
             setManagedEnvironmentValue("CMUX_BUNDLE_ID", bundleId)
         }
+        // The brand's working folder for the shell integrations and agent wrappers (Treelab:
+        // ~/.local/state/treelab), so they never fall back to the folder of a cmux beside it.
+        for (key, value) in AppBranding.current.userStateDirectoryEnvironment(
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+        ) {
+            setManagedEnvironmentValue(key, value)
+        }
 
         // Port range for this workspace is snapshotted once per app session.
         do {
