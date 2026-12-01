@@ -47,11 +47,11 @@ SCREENS = {
     "ginkgo": [
         r"\bGinkgo(?!(?:Listening|Speech|Preferences|Step|SettingsV11Tests)\b)[A-Z]\w*", r"\w*TreelabGinkgo\w*",
         r"\btreelabGinkgo\w*", r"\bginkgo(?!(?:Settings|Status|Values|SettingsWritten|Text)\b)[A-Z]\w*",
-        r"(?<!AccountContract)(?<!model)(?<!account)(?<!welcome)(?<!overview)\.ginkgo\b", r"treelab\.ginkgo\.",
+        r"(?<!\bAccountContract)(?<!\bmodel)(?<!\baccount)(?<!\bwelcome)(?<!\boverview)\.ginkgo\b", r"treelab\.ginkgo\.",
     ],
     "accueil": [
         r"\w*TreelabWelcome\w*", r"\bWelcomeGate\b", r"\bshowWelcome\w*", r"\bshowsWelcomeOnFirstLaunch\b",
-        r"treelab\.welcome\.", r"\bGinkgoStep\b",
+        r"treelab\.welcome\.", r"\bGinkgoStep\b", r"\bwelcome(?:Overview)?Ginkgo\w*", r"\b(?:welcome|overview)\.ginkgo\b",
     ],
     "compte": [
         r"\w*TreelabAccount\w*", r"\btreelabAccount\w*", r"\bAccount(?:BarEntry|HUD|Presentation|Text|Model|Contract|"
@@ -64,6 +64,7 @@ SCREENS = {
         # Ginkgo's settings and the OpenAI key's presence (`lab app ginkgo`, `lab ginkgo status`), shown in Privacy.
         r"\bGinkgo(?:Listening|Speech|Preferences|SettingsV11Tests)\b",
         r"\bginkgo(?:Settings|Status|Values|SettingsWritten|Text)\b", r"\b(?:AccountContract|model|account)\.ginkgo\b",
+        r"\bLabGinkgoSetting\b", r"\bsetGinkgo\b",
     ],
 }
 
