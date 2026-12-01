@@ -111,14 +111,14 @@ public struct HUDPalette: Sendable {
         shape.controls == .pill ? 999 : CGFloat(shape.controlCorner)
     }
 
-    /// The HUD's corner brackets and square panels (Ginkgo, the counter) belong to palettes whose
+    /// The HUD's corner brackets and square panels (`hudPanel`) belong to palettes whose
     /// cards are nearly square (6 points at most, the blue HUD's): on a round card a bracket would
     /// float off its curve, so a round palette such as Dorée outlines its panels instead.
     public var drawsCornerBrackets: Bool {
         shape.cardCorner <= 6
     }
 
-    /// Radius of the HUD's framed panels (Ginkgo's): square with the brackets, the cards' radius otherwise.
+    /// Radius of the HUD's framed panels: square with the brackets, the cards' radius otherwise.
     public var panelRadius: CGFloat {
         drawsCornerBrackets ? 0 : CGFloat(shape.cardCorner)
     }

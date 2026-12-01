@@ -39,7 +39,6 @@ import Combine
 import ObjectiveC.runtime
 import Darwin
 import CmuxFoundation
-import TreelabGinkgo
 import TreelabLanes
 import TreelabLanesUI
 #if canImport(CmuxSentryReporting)
@@ -573,17 +572,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     lazy var treelabLanes: LanesModel = UserDefaults.standard.string(forKey: "TreelabLanesDemo")
         .map { LanesModel.demo(folder: URL(fileURLWithPath: $0), readerPID: getpid()) }
         ?? LanesModel.live(home: FileManager.default.homeDirectoryForCurrentUser, readerPID: getpid())
-    /// Treelab: Ginkgo.app's voice, followed on its local socket and only ever started by lab.
-    /// `-TreelabGinkgoDemo <folder>` follows the stand-in Ginkgo of that folder and runs no program.
-    lazy var treelabGinkgo: GinkgoModel = {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        let focus: @MainActor () -> LabName? = { [weak self] in self?.treelabGinkgoFocus() }
-        // `-TreelabGinkgoDemoReduceMotion YES` shows the still heart without touching the Mac's setting.
-        let demoReduceMotion = UserDefaults.standard.bool(forKey: "TreelabGinkgoDemoReduceMotion")
-        return UserDefaults.standard.string(forKey: "TreelabGinkgoDemo")
-            .map { GinkgoModel.demo(folder: URL(fileURLWithPath: $0), clientVersion: version, focus: focus, reduceMotion: demoReduceMotion) }
-            ?? GinkgoModel.live(home: FileManager.default.homeDirectoryForCurrentUser, clientVersion: version, focus: focus)
-    }()
     /// Treelab: the account and its two windows (welcome, settings), read from lab and acted on by lab.
     /// `-TreelabAccountDemo <folder>` on this launch's arguments shows invented accounts and runs no program.
     lazy var treelabAccount = TreelabAccountCenter.make(home: FileManager.default.homeDirectoryForCurrentUser)
@@ -21107,24 +21095,14 @@ extension NSWindow {
 }
 
 extension AppDelegate {
-    /// Treelab: starts following lab's lanes (sidebar indicators and lane banner), then Ginkgo.
+    /// Treelab: starts following lab's lanes (sidebar indicators and lane banner).
     func startTreelabLanes() {
         // The test host never declares itself a reader nor runs the user's lab.
         guard !isRunningUnderXCTestCached else { return }
         treelabLanes.start()
-        treelabGinkgo.start()
         // The welcome opens by itself at the first launch only, never over another demo.
         let otherDemo = UserDefaults.standard.string(forKey: "TreelabLanesDemo") != nil
-            || UserDefaults.standard.string(forKey: "TreelabGinkgoDemo") != nil
         treelabAccount.start(showsWelcomeOnFirstLaunch: !otherDemo)
-    }
-
-    /// The project Ginkgo starts on: the lane shown in the key window, else lab's first project.
-    func treelabGinkgoFocus() -> LabName? {
-        let lanes = treelabLanes
-        let shown = tabManager?.selectedWorkspace.flatMap { lanes.location(forDirectory: $0.currentDirectory) }?.project.id
-        let first = lanes.state.snapshot.projects.first?.id
-        return (shown ?? first).flatMap(LabName.init)
     }
 }
 

@@ -38,8 +38,6 @@ enum CommandPaletteOverlayState: Equatable, Sendable {
     case closed
     case palette
     case agentInbox
-    /// Ginkgo's voice screen, full window.
-    case treelabGinkgo
 
     var isCommandPalettePresented: Bool {
         self != .closed
