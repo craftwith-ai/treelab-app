@@ -37,23 +37,26 @@ files() {
 }
 
 offending=0
-while IFS= read -r file; do
+# One grep over every file (a grep per file took a minute on this repository); each hit is
+# path:line:text.
+while IFS= read -r hit; do
+  file="${hit%%:*}"
+  rest="${hit#*:}"
+  number="${rest%%:*}"
+  text="${rest#*:}"
   [[ "$file" == "$BRANDING" ]] && continue
-  while IFS= read -r hit; do
-    number="${hit%%:*}"
-    text="${hit#*:}"
-    trimmed="$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$text")"
-    case "$trimmed" in
-      //*|/\**|\**|\#*) continue ;;
-    esac
-    [[ "$trimmed" == *CMUX_USER_STATE_DIR* ]] && continue
-    if [[ -f "$ALLOW" ]] && grep -qxF -- "$file"$'\t'"$trimmed" "$ALLOW"; then
-      continue
-    fi
-    echo "$file:$number: $trimmed"
-    offending=$((offending + 1))
-  done < <(grep -nE '(^|[^A-Za-z0-9_])\.cmuxterm([^A-Za-z0-9_]|$)' "$file" || true)
-done < <(files | LC_ALL=C sort)
+  trimmed="$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$text")"
+  case "$trimmed" in
+    //*|/\**|\**|\#*) continue ;;
+  esac
+  [[ "$trimmed" == *CMUX_USER_STATE_DIR* ]] && continue
+  if [[ -f "$ALLOW" ]] && grep -qxF -- "$file"$'\t'"$trimmed" "$ALLOW"; then
+    continue
+  fi
+  echo "$file:$number: $trimmed"
+  offending=$((offending + 1))
+done < <(files | LC_ALL=C sort | tr '\n' '\0' \
+  | xargs -0 grep -nHE '(^|[^A-Za-z0-9_])\.cmuxterm([^A-Za-z0-9_]|$)' || true)
 
 if ((offending > 0)); then
   echo "check-state-dir: $offending hard-coded .cmuxterm path(s); use AppBranding.userStateDirectory or CMUX_USER_STATE_DIR" >&2
