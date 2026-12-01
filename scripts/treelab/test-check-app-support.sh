@@ -26,6 +26,13 @@
 #   S. a script reading ~/.config/cmux or ~/.local/state/cmux fails;
 #   T. the base of lot 04 (255c1a4be2) fails: startup log, update log, dock.json, the simulator
 #      tools cache and the Claude wrapper's command cache.
+# Lot 04 review (paths built by concatenation or interpolation, and "~/" constants read as paths):
+#   A. also passes: a displayed list naming ~/.config/cmux/cmux.json and a text naming
+#      ~/Library/Logs/cmux (lot 05);
+#   U. a dot folder of cmux after "+", "\(home)" or any other path piece fails;
+#   V. a Library folder of cmux after a path piece fails;
+#   W. the dogfood feedback folder "cmux-dogfood-feedback" as a component fails;
+#   X. a constant whose whole value is a "~/" cmux path fails (the CLI expands it into a real path).
 # Usage: scripts/treelab/test-check-app-support.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -59,6 +66,10 @@ SWIFT
   cat >>"$root/CLI/cli.swift" <<'SWIFT'
 let help = "Write a setting to ~/.config/cmux/cmux.json. <value> is JSON"
 let cua = AppBranding.current.applicationSupportDirectory(in: support).appendingPathComponent("cmux-cua", isDirectory: true)
+SWIFT
+  cat >"$root/CLI/docs.swift" <<'SWIFT'
+let example = Example(configFiles: [".cmux/cmux.json", "~/.config/cmux/cmux.json"])
+let logsHint = "Logs are in ~/Library/Logs/cmux, settings in ~/.config/cmux/cmux.json"
 SWIFT
   mkdir -p "$root/Resources/bin" "$root/scripts/treelab"
   cat >"$root/Resources/bin/cmux-wrapper" <<'SH'
@@ -214,6 +225,35 @@ expect_exit "T base names dock.json" 1 "$WORK/t" "Sources/DockSplitStore+Config.
 expect_exit "T base names the simulator tools cache" 1 "$WORK/t" \
   "Packages/macOS/CmuxSimulator/Sources/CmuxSimulatorWorker/Accessibility/SimulatorAXSettingsAdapter.swift:36:"
 expect_exit "T base names the Claude command cache" 1 "$WORK/t" "Resources/bin/cmux-claude-wrapper:1569:"
+
+# U (the CLI tree ends at line 3)
+make_tree "$WORK/u"
+echo 'let dock = NSHomeDirectory() + "/.config/cmux/dock.json"' >>"$WORK/u/CLI/cli.swift"
+echo 'let crash = "\(home)/.local/state/cmux/crash"' >>"$WORK/u/CLI/cli.swift"
+echo 'let attachments = URL(fileURLWithPath: home + "/.cache/cmux-dogfood-feedback")' >>"$WORK/u/CLI/cli.swift"
+expect_exit "U .config/cmux after + fails" 1 "$WORK/u" "CLI/cli.swift:4:"
+expect_exit "U .local/state/cmux after an interpolation fails" 1 "$WORK/u" "CLI/cli.swift:5:"
+expect_exit "U .cache/cmux-… after + fails" 1 "$WORK/u" "CLI/cli.swift:6:"
+
+# V
+make_tree "$WORK/v"
+echo 'let hangs = NSHomeDirectory() + "/Library/Logs/cmux/hangs"' >>"$WORK/v/Sources/Store.swift"
+echo 'let caches = "\(home)/Library/Caches/cmux"' >>"$WORK/v/Sources/Store.swift"
+expect_exit "V Library/Logs/cmux after + fails" 1 "$WORK/v" "Sources/Store.swift:6:"
+expect_exit "V Library/Caches/cmux after an interpolation fails" 1 "$WORK/v" "Sources/Store.swift:7:"
+
+# W
+make_tree "$WORK/w"
+echo '    .appendingPathComponent(".cache").appendingPathComponent("cmux-dogfood-feedback")' \
+  >"$WORK/w/Packages/macOS/Pkg/Sources/Pkg/Feedback.swift"
+expect_exit "W dogfood feedback folder fails" 1 "$WORK/w" "Packages/macOS/Pkg/Sources/Pkg/Feedback.swift:1:"
+
+# X
+make_tree "$WORK/x"
+echo '    static let primarySettingsDisplayPath = "~/.config/cmux/cmux.json"' >>"$WORK/x/CLI/cli.swift"
+echo '    static let hangsPath: String = "~/Library/Logs/cmux/hangs"' >>"$WORK/x/CLI/cli.swift"
+expect_exit "X ~/.config/cmux constant read as a path fails" 1 "$WORK/x" "CLI/cli.swift:4:"
+expect_exit "X ~/Library/Logs/cmux constant fails" 1 "$WORK/x" "CLI/cli.swift:5:"
 
 # I
 mkdir -p "$WORK/i"
