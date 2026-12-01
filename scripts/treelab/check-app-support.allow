@@ -8,5 +8,8 @@ Resources/bin/cmux-claude-wrapper	[[ "$cache_root" == /* ]] || cache_root="${HOM
 Resources/bin/cmux-claude-wrapper	state_dir="${CMUX_CUA_STATE_DIR:-${HOME}/Library/Application Support/cmux/cmux-cua/runtime/${runtime_scope}/state}"
 Resources/bin/cmux-codex-wrapper	support="$home/Library/Application Support/cmux"
 Resources/bin/cmux-codex-wrapper	state_dir="${CMUX_CUA_STATE_DIR:-${HOME}/Library/Application Support/cmux/cmux-cua/runtime/${runtime_scope}/state}"
+# The zsh bootstrap script the CLI runs on a cmux Cloud VM (Linux user's home), not on this Mac.
+CLI/cmux.swift	mkdir -p /etc/cmux "$cmux_home/.config/cmux"
+CLI/cmux.swift	chown -R "$cmux_user:$cmux_user" "$cmux_home/.config/cmux" 2>/dev/null || true
 # A folder on the remote SSH host the paste is copied to, not on this Mac.
 Packages/macOS/CmuxRemoteSession/Sources/CmuxRemoteSession/Values/RemotePasteFileTransferPolicy.swift	".cache/cmux/paste/" + sessionID.uuidString.lowercased()
