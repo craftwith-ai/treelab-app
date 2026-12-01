@@ -468,6 +468,8 @@ exit 0
         env["CMUX_BUNDLED_CLI_PATH"] = str(bundled_cli_path)
         env["CLAUDECODE"] = "nested-session-sentinel"
         env.pop("CMUX_CLAUDE_HOOK_CMUX_BIN", None)
+        # An app terminal exports its own cache folder; the wrapper must cache under the sandbox HOME.
+        env.pop("CMUX_CACHE_DIR", None)
         if hooks_disabled:
             env["CMUX_CLAUDE_HOOKS_DISABLED"] = "1"
         else:

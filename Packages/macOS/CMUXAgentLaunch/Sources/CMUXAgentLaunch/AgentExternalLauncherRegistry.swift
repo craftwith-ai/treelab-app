@@ -80,21 +80,18 @@ public struct AgentExternalLauncherRegistry: Equatable, Sendable {
     /// merge, so a repository can pin the wrapper its sessions are started with.
     ///
     /// - Parameters:
-    ///   - homeDirectory: The user's home directory.
+    ///   - userConfigFile: The user-level settings file the app reads (cmux: `~/.config/cmux/cmux.json`,
+    ///     Treelab: `~/.config/treelab/cmux.json`; callers pass `CmuxConfigLocation().userConfigFile`).
     ///   - workingDirectory: The directory a project config is searched upwards from.
     ///   - fileManager: Filesystem used to probe for the files.
     /// - Returns: Existing config paths, deduplicated.
     public static func configPaths(
-        homeDirectory: String,
+        userConfigFile: String,
         workingDirectory: String?,
         fileManager: FileManager = .default
     ) -> [String] {
         var paths: [String] = []
-        let home = (homeDirectory as NSString).standardizingPath
-        paths.append(
-            ((home as NSString).appendingPathComponent(".config/cmux") as NSString)
-                .appendingPathComponent("cmux.json")
-        )
+        paths.append((userConfigFile as NSString).standardizingPath)
         if let workingDirectory = workingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
            !workingDirectory.isEmpty,
            let projectPath = projectConfigPath(startingAt: workingDirectory, fileManager: fileManager) {
@@ -110,20 +107,21 @@ public struct AgentExternalLauncherRegistry: Equatable, Sendable {
     /// Loads external launcher declarations from the user-level and project config files.
     ///
     /// - Parameters:
-    ///   - homeDirectory: The user's home directory.
+    ///   - userConfigFile: The user-level settings file the app reads (see
+    ///     ``configPaths(userConfigFile:workingDirectory:fileManager:)``).
     ///   - workingDirectory: The directory a project config is searched upwards from.
     ///   - fileManager: Filesystem used to read the files.
     ///   - sanitize: JSONC comment stripping applied before decoding.
     /// - Returns: The merged registry.
     public static func load(
-        homeDirectory: String,
+        userConfigFile: String,
         workingDirectory: String?,
         fileManager: FileManager = .default,
         sanitize: (Data) throws -> Data
     ) -> AgentExternalLauncherRegistry {
         load(
             configPaths: configPaths(
-                homeDirectory: homeDirectory,
+                userConfigFile: userConfigFile,
                 workingDirectory: workingDirectory,
                 fileManager: fileManager
             ),

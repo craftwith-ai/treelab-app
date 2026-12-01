@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 enum GhosttyCrashBreadcrumb {
@@ -215,16 +216,12 @@ enum GhosttyCrashBreadcrumb {
         if let xdgStateHome = environment["XDG_STATE_HOME"]?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !xdgStateHome.isEmpty {
-            stateRoot = URL(
+            stateRoot = AppBranding.current.stateDirectory(xdgStateHome: URL(
                 fileURLWithPath: (xdgStateHome as NSString).expandingTildeInPath,
                 isDirectory: true
-            )
-            .appendingPathComponent("cmux", isDirectory: true)
+            ))
         } else {
-            stateRoot = homeDirectory
-                .appendingPathComponent(".local", isDirectory: true)
-                .appendingPathComponent("state", isDirectory: true)
-                .appendingPathComponent("cmux", isDirectory: true)
+            stateRoot = AppBranding.current.stateDirectory(homeDirectory: homeDirectory)
         }
 
         return stateRoot

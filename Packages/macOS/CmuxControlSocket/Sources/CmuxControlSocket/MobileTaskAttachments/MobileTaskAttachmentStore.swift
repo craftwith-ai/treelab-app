@@ -1,3 +1,4 @@
+public import CmuxFoundation
 public import Foundation
 
 /// Filesystem-backed staging and finalization for mobile task attachments.
@@ -48,12 +49,12 @@ public struct MobileTaskAttachmentStore {
 
     /// Default cache root under a user's home directory.
     ///
-    /// - Parameter homeDirectory: Home directory that owns the cache.
-    /// - Returns: `~/.cache/cmux/task-attachments`.
-    public static func defaultRootURL(homeDirectory: URL) -> URL {
-        homeDirectory
-            .appendingPathComponent(".cache", isDirectory: true)
-            .appendingPathComponent("cmux", isDirectory: true)
+    /// - Parameters:
+    ///   - homeDirectory: Home directory that owns the cache.
+    ///   - branding: The app whose cache folder holds the attachments (Treelab never uses cmux's).
+    /// - Returns: `~/.cache/<brand>/task-attachments` (`~/.cache/cmux/task-attachments` for cmux).
+    public static func defaultRootURL(homeDirectory: URL, branding: AppBranding = .current) -> URL {
+        branding.dotCacheDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("task-attachments", isDirectory: true)
     }
 

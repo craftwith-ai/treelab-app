@@ -51,6 +51,19 @@ extension TerminalSurface {
         )
     }
 
+    /// The app's cache folder, exported so the agent wrappers cache what they discover there
+    /// (Claude's commands), never in the folder of another cmux brand.
+    public static let cacheDirectoryEnvironmentKey = "CMUX_CACHE_DIR"
+
+    /// `~/Library/Caches/<brand folder>` for this app (``AppBranding``).
+    public static func cacheDirectoryURL(homeDirectory: URL) -> URL {
+        AppBranding.current.cachesDirectory(
+            in: homeDirectory
+                .appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent("Caches", isDirectory: true)
+        )
+    }
+
     /// The live computer-use authority read by every generated agent shim.
     public static func computerUseLiveSettingFileURL(homeDirectory: URL) -> URL {
         applicationSupportDirectoryURL(homeDirectory: homeDirectory)

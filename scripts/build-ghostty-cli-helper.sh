@@ -16,6 +16,9 @@ Environment:
                    Override the local helper cache directory.
   CMUX_DISABLE_GHOSTTY_HELPER_CACHE=1
                    Disable cache reads and writes for this invocation.
+  CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR
+                   Folder under $XDG_STATE_HOME (~/.local/state) where the helper writes its
+                   crash reports (default: cmux/crash).
 EOF
 }
 
@@ -38,6 +41,7 @@ else
   CACHE_ROOT=""
 fi
 CACHE_SCHEMA="ghostty-cli-helper-cache-v1"
+CRASH_REPORT_SUBDIR="${CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR:-cmux/crash}"
 
 zig_binary_arch() {
   local zig_path="$1"
@@ -82,6 +86,7 @@ zig_version=$zig_version
 zig_sha256=$zig_fingerprint
 requested_target=${target:-native}
 effective_target=${effective_target:-native}
+crash_report_subdir=$CRASH_REPORT_SUBDIR
 sdk=$sdk_version
 macos=$host_version
 host_arch=$host_arch
@@ -376,7 +381,7 @@ build_helper() {
     build
     cli-helper
     -Dapp-runtime=none
-    -Dcrash-report-subdir=cmux/crash
+    "-Dcrash-report-subdir=$CRASH_REPORT_SUBDIR"
     -Demit-macos-app=false
     -Demit-xcframework=false
     -Doptimize=ReleaseFast
