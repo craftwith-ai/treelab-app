@@ -34,14 +34,14 @@ curl -fsS "https://dl.example.com/tool" # https://shell-trailing.example.org
 failures = 0
 
 
-def write(root: str, rel: str, text: str) -> None:
+def write(root: str, rel: str, text: str | bytes) -> None:
     path = os.path.join(root, rel)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with open(path, "wb") as handle:
+        handle.write(text if isinstance(text, bytes) else text.encode("utf-8"))
 
 
-def fixture(allow: str | None, extra: dict[str, str] | None = None) -> str:
+def fixture(allow: str | None, extra: dict[str, str | bytes] | None = None) -> str:
     root = tempfile.mkdtemp(prefix="check-hosts-")
     write(root, "Sources/App.swift", APP_SWIFT)
     write(root, "Resources/shell-integration/hook.sh", SHELL)
@@ -114,6 +114,85 @@ expect(
         "Resources/bin/hook_test.py": 'URL = "https://py-test2.example.test/x"\n',
     })),
     0, "ok: 3 host(s)",
+)
+
+expect(
+    "H every shipped text file is read, whatever its name: scripts, shell dotfiles, nushell, themes",
+    run(fixture(EXACT, {
+        "Resources/bin/cmux-claude-wrapper":
+            '#!/usr/bin/env bash\n# https://wrapper-comment.example.org\ncurl -s "https://wrapper-new.example.com/x"\n',
+        "Resources/shell-integration/.zshrc": "# https://zshrc-comment.example.org\nexport U=https://zshrc-new.example.com\n",
+        "Resources/shell-integration/nushell/hook.nu":
+            'http get "https://nu-new.example.com/x" # https://nu-comment.example.org\n',
+        "Resources/ghostty/themes/Some Theme": "# https://theme-comment.example.org\npalette = 0=#000000\n",
+    })),
+    1, "+ wrapper-new.example.com (Resources/bin/cmux-claude-wrapper:3)",
+    "+ zshrc-new.example.com (Resources/shell-integration/.zshrc:2)",
+    "+ nu-new.example.com (Resources/shell-integration/nushell/hook.nu:1)",
+    absent=("wrapper-comment.example.org", "zshrc-comment.example.org", "nu-comment.example.org",
+            "theme-comment.example.org"),
+)
+
+expect(
+    "I a line that starts by closing a block comment is read after the close",
+    run(fixture(EXACT, {
+        "Resources/markdown-viewer/lib.min.js":
+            '/*! license https://license.example.org */\n     */function S(){const u="https://minified-new.example.com/e"}\n',
+    })),
+    1, "+ minified-new.example.com (Resources/markdown-viewer/lib.min.js:2)",
+    absent=("license.example.org",),
+)
+
+PBXPROJ = """/* Begin XCLocalSwiftPackageReference section */
+\t\tA1 /* XCLocalSwiftPackageReference "Kit" */ = {
+\t\t\tisa = XCLocalSwiftPackageReference;
+\t\t\trelativePath = Packages/Shared/Kit;
+\t\t};
+\t\tA2 /* XCLocalSwiftPackageReference "Sub" */ = {
+\t\t\tisa = XCLocalSwiftPackageReference;
+\t\t\trelativePath = "vendor/sub";
+\t\t};
+/* End XCLocalSwiftPackageReference section */
+"""
+
+expect(
+    "J local packages the app links, directly or through another package, are read; submodules are not",
+    run(fixture(EXACT, {
+        "cmux.xcodeproj/project.pbxproj": PBXPROJ,
+        ".gitmodules": '[submodule "vendor/sub"]\n\tpath = vendor/sub\n\turl = https://example.invalid/sub.git\n',
+        "Packages/Shared/Kit/Package.swift":
+            'dependencies: [.package(path: "../../iOS/Transport"), .package(url: "https://github.com/x/y.git", from: "1.0.0")]\n',
+        "Packages/Shared/Kit/Sources/Kit/Client.swift": 'let u = "https://shared-new.example.com/a"\n',
+        "Packages/Shared/Kit/Tests/KitTests/ClientTests.swift": 'let u = "https://kit-test.example.org/a"\n',
+        "Packages/iOS/Transport/Package.swift": "let package = Package(name: \"Transport\")\n",
+        "Packages/iOS/Transport/Sources/Transport/Link.swift": 'let u = "https://transport-new.example.com/a"\n',
+        "Packages/iOS/Unlinked/Sources/Unlinked/U.swift": 'let u = "https://unlinked.example.org/a"\n',
+        "vendor/sub/Sources/Sub/S.swift": 'let u = "https://submodule.example.org/a"\n',
+    })),
+    1, "+ shared-new.example.com (Packages/Shared/Kit/Sources/Kit/Client.swift:1)",
+    "+ transport-new.example.com (Packages/iOS/Transport/Sources/Transport/Link.swift:1)",
+    absent=("kit-test.example.org", "unlinked.example.org", "submodule.example.org", "github.com"),
+)
+
+expect(
+    "K a shipped Swift file whose name ends in HitTest is read; *Tests.swift is still a test",
+    run(fixture(EXACT, {
+        "Sources/NSView+WindowPointHitTest.swift": 'let u = URL(string: "https://hittest-new.example.com")\n',
+        "Sources/Helpers/ParserTests.swift": 'let u = "https://parser-tests.example.org"\n',
+    })),
+    1, "+ hittest-new.example.com (Sources/NSView+WindowPointHitTest.swift:1)",
+    absent=("parser-tests.example.org",),
+)
+
+expect(
+    "L a UTF16 text file is read; a binary file is not",
+    run(fixture(EXACT, {
+        "Resources/en.lproj/Localizable.strings":
+            '"k" = "https://utf16-new.example.com/a";\n'.encode("utf_16"),
+        "Resources/images/logo.png": b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dtEXt https://png-meta.example.org/x",
+    })),
+    1, "+ utf16-new.example.com (Resources/en.lproj/Localizable.strings:1)",
+    absent=("png-meta.example.org",),
 )
 
 sys.exit(1 if failures else 0)

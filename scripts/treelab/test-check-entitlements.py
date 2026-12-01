@@ -117,4 +117,10 @@ listed = run(fixture(), "--list", APP)
 expect("I --list prints a file's entitlements in allow-list form", listed, 0,
        "app.entitlements com.apple.security.cs.allow-jit=true")
 
+expect(
+    "J a value JSON cannot hold (data, date) is a usage error that names it, not a crash",
+    run(fixture(app={"com.apple.security.cs.allow-jit": True, "com.apple.security.device.camera": b"\x01"})),
+    2, "app.entitlements", "com.apple.security.device.camera",
+)
+
 sys.exit(1 if failures else 0)
