@@ -8,7 +8,8 @@ allow-list names it, so every new destination is looked at once. A host that dis
 code is a drift too, so the list stays the truth.
 
 Scanned: Sources, Packages/macOS, CLI, Resources, TunnelExtension and daemon, text files only.
-Skipped: test folders (Tests, tests, cmuxTests…), build output (.build, build, DerivedData,
+Skipped: test folders (Tests, tests, cmuxTests…), test files by their language's convention
+(*Tests.swift, *_test.go, *.test.ts, *.spec.js, test_*.py…), build output (.build, build, DerivedData,
 node_modules), package manifests (Package.swift, Package.resolved), comments (`//`, `/* */`
 lines, and `#` in shell, Python and similar files). localhost and IP addresses are not hosts here.
 
@@ -48,10 +49,13 @@ def usage_error(message: str) -> None:
     sys.exit(2)
 
 
+TEST_FILE = re.compile(r"(Tests?\.swift|_test\.(go|py)|\.(test|spec)\.(js|mjs|ts|tsx))$|^test_.*\.py$")
+
+
 def is_test_path(rel: str) -> bool:
     parts = rel.split("/")
     return any(part in SKIPPED_DIRS or part.endswith("Tests") for part in parts[:-1]) or \
-        parts[-1].endswith(("Tests.swift", "Test.swift"))
+        TEST_FILE.search(parts[-1]) is not None
 
 
 def shipped_files(root: str):

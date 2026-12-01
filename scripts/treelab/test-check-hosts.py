@@ -104,4 +104,16 @@ expect("E --list prints each host with its first place", listed, 0,
 expect("F hosts are matched without case",
        run(fixture(EXACT, {"Sources/Upper.swift": 'let u = "https://API.Example.NET/x"\n'})), 0)
 
+expect(
+    "G hosts only in test files named by their language's convention are ignored",
+    run(fixture(EXACT, {
+        "daemon/remote/cmd/tool/corpus_test.go": 'const u = "https://go-test.example.test/x"\n',
+        "Resources/viewer/render.test.ts": 'const u = "https://ts-test.example.test/x"\n',
+        "Resources/viewer/render.spec.js": 'const u = "https://js-spec.example.test/x"\n',
+        "Resources/bin/test_hook.py": 'URL = "https://py-test.example.test/x"\n',
+        "Resources/bin/hook_test.py": 'URL = "https://py-test2.example.test/x"\n',
+    })),
+    0, "ok: 3 host(s)",
+)
+
 sys.exit(1 if failures else 0)
