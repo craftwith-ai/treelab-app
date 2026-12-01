@@ -10,8 +10,9 @@
 #     its sheet <…>.txt (KEY=value: commit, version, path, sha256…) and <…>.zip.sha256 (shasum format),
 #     and verifies the deposit. Never overwrites: a commit already deposited is refused before building.
 #   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
-#     Checks each sheet (default: every sheet in <dir>): size and sha256 of its archive, the .sha256
-#     file, then the unpacked app: codesign --verify --deep --strict, bundle id, version and build.
+#     Checks each sheet (default: every <…>-<commit12>.txt in <dir>, and an archive without its sheet
+#     fails): size and sha256 of its archive, the .sha256 file, then the unpacked app:
+#     codesign --verify --deep --strict, bundle id, version and build.
 #   scripts/treelab/package.sh --compare <archive A> <archive B>
 #     Unpacks both, counts the files identical, different and present on one side only (KEY=value),
 #     then names each of those files.
@@ -45,7 +46,15 @@ done
 if [[ "$MODE" == package ]] && ((${#ARGS[@]} > 0)); then refuse "unexpected argument ${ARGS[0]} (see --help)"; fi
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/treelab-package.XXXXXX")"
-trap 'rm -rf "$TMP_ROOT"' EXIT
+# Files of a deposit not finished yet: removed if the script stops before the sheet is in place.
+PENDING=()
+cleanup() {
+  if ((${#PENDING[@]} > 0)); then rm -f "${PENDING[@]}" 2>/dev/null || true; fi
+  rm -rf "$TMP_ROOT"
+}
+trap cleanup EXIT
+# Deposited names end with the commit's 12 hex characters (<Name>-<version>-<build>-<commit12>).
+HEX12='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 
 plist_value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
 sheet_value() { sed -n "s/^$2=//p" "$1" | head -1; }
@@ -105,14 +114,22 @@ verify_sheet() {
 }
 
 verify_mode() {
-  local sheets=("${ARGS[@]+"${ARGS[@]}"}") sheet failed=0
+  local sheets=("${ARGS[@]+"${ARGS[@]}"}") orphans=() sheet zip failed=0
   if ((${#sheets[@]} == 0)) && [[ -d "$DEST" ]]; then
-    while IFS= read -r sheet; do
-      if grep -q '^ARCHIVE=' "$sheet"; then sheets+=("$sheet"); fi
-    done < <(find "$DEST" -maxdepth 1 -type f -name '[!.]*.txt' | LC_ALL=C sort)
+    # Every deposited sheet by its name (a broken one fails, it is never skipped), and every archive
+    # whose sheet is missing.
+    while IFS= read -r sheet; do sheets+=("$sheet"); done \
+      < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.txt" | LC_ALL=C sort)
+    while IFS= read -r zip; do
+      if [[ ! -f "${zip%.zip}.txt" ]]; then orphans+=("$zip"); fi
+    done < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.zip" | LC_ALL=C sort)
   fi
-  ((${#sheets[@]} > 0)) || refuse "no sheet to verify in $DEST (pass a sheet or --dest)"
-  for sheet in "${sheets[@]}"; do verify_sheet "$sheet" || failed=$((failed + 1)); done
+  ((${#sheets[@]} + ${#orphans[@]} > 0)) || refuse "no sheet to verify in $DEST (pass a sheet or --dest)"
+  for zip in "${orphans[@]+"${orphans[@]}"}"; do
+    echo "FAIL: $zip: archive without its sheet" >&2
+    failed=$((failed + 1))
+  done
+  for sheet in "${sheets[@]+"${sheets[@]}"}"; do verify_sheet "$sheet" || failed=$((failed + 1)); done
   echo "SHEETS=${#sheets[@]}"
   echo "FAILED=$failed"
   ((failed == 0)) || exit 1
@@ -212,11 +229,13 @@ package_mode() {
   local zip="$DEST/$base.zip" sheet="$DEST/$base.txt"
   local partial="$DEST/.$base.zip.partial" sheet_partial="$DEST/.$base.txt.partial"
   echo "==> Archive: ditto -c -k --keepParent -> $zip"
-  ditto -c -k --keepParent "$app" "$partial" || { rm -f "$partial"; die "ditto failed (nothing deposited)"; }
-  local sha size builder repository
+  PENDING=("$partial" "$sheet_partial")
+  ditto -c -k --keepParent "$app" "$partial" || die "ditto failed (nothing deposited)"
+  local sha size builder checker repository
   sha="$(sha256_of "$partial")"
   size="$(stat -f %z "$partial")"
   builder="${BUILD_SCRIPT#"$ROOT"/}"
+  checker="${CHECK_IDENTITY#"$ROOT"/}"
   repository="$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#(://)[^/@]*@#\1#' || true)"
   {
     echo "# Moteur $name : archive ditto du commit $short et son empreinte."
@@ -235,14 +254,18 @@ package_mode() {
     echo "BUNDLE_ID=$bundle_id"
     echo "SIGNATURE=${signature:-unsigned}"
     echo "BUILDER=$builder"
+    echo "CHECKER=$checker"
     echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "XCODE=$(xcrun xcodebuild -version 2>/dev/null | paste -sd ' ' - || echo unknown)"
     echo "MACOS=$(sw_vers -productVersion) ($(sw_vers -buildVersion))"
   } > "$sheet_partial"
-  # Archive and fingerprint first, the sheet last: a sheet never names a half-written archive.
+  # Archive and fingerprint first, the sheet last: a sheet never names a half-written archive, and an
+  # archive never stays without its sheet (PENDING, removed on exit until the sheet is in place).
   mv "$partial" "$zip"
+  PENDING+=("$zip" "$zip.sha256")
   printf '%s  %s\n' "$sha" "$base.zip" > "$zip.sha256"
   mv "$sheet_partial" "$sheet"
+  PENDING=()
   if ! verify_sheet "$sheet"; then
     rm -f "$zip" "$zip.sha256" "$sheet"
     die "the deposit does not verify (removed)"
