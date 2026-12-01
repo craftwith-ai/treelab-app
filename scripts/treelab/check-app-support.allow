@@ -2,10 +2,14 @@
 # A logger subsystem, not a folder.
 Sources/GhosttyTerminalView.swift	private static let releaseBundleIdentifier = "com.cmuxterm.app"
 # Lane dossier-cmuxterm, lot 04 (other cmux folders: ~/.local/state/cmux, ~/Library/Logs/cmux,
-# ~/.cache/cmux, ~/.config/cmux): that batch routes them through AppBranding and removes them here.
+# ~/.cache/cmux, ~/Library/Caches/cmux, ~/.config/cmux): that batch routes them through AppBranding
+# and removes them here. A line listed twice covers two identical lines of the same file.
 CLI/CMUXCLI+SessionsList.swift	.appendingPathComponent("cmux", isDirectory: true)
 Packages/macOS/CmuxControlSocket/Sources/CmuxControlSocket/MobileTaskAttachments/MobileTaskAttachmentStore.swift	.appendingPathComponent("cmux", isDirectory: true)
 Sources/AppDelegate.swift	.appendingPathComponent("cmux", isDirectory: true)
 Sources/GhosttyCrashBreadcrumb.swift	.appendingPathComponent("cmux", isDirectory: true)
+Sources/GhosttyCrashBreadcrumb.swift	.appendingPathComponent("cmux", isDirectory: true)
+Sources/SessionPersistencePolicy+CrashStorage.swift	.appendingPathComponent("cmux", isDirectory: true)
 Sources/SessionPersistencePolicy+CrashStorage.swift	.appendingPathComponent("cmux", isDirectory: true)
 Sources/SidebarWorkspaceGroupConfigOpener.swift	.appendingPathComponent("cmux", isDirectory: true)
+Packages/macOS/CmuxSimulator/Sources/CmuxSimulatorWorker/Camera/SimulatorCameraInjectorCompiler.swift	.appendingPathComponent("cmux/SimulatorCameraInjector/\(cacheKey)")
