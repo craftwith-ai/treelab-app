@@ -75,5 +75,37 @@ for phase in crash agent; do
   VICTIM=""
 done
 
+# Session gate (agent): the engine saves its session every 8 s, so a kill -9 before the save that records Claude leaves
+# nothing to resume. The phase kills only once session-agent-running.py finds the session recorded as running.
+GATE="$(dirname "$SCRIPT")/session-agent-running.py"
+SID="0c8a52f4-1d2e-4b7a-9f00-5a1e2b3c4d5e"
+session_with() { # <terminal JSON> -> a session file shaped like the engine's, with one workspace holding that terminal
+  printf '{"version":1,"windows":[{"tabManager":{"workspaces":[{"panels":[{"id":"P","terminal":%s}]}]}}]}\n' "$1" \
+    >"$WORK/session.json"
+}
+gate_case() { # <name> <expected rc> [args...]
+  local name="$1" want="$2" got=0
+  shift 2
+  python3 "$GATE" "$@" >/dev/null 2>&1 || got=$?
+  if [[ "$got" == "$want" ]]; then pass "session gate: $name -> rc $want"; else fail "session gate: $name -> rc $got, expected $want"; fi
+}
+session_with "{\"workingDirectory\":\"/w\",\"agent\":{\"kind\":\"claude\",\"sessionId\":\"$SID\"},\"resumeBinding\":{\"kind\":\"claude\",\"checkpointId\":\"$SID\"},\"wasAgentRunning\":true}"
+gate_case "agent recorded as running" 0 "$WORK/session.json" "$SID"
+gate_case "another session id" 1 "$WORK/session.json" "ffffffff-0000-0000-0000-000000000000"
+session_with "{\"workingDirectory\":\"/w\",\"resumeBinding\":{\"kind\":\"claude\",\"checkpointId\":\"$SID\"},\"wasAgentRunning\":true}"
+gate_case "binding only, recorded as running" 0 "$WORK/session.json" "$SID"
+session_with "{\"workingDirectory\":\"/w\",\"agent\":{\"kind\":\"claude\",\"sessionId\":\"$SID\"},\"resumeBinding\":{\"kind\":\"claude\",\"checkpointId\":\"$SID\"},\"wasAgentRunning\":false}"
+gate_case "agent recorded as stopped" 1 "$WORK/session.json" "$SID"
+session_with '{"workingDirectory":"/w"}'
+gate_case "terminal saved before the agent started" 1 "$WORK/session.json" "$SID"
+gate_case "no session file" 1 "$WORK/missing.json" "$SID"
+gate_case "no session id" 2 "$WORK/session.json"
+if grep -q 'wait_for [0-9]* session_records_running "$sid"' "$SCRIPT" \
+  && [[ "$(grep -n 'session_records_running "$sid"\|kill_engine "$pid"' "$SCRIPT" | sed -n '/session_records_running/{n;p;q;}')" == *kill_engine* ]]; then
+  pass "agent: the phase waits for the recorded session before its kill"
+else
+  fail "agent: the phase does not wait for session_records_running before kill_engine"
+fi
+
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
-echo "PASS: hidden-mode-check socket and kill guards"
+echo "PASS: hidden-mode-check socket and kill guards, session gate"

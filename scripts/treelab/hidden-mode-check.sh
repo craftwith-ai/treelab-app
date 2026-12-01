@@ -27,8 +27,9 @@
 #                 folders, saved in the session file; kill -9 of the engine's pid (only when it is this app's running
 #                 sh.treelab.app); open -g -j … --hidden again: new pid, PONG, same socket, still hidden (no Dock icon,
 #                 no window, not in front), both workspaces back in their folders. Ends with the engine hidden: repeat it.
-#   agent         (after hidden) a Claude Code session started in a background terminal, no message sent; kill -9 and
-#                 the same relaunch: the restored terminal runs Claude again on the same session id, still hidden.
+#   agent         (after hidden) a Claude Code session started in a background terminal (one short prompt to haiku),
+#                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
+#                 the restored terminal runs Claude again on the same session id, still hidden.
 #   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
 #                 (no close/⌘Q in between: done by hand).
 #
@@ -52,7 +53,7 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
     hidden|reopen|open|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|crash|agent|all)
       PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
@@ -519,6 +520,7 @@ trust_folder() { # <workspace>
   return 1
 }
 has_transcript() { [[ -n "$(transcript_of "$1")" ]]; }
+session_records_running() { python3 "$ROOT/scripts/treelab/session-agent-running.py" "$SESSION_FILE" "$1"; }
 
 phase_agent() {
   socket_path >/dev/null || exit 1
@@ -550,6 +552,11 @@ phase_agent() {
   expect_presence accessory 0 || fail "agent: starting Claude showed a Dock icon or a window"
   claude_runs_on "$sid" || ok "agent: (Claude's command line does not name the session; checked after relaunch)"
   ok "agent: Claude session $sid bound to the hidden terminal, transcript written"
+  # The engine saves every 8 s, not when an agent starts: killed before that save, it has no agent to resume (contract
+  # v2 § 5). The private app's engine dies at any time; this phase checks what a recorded agent becomes.
+  wait_for 30 session_records_running "$sid" \
+    || fail "agent: the saved session does not record Claude session $sid as running within 30 s"
+  ok "agent: the saved session records Claude session $sid as running"
   kill_engine "$pid"
   wait_for 10 not_claude_on "$sid" || fail "agent: Claude session $sid still runs after the engine died"
   relaunch_hidden "$pid"
