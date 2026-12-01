@@ -82,6 +82,39 @@ else
   fail "no file list in: $(cat "$WORK/out")"
 fi
 
+# Ginkgo's settings stay in Privacy and the welcome until those screens go (lot 04, Alex's choice of 2026-12-01):
+# their names count under confidentialite and accueil, never under ginkgo, so Ginkgo can reach 0 without losing them.
+cat >"$R/Sources/GinkgoSettings.swift" <<'SWIFT'
+let listen = GinkgoListening.standard
+case .ginkgoSettings: return ok(model.ginkgo)
+private struct GinkgoStep {}
+let title = "treelab.welcome.ginkgo.title"
+GinkgoVoiceScreen(model: ginkgo)
+SWIFT
+run
+if [[ "$(line ginkgo)" == "SCREEN=ginkgo REFS=3 FILES=3" ]]; then
+  pass "Ginkgo's voice screen counts, its settings do not"
+else
+  fail "Ginkgo line with settings: '$(line ginkgo)'"
+fi
+if [[ "$(line confidentialite)" == "SCREEN=confidentialite REFS=2 FILES=1" ]]; then
+  pass "Ginkgo's listening and settings reading count under Privacy"
+else
+  fail "confidentialite line with settings: '$(line confidentialite)'"
+fi
+if [[ "$(line accueil)" == "SCREEN=accueil REFS=2 FILES=1" ]]; then
+  pass "the welcome's Ginkgo step and keys count under the welcome"
+else
+  fail "accueil line with settings: '$(line accueil)'"
+fi
+run --show ginkgo
+if grep -q "^Sources/GinkgoSettings.swift:5: GinkgoVoiceScreen" "$WORK/out" && ! grep -q "^Sources/GinkgoSettings.swift:[1-4]:" "$WORK/out"; then
+  pass "--show ginkgo names the voice screen and none of the settings"
+else
+  fail "--show ginkgo with settings: $(cat "$WORK/out")"
+fi
+rm "$R/Sources/GinkgoSettings.swift"
+
 run --zero apparence
 if [[ "$rc" == "1" ]]; then pass "--zero exits 1 while references remain"; else fail "--zero apparence exited $rc"; fi
 if grep -q "^ZERO=no apparence" "$WORK/out"; then pass "--zero names what is left"; else fail "no ZERO=no line: $(cat "$WORK/out")"; fi

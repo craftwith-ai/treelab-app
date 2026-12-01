@@ -41,14 +41,17 @@ SCREENS = {
         r"\bchoiceDigit\b", r"\bpressDigit\b", r"\bselectedRequest(?:ID)?\b", r"\bLabQuestion(?:ID)?\b",
         r"\bLanesNotice\b", r"\bRequestKind\b", r"\bsetOpenInApp\b", r"\brelaunchAll\b", r"\bdraftAnswer\b",
     ],
-    # Code names only: the word Ginkgo also appears in other screens' sentences (privacy, welcome).
+    # Code names only: the word Ginkgo also appears in other screens' sentences (privacy, welcome). Ginkgo's settings
+    # (listening, speech, quiet hours, the OpenAI key) live in Privacy and the welcome and leave with them (lot 04,
+    # Alex's choice of 2026-12-01): their names count there, never here.
     "ginkgo": [
-        r"\bGinkgo[A-Z]\w*", r"\w*TreelabGinkgo\w*", r"\btreelabGinkgo\w*", r"\bginkgo[A-Z]\w*", r"\.ginkgo\b",
-        r"treelab\.ginkgo\.",
+        r"\bGinkgo(?!(?:Listening|Speech|Preferences|Step|SettingsV11Tests)\b)[A-Z]\w*", r"\w*TreelabGinkgo\w*",
+        r"\btreelabGinkgo\w*", r"\bginkgo(?!(?:Settings|Status|Values|SettingsWritten|Text)\b)[A-Z]\w*",
+        r"(?<!AccountContract)(?<!model)(?<!account)(?<!welcome)(?<!overview)\.ginkgo\b", r"treelab\.ginkgo\.",
     ],
     "accueil": [
         r"\w*TreelabWelcome\w*", r"\bWelcomeGate\b", r"\bshowWelcome\w*", r"\bshowsWelcomeOnFirstLaunch\b",
-        r"treelab\.welcome\.",
+        r"treelab\.welcome\.", r"\bGinkgoStep\b",
     ],
     "compte": [
         r"\w*TreelabAccount\w*", r"\btreelabAccount\w*", r"\bAccount(?:BarEntry|HUD|Presentation|Text|Model|Contract|"
@@ -58,6 +61,9 @@ SCREENS = {
     "confidentialite": [
         r"\bPrivacySettingsSection\b", r"\bopenPrivacy\b", r"\bwelcomePrivacy\b", r"\bsettingsPrivacy\w*",
         r"treelab\.privacy\.",
+        # Ginkgo's settings and the OpenAI key's presence (`lab app ginkgo`, `lab ginkgo status`), shown in Privacy.
+        r"\bGinkgo(?:Listening|Speech|Preferences|SettingsV11Tests)\b",
+        r"\bginkgo(?:Settings|Status|Values|SettingsWritten|Text)\b", r"\b(?:AccountContract|model|account)\.ginkgo\b",
     ],
 }
 
