@@ -146,6 +146,20 @@ struct LabCommandTests {
         #expect(try Data(contentsOf: input).isEmpty)
     }
 
+    @Test("a lab in a folder named with spaces, $(…), backquotes, ; and quotes runs directly, never through a shell")
+    func neverAShell() async throws {
+        let tmp = try TemporaryFolder()
+        let record = tmp.url.appendingPathComponent("argv")
+        // Harmless if a shell ever reads it: any shell (quoted or not) breaks this path and lab is not found.
+        let hostile = "go on $(echo x); `echo y` \"quoted\" 'single' && z"
+        let lab = try tmp.write("\(hostile)/lab", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '\(record.path)'\necho OK\n", mode: 0o755)
+        let output = try await ProcessLabCommandRunner(executable: lab).run(.snapshot(readerPID: 42, project: nil, lane: nil))
+        #expect(output.status == 0)
+        #expect(output.standardOutput == "OK\n")
+        let recorded = try Data(contentsOf: record).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        #expect(recorded == ["app", "snapshot", "--reader", "42"])
+    }
+
     @Test("lab's refusal is read in one line")
     func refusal() {
         let output = LabCommandOutput(status: 1, standardOutput: "", standardError: "note\nlab: ERROR lab ginkgo answer is the voice of the user — nothing sent\n")
@@ -204,5 +218,13 @@ struct SourceGuardTests {
     @Test("the lanes brain keeps 0 socket")
     func brain() throws {
         #expect(try !sources("TreelabLanes").contains("socket("))
+    }
+
+    @Test("the engine's screens write no price: the offer lives in the private app")
+    func noPriceLiteral() throws {
+        let text = try sources("TreelabLanesUI")
+        for literal in ["\"39\"", "\"390\"", " 39 ", " 390 ", "39 €", "390 €", "€", "3900", "39000", "Decimal(39", "Decimal(390"] {
+            #expect(!text.contains(literal), "TreelabLanesUI: \(literal)")
+        }
     }
 }
