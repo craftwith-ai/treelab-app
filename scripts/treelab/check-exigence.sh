@@ -26,18 +26,20 @@ for file in AGENTS.md CLAUDE.md; do
     problem "$file: missing"
     continue
   fi
-  # count, line number of the first Exigence line, 1 when one sits below the first section.
-  read -r count at below < <(awk '
+  # One pass: count, line number of the first Exigence line, 1 when one sits below the first
+  # section, then that line itself (two processes per file keep the check fast).
+  { read -r count at below; IFS= read -r line || true; } < <(awk '
     /^## / && !section { section = NR }
-    /^\*\*Exigence\*\* / { count++; if (!at) at = NR; if (section) below = 1 }
-    END { print count + 0, at + 0, below + 0 }' "$file")
+    /^\*\*Exigence\*\* / { count++; if (!at) { at = NR; text = $0 } if (section) below = 1 }
+    END { print count + 0, at + 0, below + 0; print text }' "$file")
   if ((count == 0)); then
     problem "$file: no Exigence line; the product requirement of 2026-12-01 must head the file"
     continue
   fi
   ((count > 1)) && problem "$file: $count Exigence lines, want 1"
   ((below)) && problem "$file:$at: the Exigence line sits below the first section; it heads the file"
-  got="$(sed -n "${at}p" "$file" | tr -d '\n' | shasum -a 256 | cut -c1-64)"
+  got="$(printf '%s' "$line" | shasum -a 256)"
+  got="${got%% *}"
   [[ "$got" == "$WANT_SHA256" ]] \
     || problem "$file:$at: the Exigence line differs from the validated text (fingerprint $got, want $WANT_SHA256)"
 done
