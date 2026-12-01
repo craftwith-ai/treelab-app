@@ -23,7 +23,8 @@ public struct TreelabLauncherTrust: Sendable {
         public let parentProcessID: pid_t
         /// The effective user ID.
         public let userID: uid_t
-        /// The launch time in microseconds since 1970; `exec` keeps it, PID reuse changes it.
+        /// The continuous absolute launch time (`ri_proc_start_abstime`): `exec` keeps it, PID
+        /// reuse changes it, and setting the clock back cannot reorder a parent and its child.
         public let startTime: UInt64
 
         /// Creates a process record.
@@ -88,8 +89,8 @@ public struct TreelabLauncherTrust: Sendable {
     /// Whether the peer of an accepted connection runs under the trusted launcher app.
     ///
     /// Refuses when the peer's launch time was not captured at accept, or no longer matches it
-    /// (its PID was reused). Callers keep the verdict for the whole connection, so the
-    /// code-signing check runs once per connection.
+    /// before or after the walk (its PID was reused). Callers keep the verdict for the whole
+    /// connection, so the code-signing check runs once per connection.
     ///
     /// - Parameters:
     ///   - peerProcessID: The peer PID captured at accept.
@@ -101,8 +102,10 @@ public struct TreelabLauncherTrust: Sendable {
         currentStartTime: (pid_t) -> SocketPeerProcessStartTime?
     ) -> Bool {
         guard let peerProcessStartTime,
-              currentStartTime(peerProcessID) == peerProcessStartTime else { return false }
-        return admits(peerProcessID: peerProcessID)
+              currentStartTime(peerProcessID) == peerProcessStartTime,
+              admits(peerProcessID: peerProcessID) else { return false }
+        // The walk read the PID again: it must still be the process that connected.
+        return currentStartTime(peerProcessID) == peerProcessStartTime
     }
 
     /// Whether the peer, or one of its ancestors, is the trusted launcher app.
@@ -130,7 +133,10 @@ public struct TreelabLauncherTrust: Sendable {
         return false
     }
 
-    /// The kernel's record of a process via `sysctl(KERN_PROC_PID)`.
+    private static let transport = SocketTransport()
+
+    /// The kernel's record of a process: parent and user via `sysctl(KERN_PROC_PID)`, launch
+    /// time via `proc_pid_rusage` (``SocketTransport/processStartTime(of:)``).
     static func liveRecord(of processID: pid_t) -> ProcessRecord? {
         guard processID > 0 else { return nil }
         var info = kinfo_proc()
@@ -138,13 +144,12 @@ public struct TreelabLauncherTrust: Sendable {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, processID]
         guard sysctl(&mib, 4, &info, &size, nil, 0) == 0,
               size == MemoryLayout<kinfo_proc>.size,
-              info.kp_proc.p_pid == processID else { return nil }
-        let start = info.kp_proc.p_un.__p_starttime
-        guard start.tv_sec > 0 else { return nil }
+              info.kp_proc.p_pid == processID,
+              let start = transport.processStartTime(of: processID) else { return nil }
         return ProcessRecord(
             parentProcessID: info.kp_eproc.e_ppid,
             userID: info.kp_eproc.e_ucred.cr_uid,
-            startTime: UInt64(start.tv_sec) * 1_000_000 + UInt64(max(0, start.tv_usec))
+            startTime: start.absoluteTime
         )
     }
 

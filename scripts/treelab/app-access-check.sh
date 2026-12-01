@@ -6,7 +6,8 @@
 #
 #   start   launch the engine hidden in cmuxOnly (open -g -j --env CMUX_SOCKET_MODE=cmuxOnly … --hidden), as the
 #           private app does (engine contract v1); refuses if a Treelab (sh.treelab.app) already runs. Records its pid.
-#   check   against the running engine: the CLI of an ordinary shell is refused ("Access denied"); the stand-in app
+#   check   against the running engine: the CLI of an ordinary shell is refused (the engine's "Access denied" message,
+#           in any of its languages); the stand-in app
 #           gets ping -> PONG and rpc engine.status rc 0; stand-in -> bash (lab's role) -> CLI -> PONG; the impostor
 #           is refused; the ad hoc stand-in does not meet the durable requirement (codesign --verify -R); prints the
 #           median time of an admitted ping, of an impostor's refused ping and of a shell's refused ping (cost).
@@ -65,14 +66,33 @@ socket_path() {
 # Every phase talks to the engine: refuse a cmux socket before building or running anything.
 SOCKET="$(socket_path)" || exit 1
 
+# The engine answers a refused peer in the Mac's language: every translation of its access-denied message, read from
+# the engine under test (key socket.client.accessDenied of each Localizable.strings), plus upstream's English text.
+DENIED_TEXTS="$WORK/access-denied-texts"
+python3 -I - "$APP/Contents/Resources" >"$DENIED_TEXTS" <<'PY' || fail "cannot read the engine's access-denied texts"
+import glob, plistlib, sys
+texts = {"Access denied - only processes started inside cmux can connect"}
+for path in glob.glob(sys.argv[1] + "/*.lproj/Localizable.strings"):
+    with open(path, "rb") as strings:
+        value = plistlib.load(strings).get("socket.client.accessDenied")
+    if value:
+        texts.add(value)
+print("\n".join(sorted(texts)))
+PY
+
 build_tool() { # <source> <output>: compiled once per source version
   [[ -x "$2" ]] && return 0
   env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$1" -o "$2" >/dev/null || fail "cannot build $(basename "$1")"
 }
 
-PRESENCE_SRC="$ROOT/scripts/treelab/probe/app-presence.swift"
-PRESENCE="$WORK/app-presence-$(shasum -a 256 "$PRESENCE_SRC" | cut -c1-12)"
-build_tool "$PRESENCE_SRC" "$PRESENCE"
+# APP_ACCESS_CHECK_PRESENCE: a stand-in for the presence probe, for scripts/treelab/test-app-access-check.sh only.
+if [[ -n "${APP_ACCESS_CHECK_PRESENCE:-}" ]]; then
+  PRESENCE="$APP_ACCESS_CHECK_PRESENCE"
+else
+  PRESENCE_SRC="$ROOT/scripts/treelab/probe/app-presence.swift"
+  PRESENCE="$WORK/app-presence-$(shasum -a 256 "$PRESENCE_SRC" | cut -c1-12)"
+  build_tool "$PRESENCE_SRC" "$PRESENCE"
+fi
 presence() { "$PRESENCE" "$BUNDLE_ID"; }
 
 # The stand-in app: one bundle per signing identifier, signed ad hoc with that identifier.
@@ -98,7 +118,8 @@ standin_app() { # <signing identifier>: prints the bundle path
 PLIST
     /usr/bin/codesign --force -s - --identifier "$1" "$app" >/dev/null 2>&1 || fail "cannot sign the stand-in app $1"
   fi
-  /usr/bin/codesign -dv "$app" 2>&1 | grep -qx "Identifier=$1" || fail "stand-in app is not signed $1"
+  # Read first: with pipefail, `codesign | grep -q` fails whenever grep's early exit sends codesign a SIGPIPE.
+  grep -qx "Identifier=$1" <<<"$(/usr/bin/codesign -dv "$app" 2>&1)" || fail "stand-in app is not signed $1"
   echo "$app"
 }
 STANDIN="$(standin_app "$LAUNCHER_ID")/Contents/MacOS/launcher-app"
@@ -127,36 +148,45 @@ wait_for() { # <seconds> <command...>: retries until the command succeeds
   return 1
 }
 
-denied() { grep -q "Access denied" <<<"$1"; }
+denied() { grep -qF -f "$DENIED_TEXTS" <<<"$1"; }
 # The engine answers on its socket: PONG for an admitted peer, "Access denied" for a refused one.
 socket_answers() { local answer; answer="$(shell_cli ping || true)"; [[ "$answer" == "PONG" ]] || denied "$answer"; }
 socket_path_newer_than() { [[ "$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)" -gt "$1" ]]; }
 not_running() { [[ "$(presence)" == "running=0" ]]; }
-pid_now() { sed -nE 's/^pid=([0-9]+) .*/\1/p' <<<"$(presence)" | head -1; }
-# The running engine is the one at $APP, never another build (another lane's engine shares the bundle id and socket).
-engine_is_app() {
-  local pid; pid="$(pid_now)"
-  [[ -n "$pid" && "$(ps -o command= -p "$pid" 2>/dev/null)" == "$APP/Contents/MacOS/Treelab"* ]]
+# Another lane's engine shares the bundle id and the socket: aim only at a single running engine, run from $APP.
+only_engine_at_app() { # prints its pid, or returns 1
+  local line pid
+  line="$(presence)"
+  [[ "$line" != "running=0" && "$(wc -l <<<"$line" | tr -d ' ')" == "1" ]] || return 1
+  pid="$(sed -nE 's/^pid=([0-9]+) .*/\1/p' <<<"$line")"
+  [[ -n "$pid" && "$(ps -o command= -p "$pid" 2>/dev/null)" == "$APP/Contents/MacOS/Treelab"* ]] || return 1
+  echo "$pid"
+}
+# ... and, after the start phase, only at the engine it launched (pid recorded in $WORK/pid).
+bench_engine() { # prints its pid, or fails
+  local pid
+  pid="$(only_engine_at_app)" && [[ -s "$WORK/pid" && "$pid" == "$(cat "$WORK/pid")" ]] \
+    || fail "refusing: the running engine is not the one the start phase launched from $APP ($(presence))"
+  echo "$pid"
 }
 
 phase_start() {
   not_running || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
+  rm -f "$WORK/pid"
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     open -g -j --env CMUX_SOCKET_MODE=cmuxOnly "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" || fail "Treelab did not write a new socket path within 30 s"
   SOCKET="$(socket_path)" || exit 1
   wait_for 30 socket_answers || fail "Treelab does not answer on $SOCKET within 30 s"
-  local pid; pid="$(pid_now)"
-  [[ -n "$pid" ]] || fail "no running $BUNDLE_ID after the launch"
-  engine_is_app || fail "the running engine is not $APP"
+  local pid; pid="$(only_engine_at_app)" || fail "expected a single $BUNDLE_ID, run from $APP ($(presence))"
   echo "$pid" >"$WORK/pid"
   ok "engine launched hidden in cmuxOnly by open (pid $pid, socket $SOCKET)"
 }
 
 phase_check() {
   local answer
-  engine_is_app || fail "the running engine is not $APP ($(presence)): run the start phase"
+  bench_engine >/dev/null || exit 1
   answer="$(shell_cli ping || true)"
   denied "$answer" || fail "an ordinary shell was not refused (answer: $answer): is the engine in cmuxOnly?"
   ok "ordinary shell -> CLI ping: refused ($answer)"
@@ -179,7 +209,7 @@ phase_check() {
     || fail "the stand-in does not meet the ad hoc requirement either: the check above proves nothing"
   ok "the ad hoc stand-in meets the ad hoc requirement only, not the durable one (Apple anchor + team G7Z5T23RVC)"
   local cost
-  cost="$(python3 - "$STANDIN" "$IMPOSTOR" "$CLI" "$SOCKET" "$HOME" <<'PY'
+  cost="$(python3 -I - "$STANDIN" "$IMPOSTOR" "$CLI" "$SOCKET" "$HOME" <<'PY'
 import os, statistics, subprocess, sys, time
 standin, impostor, cli, socket, home = sys.argv[1:]
 env = {"HOME": home, "PATH": "/usr/bin:/bin", "CMUX_SOCKET_PATH": socket}
@@ -198,10 +228,13 @@ PY
 }
 
 phase_stop() {
-  local pid; pid="$(pid_now)"
-  [[ -n "$pid" ]] || fail "Treelab is not running"
-  engine_is_app || fail "refusing: the running engine is not $APP ($(ps -o command= -p "$pid"))"
-  local answer; answer="$(app_cli rpc engine.stop)" || fail "engine.stop sent by the stand-in app failed: $answer"
+  local pid answer status_pid
+  pid="$(bench_engine)" || exit 1
+  # The socket must lead to that engine too (another engine may have rewritten last-socket-path).
+  answer="$(app_cli rpc engine.status)" || fail "engine.status sent by the stand-in app failed: $answer"
+  status_pid="$(python3 -I -c 'import json,sys; print(json.load(sys.stdin)["pid"])' <<<"$answer" 2>/dev/null || true)"
+  [[ "$status_pid" == "$pid" ]] || fail "refusing: $SOCKET leads to engine pid '$status_pid', not the bench's $pid"
+  answer="$(app_cli rpc engine.stop)" || fail "engine.stop sent by the stand-in app failed: $answer"
   wait_for 10 not_running || fail "the engine still runs 10 s after engine.stop"
   ok "stand-in app -> rpc engine.stop: rc 0, process $pid gone"
 }

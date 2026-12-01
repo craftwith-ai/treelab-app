@@ -12,7 +12,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="${APP_ACCESS_CHECK_SCRIPT:-$HERE/app-access-check.sh}" # override: red check
 PROBE_SRC="$HERE/probe/launcher-app.swift"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/treelab-app-access-check-test.XXXXXX")"
+# Physical path: the fake engine's command line must read as the bench's normalized --app path (no `//`, no symlink).
+WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/treelab-app-access-check-test.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
 
 failures=0
@@ -59,6 +60,62 @@ if [[ ! -e "$WORK/cli-calls" ]]; then
 else
   fail "the bundled CLI ran despite a refusal: $(head -1 "$WORK/cli-calls")"
 fi
+
+# Aim: check and stop talk only to the engine the start phase launched. A throwaway home whose socket is Treelab's,
+# a fake engine process run from the app (a copy of sleep), a fake presence probe and a CLI that answers engine.status.
+mkdir -p "$WORK/home2/.local/state/treelab" "$WORK/bin2" "$WORK/tmp/treelab-app-access-check"
+echo "$WORK/home2/.local/state/treelab/treelab.sock" >"$WORK/home2/.local/state/treelab/last-socket-path"
+printf '#!/bin/sh\nprintf %%s "%s"\n' "$WORK/home2" >"$WORK/bin2/perl"
+chmod +x "$WORK/bin2/perl"
+ENGINE_APP="$WORK/Engine.app"
+fake_app "$ENGINE_APP" sh.treelab.app
+cat >"$ENGINE_APP/Contents/Resources/bin/cmux" <<CLI
+#!/bin/sh
+echo "args=\$*" >>"$WORK/engine-calls"
+case "\$*" in
+  "rpc engine.status") printf '{"pid": %s}\n' "\$(cat "$WORK/status-pid")" ;;
+  "rpc engine.stop") echo '{"stopping": true}' ;;
+esac
+CLI
+# sleep under the engine's name (a copied system binary would be killed by macOS): ps shows the engine's command line.
+bash -c 'exec -a "$0" /bin/sleep 600' "$ENGINE_APP/Contents/MacOS/Treelab" &
+ENGINE_PID=$!
+trap 'kill "$ENGINE_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+cat >"$WORK/presence" <<PRESENCE
+#!/bin/sh
+if grep -q "engine.stop" "$WORK/engine-calls" 2>/dev/null; then echo running=0; else cat "$WORK/presence-lines"; fi
+PRESENCE
+chmod +x "$WORK/presence"
+line() { echo "pid=$1 policy=accessory hidden=0 active=0 windows=0 statusitems=0"; }
+
+aim() { # <presence pids> <recorded pid> <engine.status pid> <expected rc> <message> <label> <phase>
+  local pid
+  : >"$WORK/presence-lines"
+  for pid in $1; do line "$pid" >>"$WORK/presence-lines"; done
+  echo "$2" >"$WORK/tmp/treelab-app-access-check/pid"
+  echo "$3" >"$WORK/status-pid"
+  rm -f "$WORK/engine-calls"
+  local expected="$4" message="$5" label="$6" rc=0
+  PATH="$WORK/bin2:$PATH" TMPDIR="$WORK/tmp" APP_ACCESS_CHECK_PRESENCE="$WORK/presence" \
+    bash "$SCRIPT" --app "$ENGINE_APP" "$7" >"$WORK/out" 2>&1 || rc=$?
+  if [[ "$rc" == "$expected" ]]; then pass "$label: rc $rc"; else fail "$label: rc $rc, expected $expected ($(tail -2 "$WORK/out"))"; fi
+  if grep -qE "$message" "$WORK/out"; then pass "$label: says '$message'"; else fail "$label: no '$message' ($(tail -2 "$WORK/out"))"; fi
+}
+no_stop_sent() { # <label>
+  if grep -q "engine.stop" "$WORK/engine-calls" 2>/dev/null; then fail "$1: engine.stop was sent"; else pass "$1: no engine.stop sent"; fi
+}
+
+aim "$ENGINE_PID 99999" "$ENGINE_PID" "$ENGINE_PID" 1 "refusing: the running engine is not the one" "two engines, stop" stop
+no_stop_sent "two engines, stop"
+aim "$ENGINE_PID 99999" "$ENGINE_PID" "$ENGINE_PID" 1 "refusing: the running engine is not the one" "two engines, check" check
+[[ ! -e "$WORK/engine-calls" ]] && pass "two engines, check: the CLI never ran" || fail "two engines, check: the CLI ran"
+aim "$ENGINE_PID" 12345 "$ENGINE_PID" 1 "refusing: the running engine is not the one" "not the recorded pid, stop" stop
+no_stop_sent "not the recorded pid, stop"
+aim "$ENGINE_PID" "$ENGINE_PID" 777 1 "leads to engine pid '777'" "socket leads to another engine, stop" stop
+no_stop_sent "socket leads to another engine, stop"
+aim "$ENGINE_PID" "$ENGINE_PID" "$ENGINE_PID" 0 "PASS: stop" "the bench's own engine, stop" stop
+grep -q "engine.stop" "$WORK/engine-calls" 2>/dev/null && pass "the bench's own engine: engine.stop sent" \
+  || fail "the bench's own engine: engine.stop not sent"
 
 # The stand-in app's probe, built for real.
 PROBE="$WORK/launcher-app"

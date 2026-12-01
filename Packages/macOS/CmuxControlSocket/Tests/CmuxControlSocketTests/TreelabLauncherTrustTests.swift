@@ -103,6 +103,15 @@ struct TreelabLauncherTrustTests {
         #expect(!table.trust().admits(peerProcessID: 300))
     }
 
+    @Test func stopsAtLaunchdWithoutCheckingIt() {
+        // Even a launchd that would meet the requirements is neither checked nor admitted.
+        var chain = Self.appChain()
+        chain[1] = Self.record(parent: 0, start: 1)
+        let table = ProcessTable(chain, signed: [1])
+        #expect(!table.trust().admits(peerProcessID: 300))
+        #expect(table.checks.map(\.0) == [300, 200, 100])
+    }
+
     @Test func refusesAParentYoungerThanItsChild() {
         // bash (200) started after the CLI (300): PID 200 was reused once the real parent exited.
         let table = ProcessTable(Self.appChain(bashStart: 40), signed: [100])
@@ -197,6 +206,23 @@ struct TreelabLauncherTrustTests {
         #expect(table.checks.isEmpty)
     }
 
+    @Test func anAcceptedPeerWhosePidIsReusedDuringTheWalkIsRefused() {
+        // The peer passes the check before the walk, then exits and a process under the app takes its PID.
+        let table = ProcessTable(Self.appChain(), signed: [100])
+        let accepted = SocketPeerProcessStartTime(absoluteTime: 77)
+        var reads = 0
+        let admitted = table.trust().admits(
+            peerProcessID: 300,
+            peerProcessStartTime: accepted,
+            currentStartTime: { _ in
+                reads += 1
+                return reads == 1 ? accepted : SocketPeerProcessStartTime(absoluteTime: 78)
+            }
+        )
+        #expect(!admitted)
+        #expect(reads == 2)
+    }
+
     @Test func anAcceptedPeerWithoutCapturedLaunchTimeIsRefused() {
         let table = ProcessTable(Self.appChain(), signed: [100])
         #expect(!table.trust().admits(
@@ -266,6 +292,9 @@ struct TreelabLauncherTrustTests {
         #expect(record.parentProcessID == getppid())
         #expect(record.userID == geteuid())
         #expect(record.startTime > 0)
+        // Monotonic launch time (a clock set back cannot reorder parent and child), the one the
+        // transport captures at accept.
+        #expect(record.startTime == SocketTransport().processStartTime(of: getpid())?.absoluteTime)
         let parent = try #require(TreelabLauncherTrust.liveRecord(of: getppid()))
         #expect(parent.startTime <= record.startTime)
         #expect(TreelabLauncherTrust.liveRecord(of: -1) == nil)
