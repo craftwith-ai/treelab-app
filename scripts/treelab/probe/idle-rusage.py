@@ -11,9 +11,12 @@
 
 Which processes count:
   engine    the root (Treelab's main process), its descendants whose executable lies inside the app bundle (helpers,
-            the bundled CLI), and the processes macOS holds the root responsible for (XPC services such as WebKit's).
-  terminal  every other descendant: shells and the programs they run (a Claude session costs the same in any
-            terminal, so it never counts toward the engine's budget).
+            the bundled CLI), the tools it runs itself without a terminal (git, sample, sh…: no pseudo-terminal on
+            their chain up to the root), and the processes macOS holds the root responsible for (XPC services such as
+            WebKit's).
+  terminal  every other descendant: a process on a pseudo-terminal (a terminal's shell) and everything below it, even
+            detached from it (a Claude session costs the same in any terminal, so it never counts toward the
+            engine's budget).
 CPU = user + system time, read in the kernel's time unit and converted with mach_timebase_info (Apple silicon counts
 in 1/24 MHz ticks, not nanoseconds). Between two readings a process adds its difference; a process born in between
 adds its whole time; a pid reused by another program is a new process (start time compared); a process gone before a
@@ -92,35 +95,40 @@ def bundle_of(app):
     return os.path.realpath(app).rstrip("/") + "/"
 
 
+NO_TTY = ("??", "-", "")
+
+
 def classify(processes, root, app, responsible):
-    """processes: {pid: (ppid, exe)}; responsible: {pid: responsible pid}. Returns {pid: 'engine'|'terminal'}."""
+    """processes: {pid: (ppid, exe, tty)}; responsible: {pid: responsible pid}. Returns {pid: 'engine'|'terminal'}."""
     inside = bundle_of(app)
     kinds = {}
     for pid in processes:
         if pid == root:
             kinds[pid] = "engine"
             continue
-        q, chain = pid, 0
+        q, chain, on_terminal = pid, 0, False
         while q in processes and q != root and q > 1 and chain < 64:
+            on_terminal = on_terminal or processes[q][2] not in NO_TTY
             q, chain = processes[q][0], chain + 1
         exe = processes[pid][1]
         if q == root:
             # ps names the path as launched (/var/…), the bundle is compared by its real path (/private/var/…)
-            kinds[pid] = "engine" if os.path.realpath(exe).startswith(inside) else "terminal"
+            in_bundle = os.path.realpath(exe).startswith(inside)
+            kinds[pid] = "engine" if in_bundle or not on_terminal else "terminal"
         elif responsible.get(pid) == root:
             kinds[pid] = "engine"
     return kinds
 
 
 def read_tree(system, root, app):
-    rows = subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True).stdout.splitlines()
+    rows = subprocess.run(["ps", "-axo", "pid=,ppid=,tty=,comm="], capture_output=True, text=True).stdout.splitlines()
     processes = {}
     for row in rows:
-        parts = row.split(None, 2)
-        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
-            processes[int(parts[0])] = (int(parts[1]), parts[2])
+        parts = row.split(None, 3)
+        if len(parts) == 4 and parts[0].isdigit() and parts[1].isdigit():
+            processes[int(parts[0])] = (int(parts[1]), parts[3], parts[2])
     responsible = {}
-    for pid, (ppid, _) in processes.items():
+    for pid, (ppid, _, _) in processes.items():
         if ppid == 1 and pid != root:
             responsible[pid] = system.responsibility_get_pid_responsible_for_pid(pid)
     kinds = classify(processes, root, app, responsible)
@@ -137,13 +145,15 @@ def measure(root, app, seconds, out, step):
     system = _libs()
     numer, denom = timebase(system)
     readings = []
+    # Readings at fixed times (0, step, 2 step…, the last at <seconds>): a slow reading does not shorten the window.
     started = time.monotonic()
+    due = 0.0
     while True:
+        time.sleep(max(0.0, started + due - time.monotonic()))
         readings.append({"t": time.monotonic() - started, "procs": read_tree(system, root, app)})
-        elapsed = time.monotonic() - started
-        if elapsed >= seconds or rusage(system, root) is None:
+        if due >= seconds or rusage(system, root) is None:
             break
-        time.sleep(min(step, seconds - elapsed))
+        due = min(due + step, seconds)
     document = {"root": root, "numer": numer, "denom": denom, "readings": readings}
     with open(out, "w") as f:
         json.dump(document, f)

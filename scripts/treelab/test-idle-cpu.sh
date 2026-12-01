@@ -3,8 +3,9 @@
 #   A. probe/idle-rusage.py summarize on frozen readings: the engine's CPU in percent of one core (main process,
 #      helper, XPC service born during the window, a pid reused by a new process), the terminal's programs counted
 #      apart, wakeups per second, processes gone;
-#   B. probe/idle-rusage.py measure on a live throwaway app: a child inside the bundle is the engine's, a child
-#      running a program outside it (a shell's program) is the terminal's;
+#   B. probe/idle-rusage.py measure on a live throwaway app: a child inside the bundle and a tool the engine runs
+#      itself without a terminal are the engine's; a program on a pseudo-terminal and its descendants, even detached
+#      from it, are the terminal's;
 #   C. probe/sample-causes.py on a frozen `sample` report: waiting threads use no CPU, the census and drawing
 #      frames are named, an unknown frame is counted apart;
 #   D. idle-cpu.sh --summarize on a frozen run: within (rc 0), over (rc 1), invalid when the screen was locked or
@@ -21,9 +22,13 @@ RUSAGE="$HERE/probe/idle-rusage.py"
 CAUSES="$HERE/probe/sample-causes.py"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/treelab-idle-cpu-test.XXXXXX")"
 PIDS=()
+descendants() { # <pid>: its children and theirs (ps, not pgrep: pgrep misses processes of agent shells here)
+  ps -axo pid=,ppid= | awk -v p="$1" '{kid[$2] = kid[$2] " " $1} END {n = split(kid[p], q, " ");
+    for (i = 1; i <= n; i++) { m = split(kid[q[i]], r, " "); for (j = 1; j <= m; j++) q[++n] = r[j]; print q[i] } }'
+}
 cleanup() {
   for pid in "${PIDS[@]+"${PIDS[@]}"}"; do
-    pkill -P "$pid" 2>/dev/null || true
+    descendants "$pid" | xargs kill 2>/dev/null || true
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
@@ -71,8 +76,17 @@ expect "A: 2 processes gone" is GONE 2 "$WORK/a.out"
 expect "A: heaviest engine process listed first" test "$(value ENGINE_PROC "$WORK/a.out")" == "100 1.00 Treelab"
 
 # --- B. live classification -----------------------------------------------------------------------------------
-printf '%s\n' '#include <unistd.h>' \
+# waiter fork: a child inside the bundle; exec: a child running /bin/sleep with no terminal (a tool the engine runs
+# itself, as git or sample); tty: a child on a pseudo-terminal (a terminal's shell) and its grandchild detached from
+# it (setsid), which stays the terminal's.
+printf '%s\n' '#include <unistd.h>' '#include <util.h>' \
   'int main(int argc, char **argv) {' \
+  '  int m;' \
+  '  if (argc > 1 && argv[1][0] == 116) {' \
+  '    if (forkpty(&m, 0, 0, 0) == 0) {' \
+  '      if (fork() == 0) { setsid(); execl("/bin/sleep", "sleep", "60", (char *)0); }' \
+  '      execl("/bin/sleep", "sleep", "60", (char *)0); }' \
+  '    sleep(60); return 0; }' \
   '  if (argc > 1 && fork() == 0) {' \
   '    if (argv[1][0] == 101) execl("/bin/sleep", "sleep", "60", (char *)0);' \
   '    sleep(60); return 0; }' \
@@ -90,16 +104,20 @@ fake_app() { # <name> <bundle id> [fork|exec]: <name>.app running the waiter, pi
 }
 fake_app ForkEngine dev.example.fork fork; fork_pid="$FAKE_PID"
 fake_app ExecEngine dev.example.exec exec; exec_pid="$FAKE_PID"
+fake_app TtyEngine dev.example.tty tty; tty_pid="$FAKE_PID"
 sleep 0.5
 python3 -I "$RUSAGE" measure "$fork_pid" "$WORK/ForkEngine.app" 2 "$WORK/b1.json" --step 1 >"$WORK/b1.out"
 expect "B: a child inside the bundle is the engine's (2 engine processes)" is ENGINE_PROCS 2 "$WORK/b1.out"
 expect "B: no terminal process" is TERMINAL_PROCS 0 "$WORK/b1.out"
 expect "B: 3 readings over 2 s" is READINGS 3 "$WORK/b1.out"
 python3 -I "$RUSAGE" measure "$exec_pid" "$WORK/ExecEngine.app" 2 "$WORK/b2.json" --step 1 >"$WORK/b2.out"
-expect "B: a program outside the bundle is the terminal's (1 engine, 1 terminal)" \
-  bash -c "grep -qx 'ENGINE_PROCS=1' '$WORK/b2.out' && grep -qx 'TERMINAL_PROCS=1' '$WORK/b2.out'"
+expect "B: a tool the engine runs itself, with no terminal, is the engine's (2 engine, 0 terminal)" \
+  bash -c "grep -qx 'ENGINE_PROCS=2' '$WORK/b2.out' && grep -qx 'TERMINAL_PROCS=0' '$WORK/b2.out'"
 expect "B: an idle waiter uses well under 1 % of a core" \
   python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1]) < 1 else 1)' "$(value ENGINE_CPU_PCT "$WORK/b2.out")"
+python3 -I "$RUSAGE" measure "$tty_pid" "$WORK/TtyEngine.app" 2 "$WORK/b3.json" --step 1 >"$WORK/b3.out"
+expect "B: a program on a terminal and its detached child are the terminal's (1 engine, 2 terminal)" \
+  bash -c "grep -qx 'ENGINE_PROCS=1' '$WORK/b3.out' && grep -qx 'TERMINAL_PROCS=2' '$WORK/b3.out'"
 
 # --- C. frozen sample report --------------------------------------------------------------------------------
 cat >"$WORK/sample.txt" <<'SAMPLE'
