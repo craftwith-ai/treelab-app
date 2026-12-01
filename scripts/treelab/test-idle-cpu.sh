@@ -12,7 +12,8 @@
 #      the saved session was not put back (rc 1);
 #   E. idle-cpu.sh refusals (rc 2, nothing printed on stdout, no session backup made): no case, an unknown case, no
 #      app, the user's cmux, another app, a Treelab without its CLI, a session backup left by an interrupted run, a
-#      Treelab already running.
+#      Treelab already running;
+#   F. idle-cpu.sh --agents-in: the Claude process working in the folder is found by its real path, another is not.
 # Usage: scripts/treelab/test-idle-cpu.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -229,6 +230,17 @@ sleep 0.3
 refused running "already runs:" --case hidden --app "$WORK/Treelab.app"
 # another Treelab (the user's, or a measure in progress) may be listed first: the throwaway's pid is anywhere in it
 expect "E running: names the running pid" grep -qE "already runs: .*\\b$running_pid\\b" "$WORK/running.stderr"
+
+# --- F. the Claude sessions a run started, found by their working folder ------------------------------------------
+mkdir -p "$WORK/agents-f/agent-1" "$WORK/elsewhere" "$WORK/bin"
+cp "$WORK/waiter" "$WORK/bin/claude"
+(cd "$WORK/agents-f/agent-1" && exec "$WORK/bin/claude") & inside_pid=$!; PIDS+=("$inside_pid")
+(cd "$WORK/elsewhere" && exec "$WORK/bin/claude") & outside_pid=$!; PIDS+=("$outside_pid")
+sleep 0.3
+# the folder as TMPDIR names it (/var/…/T//…), while lsof names the working folder by its real path (/private/var/…)
+"$SCRIPT" --agents-in "$WORK//agents-f" >"$WORK/f.out" 2>"$WORK/f.err"
+expect "F: the Claude process working in the run's folder is found" grep -qx "$inside_pid" "$WORK/f.out"
+expect "F: a Claude process working elsewhere is not" bash -c "! grep -qx '$outside_pid' '$WORK/f.out'"
 
 if ((failures)); then echo "test-idle-cpu: $failures failure(s)" >&2; exit 1; fi
 echo "test-idle-cpu: all passed"

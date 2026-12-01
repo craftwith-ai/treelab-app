@@ -14,6 +14,8 @@
 #   --sample-seconds  length of the `sample` run that follows the window (default 60; 0 skips it).
 #   --out           folder for the evidence (default: a new folder under $TMPDIR).
 #   --summarize     prints the summary of an earlier run's folder again, launches nothing.
+#   --agents-in DIR prints the pids of the Claude processes working in DIR (how a run finds the sessions it started),
+#                   launches nothing.
 #
 # Steps: refuses (rc 2, nothing launched, nothing moved) the user's cmux, another app, a Treelab without its CLI, a
 # Treelab already running, a locked screen for a case with a window, and a session backup left by an interrupted run.
@@ -38,7 +40,7 @@ PROBE_DIR="$ROOT/scripts/treelab/probe"
 APP="$ROOT/build/treelab/Treelab.app"
 BUNDLE_ID="sh.treelab.app"
 BUDGET_PCT=2
-CASE="" MEASURE_S=300 SAMPLE_S=60 AGENTS=5 OUT="" SUMMARIZE=""
+CASE="" MEASURE_S=300 SAMPLE_S=60 AGENTS=5 OUT="" SUMMARIZE="" AGENTS_IN=""
 CALM_MIN_S=120 CALM_MAX_S=600 CALM_PCT=70
 HOME_DIR="$(perl -e 'print((getpwuid($<))[7])')"
 STATE_DIR="$HOME_DIR/.local/state/treelab"
@@ -59,7 +61,8 @@ while [[ $# -gt 0 ]]; do
     --agents) AGENTS="${2:?--agents needs a value}"; shift 2 ;;
     --out) OUT="${2:?--out needs a value}"; shift 2 ;;
     --summarize) SUMMARIZE="${2:?--summarize needs a folder}"; shift 2 ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    --agents-in) AGENTS_IN="${2:?--agents-in needs a folder}"; shift 2 ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -88,6 +91,24 @@ summarize() {
   echo "RESULT=$result"
   [[ "$result" == "within" ]]
 }
+
+# agents_in <dir>: the pids of the Claude processes whose working folder lies in <dir>. Both sides are compared by
+# their real paths: TMPDIR names /var/…/T//…, lsof names /private/var/…/T/….
+agents_in() {
+  local dir p cwd
+  dir="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
+  ps -axo pid=,command= | awk '/claude/ && !/awk/ {print $1}' | while read -r p; do
+    cwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+    cwd="$(cd "$cwd" 2>/dev/null && pwd -P || true)"
+    if [[ -n "$cwd" && "$cwd/" == "$dir/"* ]]; then echo "$p"; fi
+  done
+  return 0
+}
+
+if [[ -n "$AGENTS_IN" ]]; then
+  agents_in "$AGENTS_IN"
+  exit 0
+fi
 
 if [[ -n "$SUMMARIZE" ]]; then
   rc=0; summarize "$SUMMARIZE" || rc=$?
@@ -272,8 +293,7 @@ if [[ "$CASE" == "agents" ]]; then
     note "agent $i: Claude session $(claude_session_of "$ws") in $dir"
   done
   sleep 10   # the last answers end
-  while read -r pid; do STARTED_AGENT_PIDS+=("$pid"); done < <(ps -axo pid=,command= | awk -v w="$WORK/agents" '/claude/ && !/awk/ {print $1}' | while read -r p; do
-    cwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"; [[ "$cwd" == "$WORK/agents/"* ]] && echo "$p"; done)
+  while read -r pid; do STARTED_AGENT_PIDS+=("$pid"); done < <(agents_in "$WORK/agents")
   record "AGENT_PROCESSES=${#STARTED_AGENT_PIDS[@]}"
 fi
 
