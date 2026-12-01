@@ -41,7 +41,8 @@
 #                 folders, saved in the session file; kill -9 of the engine's pid (only when it is this app's running
 #                 sh.treelab.app); open -g -j … --hidden again: new pid, PONG, same socket, still hidden (no Dock icon,
 #                 no window, not in front), both workspaces back in their folders. Ends with the engine hidden: repeat it.
-#   agent         (after hidden) a Claude Code session started in a background terminal (one short prompt to haiku),
+#   agent         (after hidden) a workspace an earlier run left in the agent folder is closed (forced) first; then a
+#                 Claude Code session started in a new background terminal (one short prompt to haiku),
 #                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
 #                 the restored terminal runs Claude again on the same session id, still hidden.
 #   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
@@ -67,7 +68,7 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,52p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
     hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|crash|agent|all)
       PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
@@ -78,9 +79,10 @@ done
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 
-# Absolute: the yield-open probe runs the bundled CLI from its own working directory.
+# Absolute and real (links resolved): the yield-open probe runs the bundled CLI from its own working directory, and the
+# kill guard compares the running engine's path, which macOS gives with links resolved.
 [[ -d "$APP" ]] || fail "no app at $APP"
-APP="$(cd "$APP" && pwd)"
+APP="$(cd "$APP" && pwd -P)"
 
 CLI="$APP/Contents/Resources/bin/cmux"
 [[ -x "$CLI" ]] || fail "no bundled CLI at $CLI"
@@ -88,9 +90,10 @@ id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info
 [[ "$id" == "$BUNDLE_ID" ]] || fail "refusing: $APP is '$id', not $BUNDLE_ID"
 mkdir -p "$WORK"
 
-# The presence probe, built once per source version.
+# The presence probe, built once per source version. HIDDEN_MODE_CHECK_PROBE stands in for it in the offline tests
+# (test-hidden-mode-check.sh); the kill guard still reads the process's path from ps.
 PROBE_SRC="$ROOT/scripts/treelab/probe/app-presence.swift"
-PROBE="$WORK/app-presence-$(shasum -a 256 "$PROBE_SRC" | cut -c1-12)"
+PROBE="${HIDDEN_MODE_CHECK_PROBE:-$WORK/app-presence-$(shasum -a 256 "$PROBE_SRC" | cut -c1-12)}"
 if [[ ! -x "$PROBE" ]]; then
   env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$PROBE_SRC" -o "$PROBE" >/dev/null \
     || fail "cannot build the presence probe"
@@ -511,6 +514,8 @@ guard_engine_pid() {
   [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$running" ]] \
     || fail "refusing to kill pid ${pid:-none}: not the running $BUNDLE_ID (${running:-none})"
   exe="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
+  # ps gives the path the process was started with; compare real paths, as for $APP.
+  [[ -n "$exe" ]] && exe="$(cd "$(dirname "$exe")" 2>/dev/null && pwd -P)/$(basename "$exe")"
   [[ "$exe" == "$APP/Contents/MacOS/"* ]] || fail "refusing to kill pid $pid: ${exe:-nothing} is not inside $APP"
 }
 
@@ -544,7 +549,8 @@ workspace_in() { # <dir>: creates a background workspace whose terminal starts i
     || fail "cannot create a workspace in $1"
 }
 
-kill_engine() { # <pid>: SIGKILL, then waits until no Treelab runs
+kill_engine() { # <pid>: SIGKILL (the guard checked again right before), then waits until no Treelab runs
+  guard_engine_pid "$1"
   kill -9 "$1"
   wait_for 10 not_running || fail "pid $1 still runs 10 s after kill -9"
   ok "pid $1 killed (SIGKILL): no Treelab runs"
@@ -562,6 +568,7 @@ relaunch_hidden() { # <old pid>: the private app's relaunch; checks the hidden s
   wait_for 30 socket_path_newer_than "$before" || fail "relaunch: no new socket path within 30 s"
   wait_ready
   ready="$(perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$started" "$(now_s)")"
+  perl -e 'exit($ARGV[0] <= 30 ? 0 : 1)' "$ready" || fail "relaunch: PONG ${ready} s after open, more than 30 s"
   ok "relaunch: PONG ${ready} s after open"
   sleep 3 # a late window or Dock icon would show up by now
   new="$(pid_now)"
@@ -651,12 +658,27 @@ trust_folder() { # <workspace>
 has_transcript() { [[ -n "$(transcript_of "$1")" ]]; }
 session_records_running() { python3 "$ROOT/scripts/treelab/session-agent-running.py" "$SESSION_FILE" "$1"; }
 
+# A workspace left in the agent folder by an earlier run holds the Claude it resumed: typing the command there again would
+# go to that Claude. Each run starts from a new workspace.
+close_agent_workspaces() {
+  local ws _
+  for _ in 1 2 3 4 5; do
+    ws="$(workspace_id_in "$AGENT_DIR")"
+    [[ -n "$ws" ]] || return 0
+    tl rpc workspace.close "{\"workspace_id\":\"$ws\",\"force\":true}" >/dev/null \
+      || fail "agent: cannot close the earlier agent workspace $ws"
+    ok "agent: closed the workspace $ws left in $AGENT_DIR by an earlier run"
+  done
+  fail "agent: workspaces in $AGENT_DIR remain after five closes"
+}
+
 phase_agent() {
   socket_path >/dev/null || exit 1
   local pid ws sid screen _
   pid="$(status_field pid)"
   guard_engine_pid "$pid"
   expect_presence accessory 0 || fail "agent: the engine is not hidden (run the hidden phase first)"
+  close_agent_workspaces
   workspace_in "$AGENT_DIR"
   wait_for 20 engine_has_dirs "$AGENT_DIR" || fail "agent: no workspace reports $AGENT_DIR"
   ws="$(workspace_id_in "$AGENT_DIR")"
