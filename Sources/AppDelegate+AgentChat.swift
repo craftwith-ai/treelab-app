@@ -1,5 +1,6 @@
 import AppKit
 import CMUXAgentLaunch
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 import os
@@ -343,7 +344,13 @@ extension AppDelegate {
                 // Terminal chat views deliver prompts over this app's socket.
                 "CMUX_SOCKET_PATH": TerminalController.shared.activeSocketPath(preferredPath: SocketControlSettings.socketPath()),
                 "CMUX_BUNDLED_CLI_PATH": CLIForwardingLaunchRouter.bundledCLIURL()?.path ?? "",
-            ]
+            ].merging(
+                // The brand's working folder (Treelab: ~/.local/state/treelab), where the sidecar
+                // reads the agents' hook sessions instead of a cmux folder beside it.
+                AppBranding.current.userStateDirectoryEnvironment(
+                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+                )
+            ) { current, _ in current }
         ) else {
             return AgentChatServerAvailability(isReachable: false, browserURL: agentChat.url)
         }

@@ -34,7 +34,7 @@ const SESSION_ID = /^[\w-]{8,128}$/;
 
 export interface TranscriptSourceEnv {
   home?: string;
-  /** Directory holding `<agent>-hook-sessions.json` (cmux's CMUX_AGENT_HOOK_STATE_DIR). */
+  /** Directory holding `<agent>-hook-sessions.json`: CMUX_AGENT_HOOK_STATE_DIR, else the brand's CMUX_USER_STATE_DIR (Treelab: ~/.local/state/treelab), else upstream cmux's folder. */
   hookStateDir?: string;
   /** Claude store override (cmux's CMUX_CLAUDE_HOOK_STATE_PATH). */
   claudeHookStatePath?: string;
@@ -144,7 +144,7 @@ function resolvedEnv(env: TranscriptSourceEnv): Required<TranscriptSourceEnv> {
   const nonEmpty = (v: string | undefined) => (v?.trim() ? expandHome(v.trim(), home) : undefined);
   return {
     home,
-    hookStateDir: env.hookStateDir ?? nonEmpty(process.env.CMUX_AGENT_HOOK_STATE_DIR) ?? join(home, ".cmuxterm"),
+    hookStateDir: env.hookStateDir ?? nonEmpty(process.env.CMUX_AGENT_HOOK_STATE_DIR) ?? nonEmpty(process.env.CMUX_USER_STATE_DIR) ?? join(home, ".cmuxterm"),
     claudeHookStatePath: env.claudeHookStatePath ?? nonEmpty(process.env.CMUX_CLAUDE_HOOK_STATE_PATH) ?? "",
     claudeConfigDir: env.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"),
     codexHome: env.codexHome ?? process.env.CODEX_HOME ?? join(home, ".codex"),
