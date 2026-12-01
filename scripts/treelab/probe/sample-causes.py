@@ -4,8 +4,10 @@
   sample-causes.py <sample report> [<details out>]
 
 `sample` stops every thread about once a millisecond and records its stack, blocked threads included. A stack whose
-innermost frame is a wait (mach_msg2_trap, __psynch_cvwait, kevent, read…) is a thread asleep: not CPU. Every other
-stack is active, and goes to the first cause below whose pattern names one of its frames, else to `unknown`.
+innermost frame is a wait (mach_msg2_trap, __psynch_cvwait, kevent, read…) is a thread asleep: not CPU. `read` stays
+a wait (a thread reading a pty or a pipe sleeps until bytes come); opening a file (__open) does not: it is work the
+engine asks for, path lookups and permission checks included. Every other stack is active, and goes to the first
+cause below whose pattern names one of its frames, else to `unknown`.
 
 Summary (KEY=value): TICKS (samples of the busiest thread, about the sampling count), ACTIVE_SAMPLES,
 ACTIVE_BUSY_PCT (active samples / ticks), then for each cause with active samples CAUSE_<NAME>_PCT (its share of the
@@ -25,7 +27,7 @@ WAITS = {
     "__psynch_rw_rdlock", "__psynch_rw_wrlock", "__workq_kernreturn", "__semwait_signal", "semaphore_wait_trap",
     "semaphore_timedwait_trap", "__ulock_wait", "__ulock_wait2", "kevent", "kevent64", "kevent_id", "kevent_qos",
     "__select", "__pselect", "poll", "__wait4", "__sigsuspend", "read", "__read_nocancel", "__recvfrom",
-    "__recvmsg", "__accept", "__sigwait", "start_wqthread", "thread_start", "__open", "__open_nocancel",
+    "__recvmsg", "__accept", "__sigwait", "start_wqthread", "thread_start",
 }
 
 # Causes, first match wins: (name, regular expression on a frame's function).

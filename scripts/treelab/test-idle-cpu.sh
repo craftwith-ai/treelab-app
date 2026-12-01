@@ -8,7 +8,7 @@
 #      itself without a terminal are the engine's; a program on a pseudo-terminal and its descendants, even detached
 #      from it, are the terminal's; helpers born and reaped between two readings count; classify(): a process
 #      orphaned to launchd counts for the engine only off any terminal, as a bundled helper or a system service;
-#      calibrate checks the time unit on this Mac;
+#      the screen lock is read for this user's console session only; calibrate checks the time unit on this Mac;
 #   C. probe/sample-causes.py on a frozen `sample` report: waiting threads use no CPU, opening a file is work, the
 #      census and drawing frames are named, an unknown frame is counted apart;
 #   D. idle-cpu.sh --summarize on a frozen run: within (rc 0), over (rc 1), invalid when the screen was locked
@@ -20,7 +20,8 @@
 #   F. idle-cpu.sh --agents-in: the Claude process working in the folder is found by its real path, another is not;
 #   G. idle-cpu.sh --restore, in a throwaway home: nothing to do without a backup, refused while a Treelab runs, puts
 #      the backup back into a missing session folder, never touches cmux's Application Support folder.
-# Every idle-cpu.sh call runs with IDLE_CPU_TEST_HOME: no real session file is ever read or moved.
+# Every idle-cpu.sh call runs with IDLE_CPU_TEST_HOME: no real session file is ever read or moved, and the session
+# backup an interrupted run leaves is looked for in that throwaway home only.
 # Usage: scripts/treelab/test-idle-cpu.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -187,6 +188,24 @@ print(" ".join("%d=%s" % (pid, kinds.get(pid)) for pid in sorted(processes)))
 PY
 expect "B: orphans: on a terminal or not a service -> terminal; bundled helper or system service -> engine" \
   grep -qx "100=engine 201=terminal 202=terminal 203=engine 204=engine" "$WORK/b5.out"
+# The screen lock: ioreg names the lock only while it holds, per console session; another user's lock is not ours.
+python3 -I - "$RUSAGE" >"$WORK/b6.out" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("idle_rusage", sys.argv[1])
+probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)
+me, other = 501, 502
+cases = {
+    "open": {"IOConsoleUsers": [{"kCGSSessionUserIDKey": me, "kCGSSessionOnConsoleKey": True}]},
+    "locked": {"IOConsoleUsers": [{"kCGSSessionUserIDKey": me, "CGSSessionScreenIsLocked": True}]},
+    "other": {"IOConsoleUsers": [{"kCGSSessionUserIDKey": me},
+                                 {"kCGSSessionUserIDKey": other, "CGSSessionScreenIsLocked": True}]},
+    "unnamed": {"IOConsoleUsers": [{"CGSSessionScreenIsLocked": True}]},
+    "none": {},
+}
+print(" ".join("%s=%s" % (k, probe.screen_locked_in(v, me)) for k, v in cases.items()))
+PY
+expect "B: screen lock read for this user only (open, locked, another user's lock, unnamed session, no console)" \
+  grep -qx "open=False locked=True other=False unnamed=True none=False" "$WORK/b6.out"
 expect "B: calibrate: the kernel's time unit matches getrusage on this Mac" python3 -I "$RUSAGE" calibrate
 
 # --- C. frozen sample report --------------------------------------------------------------------------------
@@ -288,7 +307,7 @@ expect "D: a run stopped before its window is invalid and says why, rc 1" \
 
 # --- E. refusals ------------------------------------------------------------------------------------------------
 export IDLE_CPU_TEST_HOME="$WORK/e-home"
-export IDLE_CPU_WORK="$WORK/idle-work"
+E_BACKUP="$IDLE_CPU_TEST_HOME/.local/state/treelab/idle-cpu-session-backup"
 refused() { # <label> <expected text> <args…>
   local label="$1" text="$2"; shift 2
   local rc=0
@@ -296,7 +315,7 @@ refused() { # <label> <expected text> <args…>
   expect "E $label: rc 2" test "$rc" -eq 2
   expect "E $label: says '$text'" grep -qF -- "$text" "$WORK/$label.stderr"
   expect "E $label: nothing on stdout, no evidence folder" bash -c "[[ ! -s '$WORK/$label.stdout' && ! -e '$WORK/out-$label' ]]"
-  expect "E $label: no session backup made" test ! -e "$IDLE_CPU_WORK/session-backup"
+  expect "E $label: no session backup made" test ! -e "$E_BACKUP"
 }
 fake_app Treelab sh.treelab.app
 printf '#!/bin/sh\nexit 0\n' >"$WORK/Treelab.app/Contents/Resources/bin/cmux"; chmod +x "$WORK/Treelab.app/Contents/Resources/bin/cmux"
@@ -309,12 +328,13 @@ refused no-app "no app at" --case hidden --app "$WORK/Missing.app"
 refused cmux "the user's cmux" --case hidden --app "$WORK/cmux.app"
 refused other "not sh.treelab.app" --case hidden --app "$WORK/Other.app"
 refused no-cli "no bundled CLI" --case hidden --app "$WORK/NoCli.app"
-mkdir -p "$IDLE_CPU_WORK/session-backup"
+mkdir -p "$E_BACKUP"
 rc=0; "$SCRIPT" --case hidden --app "$WORK/Treelab.app" >"$WORK/left.stdout" 2>"$WORK/left.stderr" || rc=$?
 expect "E left-backup: rc 2" test "$rc" -eq 2
-expect "E left-backup: names the interrupted run" grep -qF "interrupted run" "$WORK/left.stderr"
-expect "E left-backup: the backup is left untouched" test -d "$IDLE_CPU_WORK/session-backup"
-rmdir "$IDLE_CPU_WORK/session-backup"
+expect "E left-backup: names the interrupted run and --restore" \
+  bash -c "grep -qF 'interrupted run' '$WORK/left.stderr' && grep -qF -- '--restore' '$WORK/left.stderr'"
+expect "E left-backup: the backup is left untouched" test -d "$E_BACKUP"
+rmdir "$E_BACKUP"
 "$WORK/Treelab.app/Contents/MacOS/Treelab" >/dev/null 2>&1 &
 PIDS+=("$!"); running_pid=$!
 sleep 0.3
