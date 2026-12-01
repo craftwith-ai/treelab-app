@@ -12,9 +12,12 @@ device variations whose every stringUnit is non-empty. French values must use "t
 "votre" or "vos" word in a French value is reported. French spacing: a value inserted after a word is
 joined by a normal no-break space (U+00A0), never a narrow one (U+202F reads "de14"; it stays right
 inside « »), and an inserted number keeps its unit on its line (no plain space after "%lld").
+Plural metadata (scripts/localization-plurals.json): a `treelab.` entry whose key is in no catalogue is reported
+(nothing else reads an orphan, so it would stay forever and dress a future key of the same name).
 
 Usage: scripts/treelab/check-langs.py [--catalog PATH]... [--new-since REV]
-Prints MISSING=<n> FRENCH_VOUS=<n> FRENCH_SPACE=<n> LANGUAGES=<n> KEYS=<n>, one line per problem; exits 1 on any.
+Prints MISSING=<n> FRENCH_VOUS=<n> FRENCH_SPACE=<n> LANGUAGES=<n> KEYS=<n> ORPHAN_PLURALS=<n>, one line per
+problem; exits 1 on any.
 """
 import argparse
 import json
@@ -26,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = ROOT / "Resources/Localizable.xcstrings"
 DEFAULT = ROOT / "Packages/macOS/TreelabLanes/Sources/TreelabLanesUI/Resources/Localizable.xcstrings"
+PLURALS = ROOT / "scripts/localization-plurals.json"
 VOUS = re.compile(r"\b(vous|votre|vos)\b", re.IGNORECASE)
 # A narrow no-break space before an inserted value (not right after «), or a breakable space after a number.
 FRENCH_SPACE = re.compile(r"(?<!«)\u202f%|%(?:\d+\$)?lld [^\W\d]")
@@ -69,8 +73,10 @@ def main():
     languages = sorted({lang for entry in main_catalog["strings"].values()
                         for lang in (entry.get("localizations") or {})})
     checked = []  # (catalog name, key, entry)
+    known = set(main_catalog["strings"])  # every key of every catalogue read, for the plural metadata
     for path in args.catalog or [DEFAULT]:
         strings = json.loads(path.read_text())["strings"]
+        known |= set(strings)
         name = path.name if path != DEFAULT else "TreelabLanesUI"
         for key, entry in strings.items():
             if entry.get("shouldTranslate") is False:
@@ -100,8 +106,12 @@ def main():
             if FRENCH_SPACE.search(value):
                 spacing += 1
                 print(f"french-space {catalog} {key!r}: {value!r}")
-    print(f"MISSING={missing} FRENCH_VOUS={vous} FRENCH_SPACE={spacing} LANGUAGES={len(languages)} KEYS={len(checked)}")
-    return 1 if missing or vous or spacing else 0
+    orphans = sorted(key for key in json.loads(PLURALS.read_text()) if key.startswith("treelab.") and key not in known)
+    for key in orphans:
+        print(f"orphan-plural {key!r}: in {PLURALS.name}, in no catalogue")
+    print(f"MISSING={missing} FRENCH_VOUS={vous} FRENCH_SPACE={spacing} LANGUAGES={len(languages)} KEYS={len(checked)}"
+          f" ORPHAN_PLURALS={len(orphans)}")
+    return 1 if missing or vous or spacing or orphans else 0
 
 
 if __name__ == "__main__":

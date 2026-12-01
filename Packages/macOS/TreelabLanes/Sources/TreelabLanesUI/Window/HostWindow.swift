@@ -3,8 +3,6 @@ import AppKit
 import SwiftUI
 
 extension Notification.Name {
-    /// Asks the window given as `object` to show the Feed (posted by the counter and the banner).
-    public static let treelabFeedRequested = Notification.Name("sh.treelab.lanes.feedRequested")
     /// Asks the window given as `object` to show Ginkgo's voice screen (posted by the bar entry).
     public static let treelabGinkgoRequested = Notification.Name("sh.treelab.ginkgo.screenRequested")
 }
@@ -14,11 +12,6 @@ extension Notification.Name {
 @MainActor
 final class HostWindow {
     weak var window: NSWindow?
-
-    /// Asks this window to show the Feed.
-    func requestFeed() {
-        NotificationCenter.default.post(name: .treelabFeedRequested, object: window)
-    }
 
     /// Asks this window to show Ginkgo's voice screen.
     func requestGinkgo() {

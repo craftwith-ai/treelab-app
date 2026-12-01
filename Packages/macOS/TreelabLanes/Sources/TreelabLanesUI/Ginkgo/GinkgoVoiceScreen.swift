@@ -8,20 +8,16 @@ public import TreelabGinkgo
 /// Escape closes the microphone, a second Escape goes back to the lanes.
 public struct GinkgoVoiceScreen: View {
     @Bindable private var model: GinkgoModel
-    private let onShowRequest: (GinkgoAbout) -> Void
     private var palette: HUDPalette { .current }
     private let text = GinkgoText()
     @State private var host = HostWindow()
-    /// The screen holds the keyboard focus, like the Feed: without it Escape never reaches it.
+    /// The screen holds the keyboard focus: without it Escape never reaches it.
     @FocusState private var focused: Bool
 
     /// Creates the screen.
-    /// - Parameters:
-    ///   - model: Ginkgo's model.
-    ///   - onShowRequest: "See in the Feed" on the lane Ginkgo talks about.
-    public init(model: GinkgoModel, onShowRequest: @escaping (GinkgoAbout) -> Void) {
+    /// - Parameter model: Ginkgo's model.
+    public init(model: GinkgoModel) {
         self.model = model
-        self.onShowRequest = onShowRequest
     }
 
     public var body: some View {
@@ -36,7 +32,7 @@ public struct GinkgoVoiceScreen: View {
                     VStack(alignment: .leading, spacing: 14) {
                         GinkgoMessage(model: model)
                         GinkgoConversationCard(session: model.session, wholeOnly: model.isMotionReduced, size: size)
-                        GinkgoActivity(model: model, size: size, onShowRequest: onShowRequest)
+                        GinkgoActivity(model: model, size: size)
                         GinkgoScreenFooter(model: model)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -82,17 +78,16 @@ struct GinkgoScreenHeader: View {
     let model: GinkgoModel
     private var palette: HUDPalette { .current }
     private let text = GinkgoText()
-    private let lanesText = LanesText()
 
     var body: some View {
         HStack(spacing: 20) {
             Button { model.dismissScreen() } label: {
                 HStack(spacing: 8) {
-                    Text(verbatim: "‹ \(lanesText.back)").font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.accent)
+                    Text(verbatim: "‹ \(text.back)").font(.system(size: 14, weight: .semibold)).foregroundStyle(palette.accent)
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(lanesText.back)
+            .accessibilityLabel(text.back)
             Rectangle().fill(palette.line).frame(width: 1, height: 24).accessibilityHidden(true)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(verbatim: "GINKGO").font(palette.titleFont(size: 20, weight: .bold)).tracking(3.2)
@@ -362,7 +357,6 @@ struct GinkgoLineRow: View {
 struct GinkgoActivity: View {
     let model: GinkgoModel
     let size: GinkgoScreenSize
-    let onShowRequest: (GinkgoAbout) -> Void
     private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
@@ -378,7 +372,7 @@ struct GinkgoActivity: View {
                 GinkgoDidRow(did: did)
             }
             if let about = session.about {
-                GinkgoAboutCard(about: about) { onShowRequest(about) }
+                GinkgoAboutCard(about: about)
             }
             if let close = session.pendingClose {
                 GinkgoConfirmCard(close: close, size: size) { model.cancelClose() }
@@ -414,10 +408,9 @@ struct GinkgoDidRow: View {
     }
 }
 
-/// The lane Ginkgo talks about, with a way to its request in the Feed.
+/// The lane Ginkgo talks about.
 struct GinkgoAboutCard: View {
     let about: GinkgoAbout
-    let onShow: () -> Void
     private var palette: HUDPalette { .current }
     private let text = GinkgoText()
 
@@ -429,13 +422,6 @@ struct GinkgoAboutCard: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
-            Button(action: onShow) {
-                Text(text.aboutOpen).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .hudPanel(palette, stroke: palette.lineBright, radius: palette.panelControlRadius)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .hudPanel(palette, fill: palette.card, stroke: palette.line)

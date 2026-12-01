@@ -35,14 +35,4 @@ public struct StatusCounts: Sendable, Equatable {
         case .offCounter: offCounter += 1
         }
     }
-
-    /// The sum of two counts.
-    public static func + (lhs: StatusCounts, rhs: StatusCounts) -> StatusCounts {
-        StatusCounts(
-            waitingForYou: lhs.waitingForYou + rhs.waitingForYou,
-            working: lhs.working + rhs.working,
-            stopped: lhs.stopped + rhs.stopped,
-            offCounter: lhs.offCounter + rhs.offCounter
-        )
-    }
 }
