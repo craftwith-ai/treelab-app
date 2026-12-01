@@ -14,7 +14,10 @@
 #      signature (archive and fingerprints rebuilt around it), and, by default, a broken sheet or an
 #      archive without its sheet next to a good one;
 #   F. --compare: 0 difference for the same archive, the changed file named otherwise;
-#   G. usage: --verify with no sheet in the default folder and an unknown option are refused rc 2.
+#   G. usage: --verify with no sheet in the default folder and an unknown option are refused rc 2;
+#   H. a notarized sheet (<…>-developer-id, from sign-engine.sh --deposit) is found by default and checked
+#      for its stapled ticket, Gatekeeper's verdict and its team (stand-in stapler and spctl); rc 1 on each
+#      of those failures and for a notarized archive without its sheet.
 # Usage: scripts/treelab/test-package.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -266,6 +269,64 @@ run_pkg --bogus
 check "G: unknown option rc 2 (got $RC)" test "$RC" -eq 2
 run_pkg --compare "$ZIP"
 check "G: --compare with one archive rc 2 (got $RC)" test "$RC" -eq 2
+
+# --- H. notarized sheets (sign-engine.sh --deposit) ---------------------------------------------
+cat > "$WORK/fake-stapler" <<'STUB'
+#!/usr/bin/env bash
+echo "stapler $*" >> "$STUB_LOG"
+[[ "$1" == validate ]] && exit "${FAKE_STAPLE_RC:-0}"
+exit 0
+STUB
+cat > "$WORK/fake-spctl" <<'STUB'
+#!/usr/bin/env bash
+echo "spctl $*" >> "$STUB_LOG"
+echo "${@: -1}: accepted" >&2
+echo "source=${FAKE_SPCTL_SOURCE:-Notarized Developer ID}" >&2
+exit "${FAKE_SPCTL_RC:-0}"
+STUB
+chmod +x "$WORK/fake-stapler" "$WORK/fake-spctl"
+NBASE="$BASE-developer-id"
+notarized() { # notarized <name>: a copy of the deposit plus a notarized sheet beside it
+  variant "$1"
+  cp "$VDIR/$BASE.zip" "$VDIR/$NBASE.zip"
+  cp "$VDIR/$BASE.zip.sha256" "$VDIR/$NBASE.zip.sha256"
+  sed -i '' "s/  $BASE.zip$/  $NBASE.zip/" "$VDIR/$NBASE.zip.sha256"
+  sed "s/^ARCHIVE=.*/ARCHIVE=$NBASE.zip/" "$VSHEET" > "$VDIR/$NBASE.txt"
+  printf '%s\n' "TEAM_ID=not set" "NOTARIZATION=Accepted" >> "$VDIR/$NBASE.txt"
+  NSHEET="$VDIR/$NBASE.txt"
+}
+fakes() { EXTRA=(TREELAB_STAPLER="$WORK/fake-stapler" TREELAB_SPCTL="$WORK/fake-spctl" "$@"); }
+
+notarized notarized-ok
+: > "$WORK/stub.log"
+fakes; run_pkg --verify --dest "$VDIR"
+check "H: default --verify with a notarized sheet beside rc 0 (got $RC)" test "$RC" -eq 0
+check "H: ...both sheets verified" out_has '^SHEETS=2$'
+check "H: ...stapler validate asked" grep -q '^stapler validate' "$WORK/stub.log"
+check "H: ...Gatekeeper asked" grep -q '^spctl -a -vv -t exec' "$WORK/stub.log"
+check "H: ...not for the ad hoc sheet (one Gatekeeper call)" test "$(grep -c '^spctl' "$WORK/stub.log")" -eq 1
+
+notarized notarized-gk
+fakes FAKE_SPCTL_RC=3; run_pkg --verify "$NSHEET"
+check "H: Gatekeeper refusal rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names Gatekeeper" err_has "gatekeeper"
+notarized notarized-source
+fakes "FAKE_SPCTL_SOURCE=Unnotarized Developer ID"; run_pkg --verify "$NSHEET"
+check "H: Gatekeeper source not notarized rc 1 (got $RC)" test "$RC" -eq 1
+notarized notarized-staple
+fakes FAKE_STAPLE_RC=65; run_pkg --verify "$NSHEET"
+check "H: stapler validation failure rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names the stapled ticket" err_has "stapl"
+notarized notarized-team
+set_value TEAM_ID ABCDEFGHIJ "$NSHEET"
+fakes; run_pkg --verify "$NSHEET"
+check "H: team not matching the signature rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names the team" err_has "team"
+notarized notarized-orphan
+rm -f "$NSHEET"
+fakes; run_pkg --verify --dest "$VDIR"
+check "H: default --verify with a notarized archive without its sheet rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names it" err_has "$NBASE.zip"
 
 if ((failures > 0)); then
   echo "test-package: $failures failure(s)" >&2
