@@ -25,6 +25,9 @@
 # the macOS entitlements Treelab signs with, or names a new host in the shipped code, turns this red
 # until check-entitlements.allow or check-hosts.allow says so.
 #
+# The engine speed measure's offline test (lane audit-moteur), so a change to engine-perf.py or its probe that
+# breaks the statistics, a budget verdict, a refusal or the probe's build turns this red without launching Treelab.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
@@ -52,6 +55,7 @@ TREELAB_CHECKS=(
   "python3 scripts/treelab/test-check-entitlements.py"
   "python3 scripts/treelab/check-hosts.py"
   "python3 scripts/treelab/test-check-hosts.py"
+  "python3 scripts/treelab/test-engine-perf.py"
 )
 
 cd "$ROOT"
