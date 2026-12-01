@@ -165,7 +165,7 @@ expect "B: a program on a terminal and its detached child are the terminal's (1 
 # burst: every 0.1 s a helper burns 0.15 s of CPU and is reaped, mostly between two readings 1.5 s apart (~60 %)
 fake_app BurstEngine dev.example.burst burst; burst_pid="$FAKE_PID"
 python3 -I "$RUSAGE" measure "$burst_pid" "$WORK/BurstEngine.app" 3 "$WORK/b4.json" --step 1.5 >"$WORK/b4.out"
-kill "$burst_pid" 2>/dev/null || true
+kill "$burst_pid" 2>/dev/null || true; wait "$burst_pid" 2>/dev/null || true
 expect "B: helpers born and reaped between two readings count (>= 20 % of a core; $(value ENGINE_CPU_PCT "$WORK/b4.out") %)" \
   python3 -I -c 'import sys; sys.exit(0 if float(sys.argv[1] or 0) >= 20 else 1)' "$(value ENGINE_CPU_PCT "$WORK/b4.out")"
 # Orphans (ppid 1) macOS holds the engine responsible for: a program a terminal put in the background keeps its
