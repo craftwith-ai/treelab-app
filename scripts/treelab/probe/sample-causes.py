@@ -33,6 +33,9 @@ CAUSES = [
                     r"AgentHibernation"),
     ("SESSION_SAVE", r"SessionAutosave|saveSessionSnapshot|SessionPersistence|SessionSnapshot"),
     ("MEMORY_WATCH", r"MemoryPressure|PaneMemoryGuardrail|MemoryResource"),
+    ("LANES", r"TreelabLanes|LanesService|LanesModel|SnapshotFolderReader|SnapshotFileGate|KeyValueBlockParser|"
+              r"LaneRecord"),
+    ("COMPUTER_USE", r"ComputerUse|SocketTransport\.probe"),
     ("TERMINAL", r"[Gg]hostty|^renderer\.|^termio\.|^terminal\.|TerminalSurface|TerminalController"),
     ("DRAWING", r"^CA::|CoreAnimation|^CG|SwiftUI|AttributeGraph|^AG::|NSView|NSWindow|NSDisplayCycle|"
                 r"CVDisplayLink|Metal|MTL"),

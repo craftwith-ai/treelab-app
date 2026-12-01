@@ -141,19 +141,29 @@ Call graph:
     + 500 thread_start  (in libsystem_pthread.dylib) + 8  [0x18ef9]
     +   400 read  (in libsystem_kernel.dylib) + 8  [0x18ef7]
     +   100 ???  (in Treelab) + 16  [0x1012]
+    100 Thread_4
+    + 100 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x18ef9]
+    +   60 closure #2 in LanesService.watchSnapshotFolders()  (in Treelab) + 40  [0x1020]
+    +     60 SnapshotFolderReader.read()  (in Treelab) + 88  [0x1021]
+    +       60 __getattrlist  (in libsystem_kernel.dylib) + 8  [0x18ef8]
+    +   30 closure #1 in static ComputerUseRuntimeService.send(_:)  (in Treelab) + 12  [0x1030]
+    +     30 SocketTransport.probeCommandWithPeerProcessID(_:at:)  (in Treelab) + 64  [0x1031]
+    +   10 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x18ef4]
 
 Total number in stack (recursive counted multiple times):
     1000 start  (in dyld) + 6652  [0x18eec4d7c]
 SAMPLE
 python3 -I "$CAUSES" "$WORK/sample.txt" "$WORK/c-detail.tsv" >"$WORK/c.out"
 expect "C: 1000 ticks (busiest thread)" is TICKS 1000 "$WORK/c.out"
-expect "C: 420 active samples (waits left out)" is ACTIVE_SAMPLES 420 "$WORK/c.out"
-expect "C: 42 % of a core active" is ACTIVE_CORE_PCT 42.00 "$WORK/c.out"
-expect "C: process census 71.4 % of the active samples" is CAUSE_PROCESS_CENSUS_PCT 71.4 "$WORK/c.out"
+expect "C: 510 active samples (waits left out)" is ACTIVE_SAMPLES 510 "$WORK/c.out"
+expect "C: 51 % of a core active" is ACTIVE_CORE_PCT 51.00 "$WORK/c.out"
+expect "C: process census 58.8 % of the active samples" is CAUSE_PROCESS_CENSUS_PCT 58.8 "$WORK/c.out"
 expect "C: process census 30 % of a core" is CAUSE_PROCESS_CENSUS_CORE_PCT 30.00 "$WORK/c.out"
 expect "C: drawing named" is CAUSE_DRAWING_CORE_PCT 2.00 "$WORK/c.out"
+expect "C: the lanes panel reading lab's folders named" is CAUSE_LANES_CORE_PCT 6.00 "$WORK/c.out"
+expect "C: the Computer Use socket probe named" is CAUSE_COMPUTER_USE_CORE_PCT 3.00 "$WORK/c.out"
 expect "C: unknown counted apart" is CAUSE_UNKNOWN_CORE_PCT 10.00 "$WORK/c.out"
-expect "C: 76.2 % of the active samples named" is CAUSES_NAMED_PCT 76.2 "$WORK/c.out"
+expect "C: 80.4 % of the active samples named" is CAUSES_NAMED_PCT 80.4 "$WORK/c.out"
 expect "C: details list the census leaf" grep -q $'^200\tPROCESS_CENSUS\t__sysctl$' "$WORK/c-detail.tsv"
 
 # --- D. verdict on a frozen run ------------------------------------------------------------------------------------
@@ -216,7 +226,9 @@ rmdir "$IDLE_CPU_WORK/session-backup"
 "$WORK/Treelab.app/Contents/MacOS/Treelab" >/dev/null 2>&1 &
 PIDS+=("$!"); running_pid=$!
 sleep 0.3
-refused running "already runs: $running_pid" --case hidden --app "$WORK/Treelab.app"
+refused running "already runs:" --case hidden --app "$WORK/Treelab.app"
+# another Treelab (the user's, or a measure in progress) may be listed first: the throwaway's pid is anywhere in it
+expect "E running: names the running pid" grep -qE "already runs: .*\\b$running_pid\\b" "$WORK/running.stderr"
 
 if ((failures)); then echo "test-idle-cpu: $failures failure(s)" >&2; exit 1; fi
 echo "test-idle-cpu: all passed"
