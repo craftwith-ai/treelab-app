@@ -29,9 +29,9 @@ public struct SocketControlPasswordStore: Sendable {
     private let fileURLOverride: URL?
     /// The keychain service of the legacy password entry, named by the brand
     /// (``AppBranding/socketControlKeychainService``): Treelab never reads nor deletes cmux's.
-    let legacyKeychainService: String
-    private let loadKeychainPassword: @Sendable () -> String?
-    private let deleteKeychainPassword: @Sendable () -> Bool
+    private let legacyKeychainService: String
+    private let loadKeychainPassword: @Sendable (_ service: String) -> String?
+    private let deleteKeychainPassword: @Sendable (_ service: String) -> Bool
     // FileManager is Apple-documented thread-safe for the file operations used here
     // (existence checks, directory creation, attribute writes, removal), so it is safe
     // to read from the synchronous, `nonisolated` socket-auth path without isolation.
@@ -51,14 +51,13 @@ public struct SocketControlPasswordStore: Sendable {
     ) {
         // An init body (unlike a default-argument value) may reference private statics,
         // so the real keychain accessors stay private to the type.
-        let service = branding.socketControlKeychainService
         self.init(
             environment: environment,
             fileURL: fileURL,
             fileManager: fileManager,
-            legacyKeychainService: service,
-            loadKeychainPassword: { Self.loadLegacyPasswordFromKeychain(service: service) },
-            deleteKeychainPassword: { Self.deleteLegacyPasswordFromKeychain(service: service) }
+            branding: branding,
+            loadKeychainPasswordForService: { Self.loadLegacyPasswordFromKeychain(service: $0) },
+            deleteKeychainPasswordForService: { Self.deleteLegacyPasswordFromKeychain(service: $0) }
         )
     }
 
@@ -67,23 +66,45 @@ public struct SocketControlPasswordStore: Sendable {
     ///   - environment: The process environment used to read `CMUX_SOCKET_PASSWORD`.
     ///   - fileURL: An explicit password file URL; defaults to the Application Support location.
     ///   - fileManager: The file manager used to read and write the password file; defaults to `.default`.
-    ///   - legacyKeychainService: The service the keychain accessors stand for; defaults to the running app's.
     ///   - loadKeychainPassword: Reads the legacy keychain password.
     ///   - deleteKeychainPassword: Deletes the legacy keychain entry.
     public init(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         fileURL: URL? = nil,
         fileManager: FileManager = .default,
-        legacyKeychainService: String = AppBranding.current.socketControlKeychainService,
         loadKeychainPassword: @escaping @Sendable () -> String?,
         deleteKeychainPassword: @escaping @Sendable () -> Bool
     ) {
+        self.init(
+            environment: environment,
+            fileURL: fileURL,
+            fileManager: fileManager,
+            branding: .current,
+            loadKeychainPasswordForService: { _ in loadKeychainPassword() },
+            deleteKeychainPasswordForService: { _ in deleteKeychainPassword() }
+        )
+    }
+
+    /// Creates a password store whose keychain accessors receive the service they must use,
+    /// for testing which entry the store asks for.
+    /// - Parameters:
+    ///   - branding: The brand naming the legacy keychain entry.
+    ///   - loadKeychainPasswordForService: Reads the legacy keychain password of the given service.
+    ///   - deleteKeychainPasswordForService: Deletes the legacy keychain entry of the given service.
+    init(
+        environment: [String: String],
+        fileURL: URL?,
+        fileManager: FileManager,
+        branding: AppBranding,
+        loadKeychainPasswordForService: @escaping @Sendable (_ service: String) -> String?,
+        deleteKeychainPasswordForService: @escaping @Sendable (_ service: String) -> Bool
+    ) {
         self.environment = environment
         self.fileURLOverride = fileURL
-        self.legacyKeychainService = legacyKeychainService
         self.fileManager = fileManager
-        self.loadKeychainPassword = loadKeychainPassword
-        self.deleteKeychainPassword = deleteKeychainPassword
+        self.legacyKeychainService = branding.socketControlKeychainService
+        self.loadKeychainPassword = loadKeychainPasswordForService
+        self.deleteKeychainPassword = deleteKeychainPasswordForService
     }
 
     /// The configured password from the highest-priority available source, if any.
@@ -104,7 +125,7 @@ public struct SocketControlPasswordStore: Sendable {
         // state the file holds it (the keychain entry is migrated then deleted),
         // so this read is rare; reading on demand keeps the store free of shared
         // mutable state (no lock, trivially `Sendable`).
-        return Self.normalized(loadKeychainPassword())
+        return Self.normalized(loadKeychainPassword(legacyKeychainService))
     }
 
     /// Whether a non-empty password is configured.
@@ -154,7 +175,7 @@ public struct SocketControlPasswordStore: Sendable {
             return
         }
 
-        guard let legacyPassword = Self.normalized(loadKeychainPassword()) else {
+        guard let legacyPassword = Self.normalized(loadKeychainPassword(legacyKeychainService)) else {
             defaults.set(Self.keychainMigrationVersion, forKey: Self.keychainMigrationDefaultsKey)
             return
         }
@@ -163,7 +184,7 @@ public struct SocketControlPasswordStore: Sendable {
             if try loadPassword() == nil {
                 try savePassword(legacyPassword)
             }
-            guard deleteKeychainPassword() else {
+            guard deleteKeychainPassword(legacyKeychainService) else {
                 return
             }
             defaults.set(Self.keychainMigrationVersion, forKey: Self.keychainMigrationDefaultsKey)

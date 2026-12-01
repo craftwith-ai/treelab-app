@@ -5,7 +5,8 @@
 #   B. the resume-approvals name hard-coded in Sources/ fails and is named path:line;
 #   C. the socket-control name hard-coded in CLI/ fails;
 #   D. a package source fails, even in a comment; a package test does not count;
-#   E. this repository passes.
+#   E. this repository passes;
+#   F. the base of lot 02 (4b0f4f26d) fails: its three files that hard-code the names.
 # Usage: scripts/treelab/test-check-keychain-names.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -78,6 +79,14 @@ expect_exit "D package source fails, even in a comment" 1 "$WORK/d" \
 
 # E
 expect_exit "E this repository passes" 0 "$REPO"
+
+# F
+mkdir -p "$WORK/f"
+git -C "$REPO" archive 4b0f4f26d -- CLI/cmux.swift Sources/SessionPersistence.swift \
+  Packages/macOS/CmuxSettings/Sources/CmuxSettings/SocketControl/SocketControlPasswordStore.swift \
+  | tar -x -C "$WORK/f"
+expect_exit "F base 4b0f4f26d fails" 1 "$WORK/f" "CLI/cmux.swift:3000:"
+expect_exit "F base names the resume secret" 1 "$WORK/f" "Sources/SessionPersistence.swift:1022:"
 
 if ((failures > 0)); then
   echo "$failures test(s) failed" >&2

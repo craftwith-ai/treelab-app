@@ -27,13 +27,11 @@ files() {
   return 0
 }
 
+# One grep over the whole list (a grep per file took over a minute); /dev/null keeps the
+# path:line: prefix when the list holds a single file.
+hits="$(files | sort | tr '\n' '\0' | xargs -0 grep -nE "$PATTERN" /dev/null || true)"
 found=0
-while IFS= read -r file; do
-  while IFS= read -r hit; do
-    echo "$file:$hit"
-    found=$((found + 1))
-  done < <(grep -nE "$PATTERN" "$file" || true)
-done < <(files | sort)
+[[ -n "$hits" ]] && { echo "$hits"; found="$(grep -c '' <<<"$hits")"; }
 
 if ((found > 0)); then
   echo "error: $found line(s) hard-code a cmux keychain name; read it from AppBranding" >&2
