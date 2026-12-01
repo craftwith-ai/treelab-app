@@ -3,11 +3,12 @@ public import Foundation
 /// When Treelab (the engine) shows itself. The private Treelab app launches the engine hidden
 /// (`open -g -j Treelab.app --args --hidden`) and talks to it by messages only (engine contract v1).
 ///
-/// Decided by Alex on 2026-11-30 (lot 23): hidden means no Dock icon, no menu bar icon and no window
-/// at launch; "Open the terminal" shows the window with a Dock icon while it is shown; closing it or
-/// ⌘Q only hides the terminal, and only a stop message (or the end of the macOS session) quits;
-/// "Always visible" turns the engine back into the ordinary app. Launched without `--hidden`, the
-/// engine is the app it always was, upstream's own settings included.
+/// Decided by Alex on 2026-11-30 (lot 23), then 2026-12-01 (reglages-caches lot 01: « on ne doit voir dans le dock
+/// qu'une seule application, celle qui donne accès au front »): hidden means no Dock icon and no menu bar icon, ever,
+/// and no window at launch; "Open the terminal" and "Open the settings" show their window, still without a Dock icon;
+/// closing the terminal hides it, ⌘Q hides every window, and only a stop message (or the end of the macOS session)
+/// quits; "Always visible" turns the engine back into the ordinary app. Launched without `--hidden`, the engine is the
+/// app it always was, upstream's own settings included.
 public struct EngineVisibility: Sendable, Equatable {
     /// The launch argument the private app passes to ask for a hidden launch.
     public static let hiddenLaunchArgument = "--hidden"
@@ -21,7 +22,26 @@ public struct EngineVisibility: Sendable, Equatable {
 
     public enum QuitDecision: Sendable, Equatable {
         case quit
-        case hideTerminal
+        /// Every window of the engine goes off screen (terminal, settings, any other); nothing stops.
+        case hideWindows
+    }
+
+    /// What tells a window a person sees from the engine's helpers (`isPersonWindow`).
+    public struct WindowTraits: Sendable, Equatable {
+        public var titled: Bool
+        public var normalLevel: Bool
+        public var panel: Bool
+        /// A sheet or a child window: it goes with its parent.
+        public var attached: Bool
+        public var transparent: Bool
+
+        public init(titled: Bool, normalLevel: Bool, panel: Bool, attached: Bool, transparent: Bool) {
+            self.titled = titled
+            self.normalLevel = normalLevel
+            self.panel = panel
+            self.attached = attached
+            self.transparent = transparent
+        }
     }
 
     /// What a reopen (a second `open` of the running engine, a Finder double-click) does.
@@ -84,6 +104,20 @@ public struct EngineVisibility: Sendable, Equatable {
         }
     }
 
+    /// Hidden mode with no terminal asked on screen: being hidden in macOS's sense (`open -j`, or the hide that gives
+    /// the front back) serves nothing, so the engine leaves that state without coming forward. With the terminal asked,
+    /// a hide (⌘H) is the person's: "Open the terminal" brings it back.
+    public var unhidesWithoutActivation: Bool {
+        mode == .hidden && !terminalShown
+    }
+
+    /// A window a person sees besides the terminal's (settings, About, an editor…): titled, at the normal level, not a
+    /// panel, not attached to another window, not transparent. The browser's prewarm window (borderless, transparent)
+    /// does not count.
+    public static func isPersonWindow(_ traits: WindowTraits) -> Bool {
+        traits.titled && traits.normalLevel && !traits.panel && !traits.attached && !traits.transparent
+    }
+
     /// In hidden mode, closing the last main window (its close button, or `exit` in its last shell) hides the
     /// terminal: its terminals and agents go on. Another window, say a second one opened by ⌘N, closes as usual.
     public func closeHidesTerminal(isLastMainWindow: Bool) -> Bool {
@@ -99,7 +133,7 @@ public struct EngineVisibility: Sendable, Equatable {
     /// What a quit request does. `sessionEnding` is a quit sent by macOS for a logout, restart or shutdown.
     public func quitDecision(stopRequested: Bool, sessionEnding: Bool) -> QuitDecision {
         if mode == .hidden, !stopRequested, !sessionEnding {
-            return .hideTerminal
+            return .hideWindows
         }
         return .quit
     }

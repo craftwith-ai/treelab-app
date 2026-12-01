@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Checks the engine's hidden mode (engine contract v1, lot 23) against a built Treelab, one phase at a time,
-# so a person or a computer-use tool can close the window or press ⌘Q between two phases.
+# Checks the engine's hidden mode (engine contract v1, lots 23 and reglages-caches 01) against a built Treelab, one
+# phase at a time, so a person or a computer-use tool can close a window or press ⌘Q between two phases.
+# Hidden mode never shows the engine's Dock icon, whatever is on screen (Alex, 2026-12-01: only the private app is in
+# the Dock); "Always Visible" and a launch without --hidden are the ordinary app, with its Dock icon.
 #
 #   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
 #                 ping -> PONG, rpc engine.status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
 #   reopen        a second open -g -j … --hidden of the running hidden engine: still no Dock icon, no window, same pid.
 #   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
-#                 (probe/yield-open.swift): a window on screen, the app in front, a Dock icon; records pid and terminals.
-#   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals,
+#                 (probe/yield-open.swift): a window on screen, the app in front, still no Dock icon; records pid and
+#                 terminals.
+#   settings      rpc engine.open_settings {"target":"app"} sent the same way: the settings window on screen, the app in
+#                 front, no Dock icon, the terminal left as it was; an unknown target is refused (invalid_params);
+#                 records pid and terminals.
+#   settings-upstream  upstream's `settings open app` (no focus intent) with the engine not in front: a window on
+#                 screen, the engine still not in front, no Dock icon; records pid and terminals.
+#   hidden-again  after the windows were closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals,
 #                 the front given back (the engine is no longer the active app).
 #   always        (engine not in front first) rpc engine.set_always_visible on: Dock icon, window, mode visible,
 #                 the front not taken; off: mode hidden again
@@ -15,7 +23,7 @@
 #   hidden-always with "Always Visible" stored on, launch with --hidden: Dock icon, window, mode visible
 #                 (setting restored; then stop it).
 #   focus         lab's gesture 2 (select-workspace + focus-panel) on the hidden engine: the window it brings on screen
-#                 comes with its Dock icon (engine status agrees); records pid and terminals for hidden-again.
+#                 comes without a Dock icon (engine status agrees); records pid and terminals for hidden-again.
 #   close-window  cmux close-window on the shown terminal (a socket close, no close button): no window, no Dock icon,
 #                 same pid, engine status terminal_shown and dock_icon false, the front given back.
 #   exit-shell    `exit` typed in the only shell of the shown terminal: hidden again (no window, no Dock icon, same pid,
@@ -41,8 +49,9 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
-    hidden|reopen|open|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all) PHASE="$1"; shift ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    hidden|reopen|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all)
+      PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -91,12 +100,12 @@ if [[ ! -x "$YIELD_APP/Contents/MacOS/yield-open" ]]; then
 PLIST
 fi
 
-open_terminal_from_front() { # prints the engine's answer; fails unless the CLI returned 0
+message_from_front() { # [method [params]]: prints the engine's answer; fails unless the CLI returned 0
   local answer_file="$WORK/open-answer" rc socket
   socket="$(socket_path)" || exit 1
   rm -f "$answer_file"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file"
+    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file" "$@"
   [[ -s "$answer_file" ]] || fail "the yield-open probe wrote no answer"
   rc="$(tail -1 "$answer_file")"
   [[ "$rc" == "rc=0" ]] || fail "yield-open probe: $rc (90: it never got the front; else the CLI's code)"
@@ -201,14 +210,54 @@ phase_reopen() {
 }
 
 phase_open() {
-  local answer; answer="$(open_terminal_from_front)" || exit 1
+  local answer; answer="$(message_from_front)" || exit 1
   [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
-  wait_for 10 expect_presence regular some active || fail "open-terminal: expected a Dock icon, a window on screen, the app in front"
-  ok "open-terminal: window on screen, app in front, Dock icon"
+  wait_for 10 expect_presence accessory some active \
+    || fail "open-terminal: expected a window on screen, the app in front and no Dock icon (accessory)"
+  ok "open-terminal: window on screen, app in front, no Dock icon"
   pid_now >"$WORK/pid"
   terminals >"$WORK/terminals"
-  [[ "$(status_field dock_icon)" == "true" ]] || fail "engine status: dock_icon is not true while shown"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false while shown"
   ok "recorded pid $(cat "$WORK/pid") and terminals $(cat "$WORK/terminals")"
+}
+
+phase_settings() {
+  local pid terminal_before answer err; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "settings: the engine is not in hidden mode"
+  terminal_before="$(status_field terminal_shown)"
+  err="$WORK/settings-err"
+  if tl rpc engine.open_settings '{"target":"no-such-section"}' >/dev/null 2>"$err"; then
+    fail "settings: an unknown target was accepted"
+  fi
+  grep -q "invalid_params" "$err" || fail "settings: an unknown target failed without invalid_params ($(head -1 "$err"))"
+  ok "settings: an unknown target is refused (invalid_params)"
+  answer="$(message_from_front engine.open_settings '{"target":"app"}')" || exit 1
+  [[ "$(json_field dock_icon <<<"$answer")" == "false" ]] || fail "open-settings answer: dock_icon is not false ($answer)"
+  wait_for 10 expect_presence accessory some active \
+    || fail "open-settings: expected a window on screen, the app in front and no Dock icon (accessory)"
+  [[ "$(pid_now)" == "$pid" ]] || fail "open-settings: the engine was restarted (pid $(pid_now), was $pid)"
+  [[ "$(status_field terminal_shown)" == "$terminal_before" ]] \
+    || fail "open-settings: the terminal changed (terminal_shown $(status_field terminal_shown), was $terminal_before)"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false with the settings shown"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  ok "open-settings: settings on screen, app in front, no Dock icon, terminal_shown still $terminal_before (pid $pid)"
+}
+
+phase_settings_upstream() {
+  local pid; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  expect_presence accessory 0 || fail "settings-upstream: the engine is not hidden with no window before the message"
+  not_in_front || fail "settings-upstream: the engine is in front before the message, so a focus theft cannot be measured"
+  tl settings open app >/dev/null || fail "settings open app failed"
+  wait_for 10 expect_presence accessory some || fail "settings-upstream: expected a window on screen and no Dock icon"
+  sleep 1 # a late activation would show by now
+  not_in_front || fail "settings-upstream: upstream's settings open took the front (no focus intent)"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false with the settings shown"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  ok "settings-upstream: settings on screen behind the front app, no Dock icon (pid $pid)"
 }
 
 phase_hidden_again() {
@@ -284,18 +333,18 @@ phase_focus() {
   if expect_presence accessory 0; then
     fail "focus: lab's gesture showed nothing (the window stays hidden)"
   fi
-  wait_for 10 expect_presence regular some || fail "focus: a window is on screen without its Dock icon"
-  [[ "$(status_field terminal_shown)" == "true" && "$(status_field dock_icon)" == "true" ]] \
+  wait_for 10 expect_presence accessory some || fail "focus: expected a window on screen and no Dock icon (accessory)"
+  [[ "$(status_field terminal_shown)" == "true" && "$(status_field dock_icon)" == "false" ]] \
     || fail "focus: engine status disagrees (terminal_shown $(status_field terminal_shown), dock_icon $(status_field dock_icon))"
   pid_now >"$WORK/pid"
   terminals >"$WORK/terminals"
-  ok "focus: lab's gesture shows the window with its Dock icon; recorded pid $(cat "$WORK/pid")"
+  ok "focus: lab's gesture shows the window without a Dock icon; recorded pid $(cat "$WORK/pid")"
 }
 
 phase_close_window() {
   local pid window; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
-  expect_presence regular some || fail "close-window: open the terminal first (open phase)"
+  expect_presence accessory some || fail "close-window: open the terminal first (open phase)"
   window="$(tl list-windows | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1)"
   [[ -n "$window" ]] || fail "close-window: no window listed"
   tl close-window --window "$window" >/dev/null || fail "close-window failed"
@@ -310,7 +359,7 @@ phase_close_window() {
 phase_exit_shell() {
   local pid shell workspace surface mark; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
-  expect_presence regular some || fail "exit-shell: open the terminal first (open phase)"
+  expect_presence accessory some || fail "exit-shell: open the terminal first (open phase)"
   shell="$(only_shell)" || fail "exit-shell: needs the engine's single workspace and terminal (see tree --all)"
   read -r workspace surface <<<"$shell"
   tl send --workspace "$workspace" --surface "$surface" "exit" >/dev/null || fail "send exit failed"
@@ -357,6 +406,8 @@ case "$PHASE" in
   hidden) phase_hidden ;;
   reopen) phase_reopen ;;
   open) phase_open ;;
+  settings) phase_settings ;;
+  settings-upstream) phase_settings_upstream ;;
   hidden-again) phase_hidden_again ;;
   focus) phase_focus ;;
   close-window) phase_close_window ;;

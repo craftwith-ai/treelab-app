@@ -29,11 +29,12 @@ struct EngineVisibilityTests {
         #expect(EngineVisibility.alwaysVisibleDefaultsKey == "treelabEngineAlwaysVisible")
     }
 
-    /// Every combination of the four inputs, against the rules decided by Alex on 2026-11-30, written here
-    /// independently of the type: hidden = launched hidden and not always visible; hidden shows no menu bar icon,
-    /// a Dock icon only while the terminal is shown, and closing the last main window hides it (another window, say a
-    /// second one opened by ⌘N, closes as upstream closes it); otherwise upstream's behavior is untouched (Dock icon
-    /// unless "menu bar only", menu bar icon per upstream settings).
+    /// Every combination of the inputs, against the rules decided by Alex (2026-11-30, then 2026-12-01: « on ne doit
+    /// voir dans le dock qu'une seule application, celle qui donne accès au front »), written here independently of the
+    /// type: hidden = launched hidden and not always visible; hidden shows no menu bar icon and **never** a Dock icon,
+    /// terminal shown or not; with nothing asked on screen it leaves macOS's "hidden app" state without coming forward;
+    /// closing the last main window hides it (another window, say a second one opened by ⌘N, closes as upstream closes
+    /// it); otherwise upstream's behavior is untouched (Dock icon unless "menu bar only", menu bar icon per upstream).
     @Test("every input combination follows the decided rules", arguments: 0..<32)
     func table(_ index: Int) {
         let launchedHidden = index & 1 != 0
@@ -51,21 +52,25 @@ struct EngineVisibilityTests {
         let hidden = launchedHidden && !alwaysVisible
         #expect(visibility.mode == (hidden ? .hidden : .visible))
         if hidden {
-            #expect(visibility.showsDockIcon == terminalShown)
+            #expect(!visibility.showsDockIcon, "hidden: only the private app is in the Dock")
+            #expect(visibility.unhidesWithoutActivation == !terminalShown)
             #expect(!visibility.showsMenuBarIcon)
             #expect(visibility.closeHidesTerminal(isLastMainWindow: true))
         } else {
             #expect(visibility.showsDockIcon == !menuBarOnly)
+            #expect(!visibility.unhidesWithoutActivation, "visible: macOS's hide (⌘H) is the person's")
             #expect(visibility.showsMenuBarIcon == (menuBarOnly || showsMenuBarExtra))
             #expect(!visibility.closeHidesTerminal(isLastMainWindow: true))
         }
         #expect(!visibility.closeHidesTerminal(isLastMainWindow: false), "another window closes as upstream closes it")
     }
 
-    @Test("in hidden mode ⌘Q hides; a stop message or the end of the macOS session quits")
+    @Test("in hidden mode ⌘Q hides every window; a stop message or the end of the macOS session quits")
     func quitDecision() {
         let hidden = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: true)
-        #expect(hidden.quitDecision(stopRequested: false, sessionEnding: false) == .hideTerminal)
+        #expect(hidden.quitDecision(stopRequested: false, sessionEnding: false) == .hideWindows)
+        let settingsOnly = EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: false)
+        #expect(settingsOnly.quitDecision(stopRequested: false, sessionEnding: false) == .hideWindows)
         #expect(hidden.quitDecision(stopRequested: true, sessionEnding: false) == .quit)
         #expect(hidden.quitDecision(stopRequested: false, sessionEnding: true) == .quit)
 
@@ -73,6 +78,22 @@ struct EngineVisibilityTests {
         #expect(visible.quitDecision(stopRequested: false, sessionEnding: false) == .quit)
         let normal = EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: false)
         #expect(normal.quitDecision(stopRequested: false, sessionEnding: false) == .quit)
+    }
+
+    /// Hidden mode: the windows that count as "on screen for a person" besides the terminal's, for ⌘Q (they all go off
+    /// screen) and for giving the front back when the last one closes. Only a titled window at the normal level counts:
+    /// the browser's prewarm window (borderless, transparent), panels, sheets and child windows do not.
+    @Test("a window a person sees is titled, at the normal level, not a panel, not attached, not transparent",
+          arguments: 0..<32)
+    func personWindow(_ index: Int) {
+        let traits = EngineVisibility.WindowTraits(
+            titled: index & 1 != 0,
+            normalLevel: index & 2 != 0,
+            panel: index & 4 != 0,
+            attached: index & 8 != 0,
+            transparent: index & 16 != 0
+        )
+        #expect(EngineVisibility.isPersonWindow(traits) == (index == 0b00011))
     }
 
     /// A second `open` of a running engine reaches it as a reopen. Hidden with no terminal shown, a reopen that leaves
@@ -111,7 +132,9 @@ struct EngineVisibilityTests {
         #expect(mode.keepsTerminalHidden, "hidden on purpose: a terminal's own focus must not bring the window back")
 
         mode.setTerminalRequested(true)
-        #expect(mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon)
+        #expect(!mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).showsDockIcon,
+                "hidden: the terminal on screen brings no Dock icon either")
+        #expect(!mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: true).unhidesWithoutActivation)
         #expect(!mode.keepsTerminalHidden)
 
         mode.setTerminalRequested(false)
