@@ -2997,7 +2997,8 @@ private enum TopTextFormat: Equatable {
 }
 
 enum SocketPasswordResolver {
-    private static let service = "com.cmuxterm.app.socket-control"
+    // Named by the brand: the Treelab CLI never reads the password cmux left in the keychain.
+    private static let service = AppBranding.current.socketControlKeychainService
     private static let account = "local-socket-password"
 
     static func resolve(explicit: String?, socketPath: String) -> String? {

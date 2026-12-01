@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import Testing
 
@@ -120,6 +121,45 @@ import Testing
         // Second run is a no-op (migration version recorded).
         store.migrateLegacyKeychainPasswordIfNeeded(defaults: defaults)
         #expect(deleted.value == 1)
+    }
+
+    /// The launch migration reads, then deletes, the legacy keychain entry: Treelab must look
+    /// for its own name, so it never copies nor deletes the entry of a cmux beside it.
+    @Test(arguments: [
+        (AppBranding.treelab, "sh.treelab.app.socket-control"),
+        (AppBranding.cmux, "com.cmuxterm.app.socket-control"),
+    ])
+    func legacyKeychainEntryFollowsTheGivenBrand(branding: AppBranding, service: String) throws {
+        let asked = Recorder()
+        func store(_ url: URL) -> SocketControlPasswordStore {
+            SocketControlPasswordStore(
+                environment: [:],
+                fileURL: url,
+                fileManager: .default,
+                branding: branding,
+                loadKeychainPasswordForService: { asked.append("load \($0)"); return "legacy" },
+                deleteKeychainPasswordForService: { asked.append("delete \($0)"); return true }
+            )
+        }
+        let defaults = UserDefaults(suiteName: "cmux-pw-test-\(UUID().uuidString)")!
+
+        // The launch migration reads, then deletes, the brand's entry and no other.
+        store(tempFileURL()).migrateLegacyKeychainPasswordIfNeeded(defaults: defaults)
+        #expect(asked.values == ["load \(service)", "delete \(service)"])
+
+        // The lazy fallback (no environment, no file) reads the same entry.
+        asked.removeAll()
+        #expect(store(tempFileURL()).configuredPassword(allowLazyKeychainFallback: true) == "legacy")
+        #expect(asked.values == ["load \(service)"])
+    }
+
+    /// Reference-typed log of the keychain services the store asks for; see ``Counter``.
+    private final class Recorder: @unchecked Sendable {
+        // Mutated only from the single test thread (see Counter's doc comment).
+        private nonisolated(unsafe) var entries: [String] = []
+        var values: [String] { entries }
+        func append(_ entry: String) { entries.append(entry) }
+        func removeAll() { entries.removeAll() }
     }
 
     /// Reference-typed counter so the `@Sendable` keychain closures can record call counts.

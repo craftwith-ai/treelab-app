@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import CmuxSurfaceCatalogModel
 import CoreGraphics
 import CmuxBrowser
@@ -1019,7 +1020,8 @@ enum SurfaceResumeApprovalStore {
     private static let secretFileName = ".surface-resume-approval-secret"
     private static let settingsTerminalSectionKey = "terminal"
     private static let settingsRecordsKey = "resumeCommands"
-    private static let keychainService = "com.cmuxterm.app.surface-resume-approvals"
+    // Named by the brand, so Treelab never shares this entry with a cmux beside it.
+    private static let keychainService = AppBranding.current.surfaceResumeApprovalsKeychainService
     private static let keychainAccount = "hmac-secret-v1"
     private static let signingSecretCache = SurfaceResumeApprovalSigningSecretCache(
         loader: {

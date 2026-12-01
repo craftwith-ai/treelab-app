@@ -292,6 +292,22 @@ public struct AppBranding: Equatable, Sendable {
         [Self.userStateDirectoryEnvironmentKey: userStateDirectory(homeDirectory: homeDirectory).path]
     }
 
+    /// The keychain service of the secret that signs approved resume commands:
+    /// `<bundleIdentifier>.surface-resume-approvals`.
+    ///
+    /// Named after the app so Treelab never shares an entry with a cmux running beside it.
+    public var surfaceResumeApprovalsKeychainService: String {
+        "\(bundleIdentifier).surface-resume-approvals"
+    }
+
+    /// The keychain service of the legacy control-socket password: `<bundleIdentifier>.socket-control`.
+    ///
+    /// The launch migration reads this entry, copies it to the password file, then deletes it, and
+    /// the CLI reads it as a last resort; named after the app, Treelab never reaches cmux's entry.
+    public var socketControlKeychainService: String {
+        "\(bundleIdentifier).socket-control"
+    }
+
     /// The Application Support folder of this brand inside `applicationSupport`.
     public func applicationSupportDirectory(in applicationSupport: URL) -> URL {
         applicationSupport.appendingPathComponent(applicationSupportDirectoryName, isDirectory: true)

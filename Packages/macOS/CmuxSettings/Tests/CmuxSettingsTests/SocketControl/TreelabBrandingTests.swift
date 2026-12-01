@@ -177,6 +177,18 @@ import Testing
             == CmuxStateDirectory.url(homeDirectory: accountHome).path + "/cmux-501.sock")
     }
 
+    // MARK: - Keychain names
+
+    @Test func treelabNamesItsKeychainSecretsAfterItsOwnIdentifier() {
+        #expect(AppBranding.treelab.surfaceResumeApprovalsKeychainService == "sh.treelab.app.surface-resume-approvals")
+        #expect(AppBranding.treelab.socketControlKeychainService == "sh.treelab.app.socket-control")
+    }
+
+    @Test func cmuxKeepsItsUpstreamKeychainNames() {
+        #expect(AppBranding.cmux.surfaceResumeApprovalsKeychainService == "com.cmuxterm.app.surface-resume-approvals")
+        #expect(AppBranding.cmux.socketControlKeychainService == "com.cmuxterm.app.socket-control")
+    }
+
     // MARK: - Names and folders read from the brand
 
     @Test func treelabRebrandsTranslatedNamesAndCmuxKeepsThem() {
