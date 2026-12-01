@@ -21253,6 +21253,16 @@ extension AppDelegate {
         !NSApp.isHidden && mainWindowsForVisibilityController().contains { $0.isVisible }
     }
 
+    /// See `EngineVisibility.asksBeforeRecoveringAgents`: read by upstream's agent recovery before its modal alert.
+    var engineAsksBeforeRecoveringAgents: Bool {
+        let mode = EngineMode.shared
+        return EngineVisibility(
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: mode.terminalRequested || engineTerminalOnScreen
+        ).asksBeforeRecoveringAgents
+    }
+
     /// `engine.status`: what the person sees now, read from AppKit rather than from the rule.
     func engineStatusAnswer() -> [String: Any] {
         engineStatus().dictionary

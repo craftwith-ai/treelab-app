@@ -16,6 +16,34 @@ struct EngineVisibilityTests {
         #expect(!EngineVisibility.launchedHidden(arguments: ["--hidden"]), "the program path itself is not an argument")
     }
 
+    @Test("--hidden is not an open intent: a hidden launch or relaunch still restores the last session (relance-signature lot 01)")
+    func hiddenIsNotAnOpenIntent() {
+        #expect(EngineVisibility.openIntentArguments(["/A/Treelab", "--hidden"]).isEmpty)
+        #expect(EngineVisibility.openIntentArguments(["/A/Treelab", "-psn_0_12345", "--hidden"]).isEmpty)
+        #expect(EngineVisibility.openIntentArguments(["/A/Treelab"]).isEmpty)
+        #expect(EngineVisibility.openIntentArguments([]).isEmpty)
+        #expect(EngineVisibility.openIntentArguments(["/A/Treelab", "/tmp/folder", "--hidden"]) == ["/tmp/folder"])
+        #expect(
+            EngineVisibility.openIntentArguments(["/A/Treelab", "-NSQuitAlwaysKeepsWindows", "NO"])
+                == ["-NSQuitAlwaysKeepsWindows", "NO"],
+            "upstream's own rule is kept for every other argument"
+        )
+        #expect(EngineVisibility.openIntentArguments(["/A/Treelab", "--hiddenx"]) == ["--hiddenx"])
+    }
+
+    @Test(
+        "hidden with no terminal shown, the engine never asks a modal question after a death (relance-signature lot 01)",
+        arguments: 0..<8
+    )
+    func agentRecoveryQuestion(bits: Int) {
+        let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
+        let visibility = EngineVisibility(
+            launchedHidden: launchedHidden, alwaysVisible: alwaysVisible, terminalShown: terminalShown
+        )
+        let silent = launchedHidden && !alwaysVisible && !terminalShown
+        #expect(visibility.asksBeforeRecoveringAgents == !silent, "bits \(bits)")
+    }
+
     @Test("the always-visible setting is off unless stored as true")
     func alwaysVisibleSetting() throws {
         let suite = "EngineVisibilityTests.\(UUID().uuidString)"

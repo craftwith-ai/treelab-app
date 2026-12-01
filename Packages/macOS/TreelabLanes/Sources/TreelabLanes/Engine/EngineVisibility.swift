@@ -82,6 +82,13 @@ public struct EngineVisibility: Sendable, Equatable {
         arguments.dropFirst().contains(hiddenLaunchArgument)
     }
 
+    /// The launch arguments upstream reads as an explicit open intent (which skips restoring the last session): every
+    /// argument after the program path except macOS's `-psn_…` and the engine's own `--hidden`. The private app launches
+    /// and relaunches the engine with `--hidden` (contract v1 § 2, v2 § 3), and that relaunch must bring the session back.
+    public static func openIntentArguments(_ arguments: [String]) -> [String] {
+        arguments.dropFirst().filter { !$0.hasPrefix("-psn_") && $0 != hiddenLaunchArgument }
+    }
+
     public static func alwaysVisible(in defaults: UserDefaults) -> Bool {
         defaults.bool(forKey: alwaysVisibleDefaultsKey)
     }
@@ -110,6 +117,14 @@ public struct EngineVisibility: Sendable, Equatable {
     /// a hide (⌘H) is the person's: "Open the terminal" brings it back.
     public var unhidesWithoutActivation: Bool {
         mode == .hidden && !terminalShown
+    }
+
+    /// After a death, upstream asks in a modal alert whether to reopen the agent sessions the saved session did not bring
+    /// back (when its automatic resume is off). Hidden with no terminal shown, nobody is there to answer and the alert
+    /// would put an engine window on screen: the engine does not ask. Those sessions stay reachable through
+    /// `cmux session restore --session <id>` and the socket's `session.agent_recovery.*` (engine contract v2 § 5).
+    public var asksBeforeRecoveringAgents: Bool {
+        !(mode == .hidden && !terminalShown)
     }
 
     /// A window a person sees besides the terminal's (settings, About, an editor…): titled, at the normal level, not a

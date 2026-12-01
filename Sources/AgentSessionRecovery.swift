@@ -357,6 +357,8 @@ extension AppDelegate {
             restoreRecoveredAgentSessions(candidates)
             return
         }
+        // Treelab: the hidden engine has nobody to ask (relance-signature lot 01).
+        guard engineAsksBeforeRecoveringAgents else { return }
         let alert = NSAlert()
         alert.messageText = String(
             localized: "agentRecovery.alert.title",
