@@ -16,8 +16,10 @@
 #   F. --compare: 0 difference for the same archive, the changed file named otherwise;
 #   G. usage: --verify with no sheet in the default folder and an unknown option are refused rc 2;
 #   H. a notarized sheet (<…>-developer-id, from sign-engine.sh --deposit) is found by default and checked
-#      for its stapled ticket, Gatekeeper's verdict and its team (stand-in stapler and spctl); rc 1 on each
-#      of those failures and for a notarized archive without its sheet.
+#      for its stapled ticket, Gatekeeper's verdict on a quarantined copy and its team (stand-in stapler and
+#      spctl, which refuses a copy without the quarantine flag); rc 1 on each of those failures, for a notarized
+#      archive without its sheet, and for a -developer-id sheet that names the ad hoc archive or lacks
+#      NOTARIZATION.
 # Usage: scripts/treelab/test-package.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -132,6 +134,7 @@ check "B: --verify (every sheet of --dest) rc 0 (got $RC)" test "$RC" -eq 0
 [[ "$RC" -eq 0 ]] || sed 's/^/  err: /' "$WORK/err" >&2
 run_pkg --verify "$SHEET"
 check "B: --verify <sheet> rc 0 (got $RC)" test "$RC" -eq 0
+# shellcheck disable=SC2016
 check "B: shasum -a 256 -c agrees without the script" \
   bash -c 'cd "$1" && shasum -a 256 -c "$2.zip.sha256" >/dev/null' _ "$DEST" "$BASE"
 
@@ -252,6 +255,7 @@ check "E: ...names the archive without sheet" err_has "bbbbbbbbbbbb.zip"
 run_pkg --compare "$ZIP" "$ZIP"
 check "F: same archive compared rc 0 (got $RC)" test "$RC" -eq 0
 check "F: ...DIFFERENT=0" out_has '^DIFFERENT=0$'
+# shellcheck disable=SC2016
 check "F: ...ONLY_A=0 and ONLY_B=0" bash -c 'grep -qx ONLY_A=0 "$1" && grep -qx ONLY_B=0 "$1"' _ "$WORK/out"
 check "F: ...SAME = FILES_A" test "$(value SAME "$WORK/out")" = "$(value FILES_A "$WORK/out")"
 check "F: ...FILES_A counts the files" test "$(value FILES_A "$WORK/out")" -ge 4
@@ -280,6 +284,7 @@ STUB
 cat > "$WORK/fake-spctl" <<'STUB'
 #!/usr/bin/env bash
 echo "spctl $*" >> "$STUB_LOG"
+if ! xattr -p com.apple.quarantine "${@: -1}" > /dev/null 2>&1; then echo "${@: -1}: not quarantined" >&2; exit 9; fi
 echo "${@: -1}: accepted" >&2
 echo "source=${FAKE_SPCTL_SOURCE:-Notarized Developer ID}" >&2
 exit "${FAKE_SPCTL_RC:-0}"
@@ -322,6 +327,16 @@ set_value TEAM_ID ABCDEFGHIJ "$NSHEET"
 fakes; run_pkg --verify "$NSHEET"
 check "H: team not matching the signature rc 1 (got $RC)" test "$RC" -eq 1
 check "H: ...names the team" err_has "team"
+notarized notarized-adhoc-archive
+cp "$VSHEET" "$NSHEET"   # named -developer-id, but it names the ad hoc archive and promises no notarization
+fakes; run_pkg --verify --dest "$VDIR"
+check "H: a -developer-id sheet naming the ad hoc archive rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names ARCHIVE" err_has "ARCHIVE"
+notarized notarized-no-notarization
+set_value NOTARIZATION "" "$NSHEET"
+fakes; run_pkg --verify "$NSHEET"
+check "H: a -developer-id sheet without NOTARIZATION rc 1 (got $RC)" test "$RC" -eq 1
+check "H: ...names NOTARIZATION" err_has "NOTARIZATION"
 notarized notarized-orphan
 rm -f "$NSHEET"
 fakes; run_pkg --verify --dest "$VDIR"

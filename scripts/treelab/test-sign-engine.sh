@@ -4,13 +4,15 @@
 #   A. signing: rc 0, codesign --verify --deep --strict rc 0, the hardened runtime on every Mach-O,
 #      entitlements by role (app, helpers of Resources/bin and Contents/Library, none elsewhere), the Cloud
 #      system extension and Sparkle's XPC services removed, a script helper left to the bundle seal;
-#   B. refused rc 2 and the app untouched: no app, an identity missing from the keychain, an entitlement that
-#      needs a provisioning profile;
-#   C. --deposit: the delivered archive signed as is, notarized, stapled and judged by Gatekeeper; archive,
-#      .sha256, sheet and notary log deposited, the source deposit untouched, package.sh --verify rc 0 on both
-#      sheets, a second run refused rc 2;
+#   B. refused rc 2 and the app untouched: no app, an identity missing from the keychain, an identity that is
+#      not a Developer ID Application one, an entitlement that needs a provisioning profile;
+#   C. --deposit: the delivered archive signed as is, notarized, stapled and validated, judged by Gatekeeper on
+#      a quarantined copy (the stand-in spctl refuses a copy without the flag); archive, .sha256, sheet and
+#      notary log deposited, the source deposit untouched, package.sh --verify rc 0 on both sheets, a second
+#      run refused rc 2;
 #   D. --deposit rc 1 and nothing deposited: status not Accepted, issues in the notary log, Gatekeeper
-#      refusal, a stapler validation failure, a source sheet that no longer matches its archive;
+#      refusal, a stapler validation failure, a source sheet that no longer matches its archive; rc 2 when
+#      another run deposited meanwhile, its file left as it was;
 #   E. usage: --deposit without --notary-profile, an unknown option.
 # Usage: scripts/treelab/test-sign-engine.sh   (exit 0 = all pass)
 set -euo pipefail
@@ -124,6 +126,10 @@ rc=0; TREELAB_APP_ENTITLEMENTS="$WORK/bad.entitlements" "$SCRIPT" "$APP" - > /de
 check "B3 entitlement needing a profile: rc 2 (got $rc)" test "$rc" -eq 2
 check "B3 the refusal names the entitlement" grep -q keychain-access-groups "$WORK/b3.err"
 check "B3 app untouched" test -d "$APP/Contents/Library/SystemExtensions"
+rc=0; "$SCRIPT" "$APP" "Apple Development: Nobody Test (ABCDEFGHIJ)" > /dev/null 2> "$WORK/b4.err" || rc=$?
+check "B4 not a Developer ID Application identity: rc 2 (got $rc)" test "$rc" -eq 2
+check "B4 the refusal asks for a Developer ID Application identity" grep -q "Developer ID Application" "$WORK/b4.err"
+check "B4 app untouched" test -d "$APP/Contents/Library/SystemExtensions"
 
 # --- C. deposit ----------------------------------------------------------------------------------
 echo "== C. deposit"
@@ -133,6 +139,7 @@ echo "notarytool $*" >> "$STUB_LOG"
 case "$1" in
   submit)
     [[ -f "$2" ]] || exit 1
+    if [[ -n "${FAKE_PLANT:-}" ]]; then echo planted > "$FAKE_PLANT"; fi   # another run deposits meanwhile
     printf '{"id":"11111111-2222-3333-4444-555555555555","status":"%s","message":"done"}\n' "${FAKE_STATUS:-Accepted}" ;;
   log) printf '{"status":"%s","issues":%s}\n' "${FAKE_STATUS:-Accepted}" "${FAKE_ISSUES:-null}" > "${@: -1}" ;;
   *) exit 2 ;;
@@ -147,6 +154,8 @@ STUB
 cat > "$WORK/spctl" <<'STUB'
 #!/usr/bin/env bash
 echo "spctl $*" >> "$STUB_LOG"
+# Gatekeeper is asked about a download: a copy without the quarantine flag is refused here.
+if ! xattr -p com.apple.quarantine "${@: -1}" > /dev/null 2>&1; then echo "${@: -1}: not quarantined" >&2; exit 9; fi
 echo "${@: -1}: ${FAKE_SPCTL_VERDICT:-accepted}" >&2
 echo "source=${FAKE_SPCTL_SOURCE:-Notarized Developer ID}" >&2
 exit "${FAKE_SPCTL_RC:-0}"
@@ -189,7 +198,8 @@ check "C7 .sha256 matches the signed archive" \
 check "C8 notarytool: submit --wait with the profile, then log" \
   grep -q -- "submit .*--keychain-profile test-profile.*--wait" "$STUB_LOG"
 check "C8 notarytool log read" grep -q "^notarytool log 11111111-2222-3333-4444-555555555555" "$STUB_LOG"
-check "C9 stapled then validated" grep -q "^stapler staple" "$STUB_LOG"
+check "C9 stapled" grep -q "^stapler staple" "$STUB_LOG"
+check "C9 ticket validated" grep -q "^stapler validate" "$STUB_LOG"
 check "C9 Gatekeeper asked on a quarantined copy" grep -q "^spctl -a -vv -t exec" "$STUB_LOG"
 mkdir -p "$WORK/c-unpack"; ditto -x -k "$OUT.zip" "$WORK/c-unpack" 2>/dev/null || true
 check "C10 the deposited app is the signed one (runtime flag)" \
@@ -220,6 +230,12 @@ sed -i '' "s/^SHA256=.*/SHA256=$(printf '0%.0s' {1..64})/" "$dir/$BASE.txt"
 rc=0; "$SCRIPT" --deposit "$dir/$BASE.txt" - --notary-profile test-profile > /dev/null 2>&1 || rc=$?
 check "D6 source sheet not matching its archive: rc 1 (got $rc)" test "$rc" -eq 1
 check "D6 nothing deposited" nothing_left "$dir"
+dir="$WORK/d-plant"; make_source "$dir"
+rc=0; FAKE_PLANT="$dir/$BASE-developer-id.txt" "$SCRIPT" --deposit "$dir/$BASE.txt" - --notary-profile test-profile \
+  > /dev/null 2>&1 || rc=$?
+check "D7 another run deposited meanwhile: rc 2 (got $rc)" test "$rc" -eq 2
+check "D7 its file left as it was" test "$(cat "$dir/$BASE-developer-id.txt" 2>/dev/null)" == planted
+check "D7 nothing else deposited" test "$(find "$dir" -name '*developer-id*' | wc -l | tr -d ' ')" -eq 1
 
 # --- E. usage ------------------------------------------------------------------------------------
 echo "== E. usage"
