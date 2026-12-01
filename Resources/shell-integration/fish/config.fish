@@ -466,7 +466,9 @@ if test "$_cmux_integration_enabled" != 0
             set tmp_root (string trim -r -c / -- "$TMPDIR")
         end
         set -l legacy_shim_root "$tmp_root/cmux-cli-shims/$surface_component"
-        set -l shim_state "$HOME/.cmuxterm"
+        # The brand's working folder (Treelab: ~/.local/state/treelab); upstream cmux keeps ~/.cmuxterm.
+        set -l shim_state "$CMUX_USER_STATE_DIR"
+        test -n "$shim_state"; or set shim_state "$HOME/.cmuxterm" # upstream cmux, without CMUX_USER_STATE_DIR
         set -l rejected_root ""
         # An inherited root is reused only while it is still private.
         # Otherwise the shell makes its own, and skips the shim if it can't.

@@ -51,8 +51,17 @@ public struct AppBranding: Equatable, Sendable {
     /// Upstream cmux trusts no launcher app.
     public let trustedLauncherApp: TrustedLauncherApp?
     private let helpSite: HelpSite
+    private let userStateLocation: UserStateLocation
 
     private enum HelpSite: Equatable, Sendable { case cmux, treelab }
+
+    /// Where ``userStateDirectory(homeDirectory:)`` lives.
+    private enum UserStateLocation: Equatable, Sendable {
+        /// A folder directly under the home directory (upstream's `~/.cmuxterm`).
+        case homeFolder(String)
+        /// The brand's ``stateDirectory(homeDirectory:)``.
+        case stateDirectory
+    }
 
     /// A value for the light appearance and one for the dark appearance.
     public struct AppearancePair: Equatable, Sendable {
@@ -135,7 +144,8 @@ public struct AppBranding: Equatable, Sendable {
         defaultTerminalThemeNames: nil,
         creditsUpstream: false,
         trustedLauncherApp: nil,
-        helpSite: .cmux
+        helpSite: .cmux,
+        userStateLocation: .homeFolder(".cmuxterm")
     )
 
     /// The Treelab fork.
@@ -168,7 +178,9 @@ public struct AppBranding: Equatable, Sendable {
             teamIdentifier: "G7Z5T23RVC",
             acceptsAdHocSignature: true
         ),
-        helpSite: .treelab
+        helpSite: .treelab,
+        // Beside its socket, never in the user's cmux folder (lane dossier-cmuxterm, 2026-12-01).
+        userStateLocation: .stateDirectory
     )
 
     /// The About panel's line crediting upstream cmux by Manaflow under the GPL, in the app's
@@ -231,6 +243,53 @@ public struct AppBranding: Equatable, Sendable {
         homeDirectory
             .appendingPathComponent(".config", isDirectory: true)
             .appendingPathComponent(directoryName, isDirectory: true)
+    }
+
+    /// The folder of the agent and terminal working files: per-pane command shims, Claude
+    /// settings, agent session stores, the event log, automation rules and the CLI's own state.
+    ///
+    /// Upstream cmux keeps `<home>/.cmuxterm`; Treelab uses its ``stateDirectory(homeDirectory:)``
+    /// so it never writes in the folder of a cmux running beside it.
+    ///
+    /// - Parameter homeDirectory: The user's home directory (injected, never read from `HOME`).
+    /// - Returns: The folder URL; callers create it on first write.
+    public func userStateDirectory(homeDirectory: URL) -> URL {
+        switch userStateLocation {
+        case .homeFolder(let name):
+            return homeDirectory.appendingPathComponent(name, isDirectory: true)
+        case .stateDirectory:
+            return stateDirectory(homeDirectory: homeDirectory)
+        }
+    }
+
+    /// ``userStateDirectory(homeDirectory:)`` written from `~`, for messages and help
+    /// (`~/.cmuxterm`, `~/.local/state/treelab`).
+    public var userStateDirectoryDisplayPath: String {
+        switch userStateLocation {
+        case .homeFolder(let name):
+            return "~/\(name)"
+        case .stateDirectory:
+            return "~/.local/state/\(directoryName)"
+        }
+    }
+
+    /// Puts this brand's working folder in a text that names upstream's (`~/.cmuxterm`).
+    ///
+    /// Translated messages keep upstream's path in their source text; this shows the folder the
+    /// running brand really uses. Upstream cmux gets the text unchanged.
+    public func withUserStatePath(_ text: String) -> String {
+        let upstream = Self.cmux.userStateDirectoryDisplayPath
+        let own = userStateDirectoryDisplayPath
+        return own == upstream ? text : text.replacingOccurrences(of: upstream, with: own)
+    }
+
+    /// The environment variable that gives the terminal scripts (shell integrations, agent
+    /// wrappers) the working folder; they fall back to upstream's `~/.cmuxterm` without it.
+    public static let userStateDirectoryEnvironmentKey = "CMUX_USER_STATE_DIR"
+
+    /// The terminal environment entry naming ``userStateDirectory(homeDirectory:)``.
+    public func userStateDirectoryEnvironment(homeDirectory: URL) -> [String: String] {
+        [Self.userStateDirectoryEnvironmentKey: userStateDirectory(homeDirectory: homeDirectory).path]
     }
 
     /// The Application Support folder of this brand inside `applicationSupport`.

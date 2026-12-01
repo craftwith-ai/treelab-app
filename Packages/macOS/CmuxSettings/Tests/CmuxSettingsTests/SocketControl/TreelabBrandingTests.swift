@@ -64,6 +64,37 @@ import Testing
             != AppBranding.cmux.applicationSupportDirectory(in: support))
     }
 
+    // MARK: - Agent and terminal working files (upstream `~/.cmuxterm`)
+
+    @Test func treelabWorkingFilesLiveInItsStateDirectoryNotInCmuxFolder() {
+        let treelab = AppBranding.treelab.userStateDirectory(homeDirectory: home)
+
+        #expect(treelab.path == "/Users/test-user/.local/state/treelab")
+        #expect(treelab == AppBranding.treelab.stateDirectory(homeDirectory: home))
+        #expect(treelab != AppBranding.cmux.userStateDirectory(homeDirectory: home))
+        #expect(!treelab.path.contains("cmux"))
+    }
+
+    @Test func cmuxWorkingFilesKeepTheUpstreamFolder() {
+        #expect(AppBranding.cmux.userStateDirectory(homeDirectory: home).path == "/Users/test-user/.cmuxterm")
+        #expect(AppBranding.cmux.userStateDirectoryDisplayPath == "~/.cmuxterm")
+    }
+
+    @Test func treelabShowsItsOwnWorkingFolderInMessages() {
+        let upstream = "Automation is unavailable. Check ~/.cmuxterm/automations.json, then reload."
+
+        #expect(AppBranding.treelab.userStateDirectoryDisplayPath == "~/.local/state/treelab")
+        #expect(AppBranding.treelab.withUserStatePath(upstream)
+            == "Automation is unavailable. Check ~/.local/state/treelab/automations.json, then reload.")
+        #expect(AppBranding.cmux.withUserStatePath(upstream) == upstream)
+    }
+
+    @Test func treelabNamesItsWorkingFolderForTerminalScripts() {
+        #expect(AppBranding.userStateDirectoryEnvironmentKey == "CMUX_USER_STATE_DIR")
+        #expect(AppBranding.treelab.userStateDirectoryEnvironment(homeDirectory: home)
+            == ["CMUX_USER_STATE_DIR": "/Users/test-user/.local/state/treelab"])
+    }
+
     @Test func treelabIgnoresAnInheritedCmuxSocketOverride() {
         let path = SocketControlSettings.socketPath(
             environment: [

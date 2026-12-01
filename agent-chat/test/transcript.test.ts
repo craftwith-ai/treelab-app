@@ -421,6 +421,30 @@ describe("transcript sources", () => {
     return { env: { home, claudeConfigDir, codexHome }, recorded, projectDir, rollout };
   }
 
+  test("reads hook sessions from the brand's folder named by CMUX_USER_STATE_DIR", () => {
+    const { env, recorded } = fixture();
+    const brand = join(env.home, "brand-state");
+    mkdirSync(brand, { recursive: true });
+    writeFileSync(join(brand, "claude-hook-sessions.json"), JSON.stringify({
+      sessions: { "claude-brand-0001": { surfaceId: "FFFFFFFF-0000-0000-0000-000000000006", transcriptPath: recorded, updatedAt: 1 } },
+    }));
+    const prior = { hook: process.env.CMUX_AGENT_HOOK_STATE_DIR, user: process.env.CMUX_USER_STATE_DIR };
+    try {
+      delete process.env.CMUX_AGENT_HOOK_STATE_DIR;
+      process.env.CMUX_USER_STATE_DIR = brand;
+      expect(resolveSurfaceTranscript("FFFFFFFF-0000-0000-0000-000000000006", env)).toMatchObject({ sessionId: "claude-brand-0001", path: recorded });
+      expect(resolveSurfaceTranscript("AAAAAAAA-0000-0000-0000-000000000001", env)).toBeNull();
+      // The explicit hook override still wins over the brand's folder.
+      process.env.CMUX_AGENT_HOOK_STATE_DIR = join(env.home, ".cmuxterm");
+      expect(resolveSurfaceTranscript("AAAAAAAA-0000-0000-0000-000000000001", env)).toMatchObject({ sessionId: "claude-active-0001" });
+    } finally {
+      if (prior.hook === undefined) delete process.env.CMUX_AGENT_HOOK_STATE_DIR;
+      else process.env.CMUX_AGENT_HOOK_STATE_DIR = prior.hook;
+      if (prior.user === undefined) delete process.env.CMUX_USER_STATE_DIR;
+      else process.env.CMUX_USER_STATE_DIR = prior.user;
+    }
+  });
+
   test("the surface's active binding wins over newer history", () => {
     const { env, recorded } = fixture();
     const source = resolveSurfaceTranscript("aaaaaaaa-0000-0000-0000-000000000001", env);

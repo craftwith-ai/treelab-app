@@ -4,14 +4,31 @@
 # a file of the BUSL folders this fork does not ship (scripts/treelab/merge-upstream.sh keeps
 # them out). The embedded copy, CmuxConfigSchema.generated.swift, stays as upstream generated it.
 #
+# First, Treelab's own working-folder checks, so an upstream merge that brings back a
+# hard-coded ~/.cmuxterm (Swift or terminal script) turns this red: the guard on the tree, its
+# fixture test, and the Claude wrapper and shell integration tests under CMUX_USER_STATE_DIR.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
-# Exits with verify-local.py's code.
+# Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 EXCLUDED_CHECKS=(config-schema)
+TREELAB_CHECKS=(
+  "bash scripts/treelab/check-state-dir.sh"
+  "bash scripts/treelab/test-check-state-dir.sh"
+  "python3 scripts/treelab/test-wrapper-state-dir.py"
+  "python3 scripts/treelab/test-shell-state-dir.py"
+)
 
 cd "$ROOT"
+for check in "${TREELAB_CHECKS[@]}"; do
+  echo "==> treelab: $check"
+  # The checks build their own fixture environment; an inherited CMUX_* must not steer them.
+  env $(env | sed -nE 's/^(CMUX_[A-Za-z0-9_]*)=.*/-u \1/p') $check \
+    || { echo "error: treelab check failed: $check" >&2; exit 1; }
+done
+
 checks=()
 while IFS= read -r name; do
   skip=0

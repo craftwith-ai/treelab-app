@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import Darwin
 import Foundation
 
@@ -46,8 +47,9 @@ struct CodexForkSessionWatcher {
         launchedAt = Date(timeIntervalSince1970: launchTimestamp)
         let stateRoot = environment["CMUX_AGENT_HOOK_STATE_DIR"]
             .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-            ?? URL(fileURLWithPath: environment["HOME"] ?? NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent(".cmuxterm", isDirectory: true).path
+            ?? AppBranding.current.userStateDirectory(
+                homeDirectory: URL(fileURLWithPath: environment["HOME"] ?? NSHomeDirectory(), isDirectory: true)
+            ).path
         claimsDirectory = URL(fileURLWithPath: stateRoot, isDirectory: true)
             .appendingPathComponent("codex-fork-claims", isDirectory: true)
     }

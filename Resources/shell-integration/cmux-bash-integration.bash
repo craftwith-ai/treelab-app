@@ -416,7 +416,8 @@ _cmux_install_cli_command_shim() {
     local shim_parent="${shim_root%/*}"
     local tmp_root="${TMPDIR:-/tmp}"
     local legacy_shim_root="${tmp_root%/}/cmux-cli-shims/$surface_component"
-    local shim_state="${HOME:-}/.cmuxterm"
+    # The brand's working folder (Treelab: ~/.local/state/treelab); upstream cmux keeps ~/.cmuxterm.
+    local shim_state="${CMUX_USER_STATE_DIR:-${HOME:-}/.cmuxterm}"
     local rejected_root=""
     local REPLY
     # An inherited root is reused only while it is still private. Otherwise

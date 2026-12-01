@@ -248,8 +248,7 @@ extension TerminalSurfaceRuntimeFilesystem {
         // Per-surface command shims are part of the lifetime of their pane.
         // Keep them beside cmux's durable state so macOS's periodic `$TMPDIR`
         // cleanup cannot remove a live pane's Claude entry from `PATH`.
-        let agentCommandShimRootDirectory = homeDirectory
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let agentCommandShimRootDirectory = AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
         return TerminalSurfaceRuntimeFilesystem(
             agentCommandShimRootDirectory: agentCommandShimRootDirectory,
             installAgentCommandShims: {

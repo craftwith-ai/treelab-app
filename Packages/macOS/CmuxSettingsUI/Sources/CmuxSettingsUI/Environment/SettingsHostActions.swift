@@ -464,7 +464,7 @@ public extension SettingsHostActions {
     /// Empty automation summary for previews and package-only hosts.
     func automationRulesStatus() async -> AutomationRulesStatus {
         AutomationRulesStatus(
-            configPath: "~/.cmuxterm/automations.json",
+            configPath: AppBranding.current.userStateDirectoryDisplayPath + "/automations.json",
             ruleCount: 0,
             enabledCount: 0,
             configExists: false

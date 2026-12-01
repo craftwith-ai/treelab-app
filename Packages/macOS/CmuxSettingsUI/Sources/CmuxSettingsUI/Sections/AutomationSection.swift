@@ -188,11 +188,11 @@ public struct AutomationSection: View {
             .accessibilityIdentifier("SettingsAutomationRulesStatus")
 
             SettingsCardDivider()
-            SettingsCardNote(String(
+            SettingsCardNote(AppBranding.current.withUserStatePath(String(
                 localized: "settings.automation.rules.note",
                 defaultValue: "Rules live in ~/.cmuxterm/automations.json. Edit the JSON directly, then reload the running engine. The cmux automation CLI remains available for test and log diagnostics.",
                 bundle: .module
-            ))
+            )))
 
             if let automationRulesActionMessage {
                 SettingsCardDivider()

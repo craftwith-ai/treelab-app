@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Darwin
 import Foundation
 
@@ -40,8 +41,7 @@ extension CMUXCLI {
     func tmuxCompatStoreURL() -> URL {
         let homePath = ProcessInfo.processInfo.environment["HOME"]
             ?? NSString(string: "~").expandingTildeInPath
-        return URL(fileURLWithPath: homePath)
-            .appendingPathComponent(".cmuxterm")
+        return AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath))
             .appendingPathComponent("tmux-compat-store.json")
     }
 

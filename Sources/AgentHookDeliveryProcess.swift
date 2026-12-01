@@ -1,4 +1,5 @@
 import Darwin
+import CmuxFoundation
 import Foundation
 import OSLog
 
@@ -261,8 +262,7 @@ struct AgentHookDeliveryProcess: Sendable {
                 ?? event.environment["CMUX_SURFACE_ID"]
                 ?? "unrouted"
         )
-        return URL(fileURLWithPath: homePath, isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        return AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homePath, isDirectory: true))
             .appendingPathComponent("relay-hook-state", isDirectory: true)
             .appendingPathComponent(appScope, isDirectory: true)
             .appendingPathComponent(routeScope, isDirectory: true)

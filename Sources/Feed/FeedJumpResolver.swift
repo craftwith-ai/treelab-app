@@ -112,10 +112,7 @@ enum FeedJumpResolver {
     }
 
     static func availableAgentIDs(homeDirectory: URL) -> [String] {
-        let directory = homeDirectory.appendingPathComponent(
-            ".cmuxterm",
-            isDirectory: true
-        )
+        let directory = AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
         guard let names = try? FileManager.default.contentsOfDirectory(
             atPath: directory.path
         ) else {
@@ -133,8 +130,7 @@ enum FeedJumpResolver {
         homeDirectory: URL
     ) -> [String: Target]? {
         guard isSafePathComponent(agent) else { return nil }
-        let file = homeDirectory
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let file = AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("\(agent)\(hookSessionFileSuffix)", isDirectory: false)
         guard let data = try? Data(contentsOf: file),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -226,10 +222,7 @@ actor FeedSessionStoreLookup {
     /// directory's modification signal changes. Session contents are still
     /// read per candidate, so updates within an existing file are immediate.
     private func agentIDsForCurrentDirectory() -> [String]? {
-        let directory = homeDirectory.appendingPathComponent(
-            ".cmuxterm",
-            isDirectory: true
-        )
+        let directory = AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
         guard let attributes = try? FileManager.default.attributesOfItem(
             atPath: directory.path
         ),

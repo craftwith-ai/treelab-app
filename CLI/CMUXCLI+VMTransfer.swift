@@ -1,3 +1,4 @@
+import CmuxFoundation
 import CmuxSettings
 import CmuxSurfaceCatalogModel
 import CryptoKit
@@ -1251,8 +1252,7 @@ extension CMUXCLI {
     }
 
     static func vmRunBindingsStoreURL() -> URL {
-        URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true))
             .appendingPathComponent("vm-run-bindings.json", isDirectory: false)
     }
 
@@ -1291,8 +1291,7 @@ extension CMUXCLI {
     }
 
     static func vmRunPoolStoreURL() -> URL {
-        URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true))
             .appendingPathComponent("vm-run-pool.json", isDirectory: false)
     }
 
@@ -1632,8 +1631,7 @@ extension CMUXCLI {
     }
 
     private static func vmRunCreateIdempotencyStoreURL() -> URL {
-        URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: vmRunStateHomeDirectory(), isDirectory: true))
             .appendingPathComponent("vm-run-create-idempotency.json", isDirectory: false)
     }
 

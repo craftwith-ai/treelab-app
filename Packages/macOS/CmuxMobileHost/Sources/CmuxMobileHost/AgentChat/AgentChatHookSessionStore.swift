@@ -1,4 +1,5 @@
 import CmuxAgentChat
+import CmuxFoundation
 public import Foundation
 
 /// Reads the per-agent hook session stores (`~/.cmuxterm/<agent>-hook-sessions.json`)
@@ -61,8 +62,7 @@ public struct AgentChatHookSessionStore: Sendable {
     ///   `codex`, ...), which names the store file.
     /// - Returns: All entries, or empty when the store is absent/malformed.
     public func entries(agentSource: String) -> [Entry] {
-        let file = homeDirectory
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        let file = AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("\(agentSource)-hook-sessions.json", isDirectory: false)
         guard let data = try? Data(contentsOf: file),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
