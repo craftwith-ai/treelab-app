@@ -416,14 +416,19 @@ kill_engine() { # <pid>: SIGKILL, then waits until no Treelab runs
   ok "pid $1 killed (SIGKILL): no Treelab runs"
 }
 
-relaunch_hidden() { # <old pid>: the private app's relaunch; prints nothing, checks the hidden state
-  local before new
+now_s() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
+
+relaunch_hidden() { # <old pid>: the private app's relaunch; checks the hidden state, prints the time to PONG
+  local before new started ready
   before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   sleep 1 # last-socket-path's mtime has a one-second grain
+  started="$(now_s)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
     open -g -j "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" || fail "relaunch: no new socket path within 30 s"
   wait_ready
+  ready="$(perl -e 'printf "%.1f", $ARGV[1] - $ARGV[0]' "$started" "$(now_s)")"
+  ok "relaunch: PONG ${ready} s after open"
   sleep 3 # a late window or Dock icon would show up by now
   new="$(pid_now)"
   [[ -n "$new" && "$new" != "$1" ]] || fail "relaunch: no new engine process (pid ${new:-none}, was $1)"

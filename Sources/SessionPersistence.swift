@@ -7,6 +7,7 @@ import Foundation
 import CmuxPanes
 import Bonsplit
 import CmuxWorkspaces
+import TreelabLanes
 #if canImport(CryptoKit)
 import CryptoKit
 #endif
@@ -253,9 +254,8 @@ enum SessionRestorePolicy {
             return false
         }
 
-        let extraArgs = arguments
-            .dropFirst()
-            .filter { !$0.hasPrefix("-psn_") }
+        // Treelab: the engine's own --hidden is not an open intent (its relaunch after a death restores the session).
+        let extraArgs = EngineVisibility.openIntentArguments(arguments)
 
         // Any explicit launch argument is treated as an explicit open intent.
         return extraArgs.isEmpty
