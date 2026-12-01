@@ -1,3 +1,4 @@
+import CmuxFoundation
 import CmuxSimulator
 import Foundation
 
@@ -18,6 +19,12 @@ final class SimulatorAXSettingsAdapter {
     private var cachedExecutableURL: URL?
     private var cachedExecutableKey: String?
 
+    /// The helper's compile cache inside `caches`, named beside the brand's bundle identifier
+    /// (`com.cmuxterm.simulator-tools` for cmux, `sh.treelab.simulator-tools` for Treelab).
+    nonisolated static func defaultCacheDirectory(caches: URL, branding: AppBranding = .current) -> URL {
+        caches.appendingPathComponent(branding.siblingIdentifier(named: "simulator-tools"), isDirectory: true)
+    }
+
     var isAvailable: Bool {
         resolvedSourceURL.map { fileManager.isReadableFile(atPath: $0.path) } ?? false
     }
@@ -32,10 +39,10 @@ final class SimulatorAXSettingsAdapter {
     ) {
         self.sourceURL = sourceURL
         self.cacheDirectoryURL = cacheDirectoryURL
-            ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("com.cmuxterm.simulator-tools", isDirectory: true)
-            ?? fileManager.temporaryDirectory
-                .appendingPathComponent("com.cmuxterm.simulator-tools", isDirectory: true)
+            ?? Self.defaultCacheDirectory(
+                caches: fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+                    ?? fileManager.temporaryDirectory
+            )
         self.fileManager = fileManager
         self.temporaryName = temporaryName
         self.runner = runner ?? { descriptor in

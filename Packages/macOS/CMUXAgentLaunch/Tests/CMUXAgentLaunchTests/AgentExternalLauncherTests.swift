@@ -684,7 +684,7 @@ import Testing
         """.utf8).write(to: root.appendingPathComponent("project/.cmux/cmux.json"))
 
         let loaded = AgentExternalLauncherRegistry.load(
-            homeDirectory: home.path,
+            userConfigFile: home.appendingPathComponent(".config/cmux/cmux.json").path,
             workingDirectory: project.path,
             sanitize: { data in
                 // Stand-in for the app's JSONC preprocessing.

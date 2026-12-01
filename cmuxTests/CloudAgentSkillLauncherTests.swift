@@ -51,7 +51,7 @@ import Testing
         let url = try CloudAgentSkillLauncher.installSkillFile(homeDirectory: home)
         #expect(
             url.path
-                == home.appendingPathComponent(CloudAgentSkillLauncher.installedSkillRelativePath).path
+                == CloudAgentSkillLauncher.installedSkillURL(homeDirectory: home).path
         )
         let contents = try String(contentsOf: url, encoding: .utf8)
         #expect(contents.contains("cmux vm"))

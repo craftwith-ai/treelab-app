@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import AppKit
 import CmuxUpdater
@@ -17,7 +18,10 @@ final class UpdateLogStore: UpdateLogging, @unchecked Sendable {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let logsDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        logURL = logsDir.appendingPathComponent("Logs/cmux-update.log")
+        logURL = AppBranding.current.logFile(
+            named: "update",
+            in: logsDir.appendingPathComponent("Logs", isDirectory: true)
+        )
         ensureLogFile()
     }
 
@@ -81,7 +85,10 @@ final class FocusLogStore: @unchecked Sendable {
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let logsDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        logURL = logsDir.appendingPathComponent("Logs/cmux-focus.log")
+        logURL = AppBranding.current.logFile(
+            named: "focus",
+            in: logsDir.appendingPathComponent("Logs", isDirectory: true)
+        )
         ensureLogFile()
     }
 

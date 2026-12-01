@@ -2,6 +2,7 @@ import CmuxFoundation
 import Darwin
 import Foundation
 import CMUXAgentLaunch
+import CmuxSettings
 import CmuxWorkspaces
 import Darwin
 import os
@@ -761,7 +762,7 @@ enum AgentResumeCommandBuilder {
                   environment: launchCommand?.environment
               ) else { return nil }
         return AgentExternalLauncherRegistry.load(
-            homeDirectory: NSHomeDirectory(),
+            userConfigFile: CmuxConfigLocation().userConfigFile.path,
             workingDirectory: workingDirectory ?? launchCommand?.workingDirectory,
             sanitize: { try JSONCParser.preprocess(data: $0) }
         ).resolvedLauncher(id: launcherID, kind: kind.rawValue)
