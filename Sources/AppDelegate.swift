@@ -1709,7 +1709,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         switch engineReopenAction() {
         case .stayHidden: syncActivationPolicy(); return false
         case .showTerminal: _ = openEngineTerminal(); return false
-        case .upstream: break
+        case .upstream:
+            // Hidden with the terminal shown: upstream shows the windows, still without the icon macOS gave back.
+            if EngineMode.shared.isHidden { syncActivationPolicy() }
         }
         if hasVisibleMainTerminalWindow() {
             _ = synchronizeActiveMainWindowContext(preferredWindow: NSApp.keyWindow ?? NSApp.mainWindow)
@@ -1723,6 +1725,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             _ = ensureInitialMainWindowIfNeeded()
         }
         return true
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh), so a hidden launch
+        // never flashes one; the policy is set here, before the launch finishes, so a visible launch gets its icon back
+        // as early as possible. `applicationDidFinishLaunching` applies the same policy again.
+        guard !isRunningUnderXCTestCached else { return }
+        MenuBarOnlySettings.normalizeLegacyStoredPreference()
+        syncActivationPolicy()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -11463,7 +11474,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     @MainActor
     func preferredMainWindowForSettingsPresentation() -> NSWindow? {
-        preferredMainWindowForVisibilityActivation()
+        // Treelab hidden mode: the settings come forward alone while the terminal is hidden on purpose.
+        if engineKeepsTerminalHidden { return nil }
+        return preferredMainWindowForVisibilityActivation()
     }
 
     @discardableResult func showMainWindowFromMenuBar() -> NSWindow? {
@@ -21155,7 +21168,7 @@ extension AppDelegate {
     fileprivate func applyEngineHiddenActivationPolicy(defaults: UserDefaults) -> Bool {
         let mode = EngineMode.shared
         guard mode.isHidden else { return false }
-        // A window already on screen (e.g. "Always Visible" just turned off) keeps its Dock icon until closed.
+        // Hidden mode shows no Dock icon, whatever is on screen (Alex, 2026-12-01): only the private app is in the Dock.
         let visibility = EngineVisibility(
             launchedHidden: mode.launchedHidden,
             alwaysVisible: mode.alwaysVisible,
@@ -21168,21 +21181,22 @@ extension AppDelegate {
             NSApp.setActivationPolicy(policy)
         }
         // `open -j` leaves the app hidden in macOS's sense, which delays the first "Open the terminal" past its answer.
-        // With nothing on screen and no Dock icon, leaving that state shows nothing.
-        if NSApp.isHidden, !visibility.showsDockIcon {
+        // With no terminal asked on screen, leaving that state shows nothing.
+        if NSApp.isHidden, visibility.unhidesWithoutActivation {
             NSApp.unhideWithoutActivation()
         }
         return true
     }
 
-    /// ⌘Q (menu, shortcut or Dock) in hidden mode hides the terminal instead of quitting, unless the
-    /// private app asked to stop or macOS ends the session. Returns true when the quit was turned into a hide.
+    /// ⌘Q (menu, shortcut or AppleScript) in hidden mode hides every window of the engine (terminal, settings, any other)
+    /// instead of quitting, unless the private app asked to stop or macOS ends the session. Returns true when the quit
+    /// was turned into a hide.
     fileprivate func engineQuitHidesTerminal(sessionEnding: Bool) -> Bool {
         let mode = EngineMode.shared
         let decision = mode.visibility(upstreamMenuBarOnly: false, upstreamShowsMenuBarExtra: false)
             .quitDecision(stopRequested: mode.stopRequested, sessionEnding: sessionEnding)
-        guard decision == .hideTerminal else { return false }
-        hideEngineTerminal()
+        guard decision == .hideWindows else { return false }
+        hideEngineTerminal(alsoOtherWindows: true)
         return true
     }
 
@@ -21210,9 +21224,13 @@ extension AppDelegate {
         for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification] {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
-                    guard let self, let window = note.object as? NSWindow, self.isMainTerminalWindow(window) else { return }
+                    guard let self, let window = note.object as? NSWindow else { return }
                     // After the close or the ordering has settled: a closing window is still on screen here.
-                    DispatchQueue.main.async { [weak self] in self?.resyncEngineTerminalShown() }
+                    if self.isMainTerminalWindow(window) {
+                        DispatchQueue.main.async { [weak self] in self?.resyncEngineTerminalShown() }
+                    } else if name == NSWindow.willCloseNotification, self.isEnginePersonWindow(window) {
+                        DispatchQueue.main.async { [weak self] in self?.engineHandsFrontBackIfNothingShown() }
+                    }
                 }
             }
         }
@@ -21240,19 +21258,49 @@ extension AppDelegate {
             launchedHidden: mode.launchedHidden,
             alwaysVisible: mode.alwaysVisible,
             terminalShown: mode.terminalRequested || engineTerminalOnScreen
-        ).reopenAction(appActive: NSApp.isActive)
+        ).reopenAction(appActive: NSApp.isActive, otherWindowShown: !engineOtherWindowsOnScreen().isEmpty)
     }
 
-    /// Takes every main window off screen and drops the Dock icon; terminals and agents keep running.
-    func hideEngineTerminal() {
+    /// Takes every main window off screen; terminals and agents keep running. `alsoOtherWindows` (⌘Q) takes the settings
+    /// and every other window a person sees off screen too; closing the terminal alone leaves the settings open.
+    func hideEngineTerminal(alsoOtherWindows: Bool = false) {
         EngineMode.shared.setTerminalRequested(false)
         for window in mainWindowsForVisibilityController() {
             window.orderOut(nil)
         }
+        if alsoOtherWindows {
+            for window in engineOtherWindowsOnScreen() {
+                window.orderOut(nil)
+            }
+        }
         // macOS does not always hand the front on when the last window goes: hiding the app does. Once the hide has
         // landed, the Dock rule unhides it without activating it (observer in `startEngineWindowObservers`).
-        if NSApp.isActive { NSApp.hide(nil) }
+        // A window still on screen (the settings, when only the terminal was closed) keeps the front.
+        if NSApp.isActive, engineOtherWindowsOnScreen().isEmpty { NSApp.hide(nil) }
         syncActivationPolicy()
+    }
+
+    /// A window a person sees besides the terminal's (settings, About, an editor…), per `EngineVisibility.isPersonWindow`.
+    private func isEnginePersonWindow(_ window: NSWindow) -> Bool {
+        !isMainTerminalWindow(window) && EngineVisibility.isPersonWindow(EngineVisibility.WindowTraits(
+            titled: window.styleMask.contains(.titled),
+            normalLevel: window.level == .normal,
+            panel: window is NSPanel,
+            attached: window.parent != nil || window.sheetParent != nil,
+            transparent: window.alphaValue <= 0
+        ))
+    }
+
+    private func engineOtherWindowsOnScreen() -> [NSWindow] {
+        NSApp.windows.filter { $0.isVisible && isEnginePersonWindow($0) }
+    }
+
+    /// Hidden mode: once the last window of the engine left the screen (the settings' close button), the engine gives
+    /// the front back to the app behind, as closing the terminal does.
+    private func engineHandsFrontBackIfNothingShown() {
+        guard EngineMode.shared.isHidden, NSApp.isActive, !NSApp.isHidden else { return }
+        guard !engineTerminalOnScreen, engineOtherWindowsOnScreen().isEmpty else { return }
+        NSApp.hide(nil)
     }
 
     private var engineTerminalOnScreen: Bool {
@@ -21287,6 +21335,15 @@ extension AppDelegate {
             window.orderFront(nil)
         }
         _ = activateMainWindowFromSocket()
+        return engineStatus().dictionary
+    }
+
+    /// `engine.open_settings` (reglages-caches lot 01): shows the settings window, on `target`'s section when given, and
+    /// brings the engine to the front; in hidden mode without a Dock icon, the terminal left as it was (see
+    /// `preferredMainWindowForSettingsPresentation`). Nil when no settings window could be shown (the presenter logged why).
+    func openEngineSettings(target: SettingsNavigationTarget?) -> [String: Any]? {
+        if case .failed = SettingsWindowPresenter.show(navigationTarget: target, activateApp: true) { return nil }
+        syncActivationPolicy()
         return engineStatus().dictionary
     }
 

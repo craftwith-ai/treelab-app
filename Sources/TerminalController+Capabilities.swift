@@ -52,6 +52,7 @@ extension TerminalController {
             "vault.fork",
             "engine.status",
             "engine.open_terminal",
+            "engine.open_settings",
             "engine.set_always_visible",
             "engine.stop",
             "caffeine.status",

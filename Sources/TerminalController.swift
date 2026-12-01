@@ -406,6 +406,7 @@ class TerminalController {
     private nonisolated static let focusIntentV2Methods: Set<String> = [
         "window.focus",
         "engine.open_terminal", // Treelab: the private app's "Open the terminal"
+        "engine.open_settings", // Treelab: the private app's "Open the settings"
         "workspace.select",
         "workspace.next",
         "workspace.previous",
@@ -3505,6 +3506,25 @@ class TerminalController {
             return v2Ok(id: id, result: AppDelegate.shared?.engineStatusAnswer() ?? [:])
         case "engine.open_terminal":
             return v2Ok(id: id, result: AppDelegate.shared?.openEngineTerminal() ?? [:])
+        case "engine.open_settings":
+            var settingsTarget: SettingsNavigationTarget?
+            if v2HasNonNullParam(params, "target") {
+                // Present and not null: a known section's name, never "" nor a number (nothing opens then).
+                guard let raw = (params["target"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      let parsed = SettingsNavigationTarget(rawValue: raw) else {
+                    return v2Error(
+                        id: id,
+                        code: "invalid_params",
+                        message: "Unknown settings target.",
+                        data: ["target": params["target"].map { "\($0)" } ?? ""]
+                    )
+                }
+                settingsTarget = parsed
+            }
+            guard let answer = AppDelegate.shared?.openEngineSettings(target: settingsTarget) else {
+                return v2Error(id: id, code: "unavailable", message: "The settings window could not be shown.")
+            }
+            return v2Ok(id: id, result: answer)
         case "engine.set_always_visible":
             guard v2HasNonNullParam(params, "enabled"), let enabled = v2Bool(params, "enabled") else {
                 return v2Error(id: id, code: "invalid_params", message: "Pass enabled=true or enabled=false.")
