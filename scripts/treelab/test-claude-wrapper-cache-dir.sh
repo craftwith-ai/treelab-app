@@ -6,7 +6,9 @@
 #   B. with the variable, the cache goes under the app's folder;
 #   C. a relative variable is ignored (upstream fallback);
 #   D. command discovery uses that folder, with no hard-coded cmux cache path left;
-#   E. the app exports the variable from AppBranding, next to CMUX_APP_SUPPORT_DIR.
+#   E. the app exports the variable from AppBranding, next to CMUX_APP_SUPPORT_DIR;
+#   F. in an app terminal, where the wrapper clears every CMUX_* variable, discovery still caches
+#      under the app's folder.
 # Usage: scripts/treelab/test-claude-wrapper-cache-dir.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -74,6 +76,38 @@ elif grep -n 'Library/Caches/cmux/claude-commands' "$WRAPPER" | grep -v '^[0-9]*
   fail "D a hard-coded Library/Caches/cmux/claude-commands path is left in $WRAPPER"
 else
   pass "D discovery uses the function, no hard-coded cmux cache path"
+fi
+
+# F: in an app terminal (IN_CMUX=1) the wrapper unsets every CMUX_* variable before it runs Claude;
+# the discovery must still cache under the app's folder, so it reads CMUX_CACHE_DIR before that.
+F_HOME="$WORK/home-f"
+F_CACHE="$F_HOME/Library/Caches/sh.treelab.app"
+mkdir -p "$F_HOME"
+cat >"$WORK/claude" <<'CLAUDE'
+#!/bin/sh
+printf 'Usage: claude\n\nCommands:\n  mcp  Configure servers\n'
+CLAUDE
+chmod +x "$WORK/claude"
+DISCOVERY="$WORK/discovery.sh"
+{
+  sed -n '/^cmux_claude_command_cache_dir()/,/^}/p' "$WRAPPER"
+  sed -n '/^clear_cmux_claude_passthrough_env()/,/^}/p' "$WRAPPER"
+  echo 'clear_inherited_claude_session_identity_env() { :; }'
+  echo 'clear_inherited_claude_auth_selection_env() { :; }'
+  echo 'cmux_claude_wrapper_prepare_custom_path_environment() { :; }'
+  sed -n '/^claude_discovered_command_name()/,/^)/p' "$WRAPPER"
+} >"$DISCOVERY"
+f_status=0
+env -i HOME="$F_HOME" PATH=/usr/bin:/bin IN_CMUX=1 CMUX_CACHE_DIR="$F_CACHE" REAL_CLAUDE="$WORK/claude" \
+  /bin/bash -c ". '$DISCOVERY'; claude_discovered_command_name mcp" || f_status=$?
+if ((f_status != 0)); then
+  fail "F discovery in an app terminal did not find the command (exit $f_status)"
+elif [[ -e "$F_HOME/Library/Caches/cmux" ]]; then
+  fail "F discovery in an app terminal wrote under ~/Library/Caches/cmux"
+elif ! ls "$F_CACHE/claude-commands-v1/"* >/dev/null 2>&1; then
+  fail "F discovery in an app terminal wrote no cache under the app's folder"
+else
+  pass "F discovery in an app terminal caches under the app's folder"
 fi
 
 # E

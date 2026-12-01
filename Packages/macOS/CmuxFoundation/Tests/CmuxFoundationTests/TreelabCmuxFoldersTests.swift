@@ -42,6 +42,11 @@ import Testing
         #expect(AppBranding.cmux.stateDirectory(xdgStateHome: xdg).path == "/tmp/treelab-xdg-state/cmux")
     }
 
+    @Test func configFolderDisplayPathFollowsTheBrand() {
+        #expect(AppBranding.treelab.configDirectoryDisplayPath == "~/.config/treelab")
+        #expect(AppBranding.cmux.configDirectoryDisplayPath == "~/.config/cmux")
+    }
+
     @Test func siblingIdentifierFollowsTheBrand() {
         #expect(AppBranding.treelab.siblingIdentifier(named: "simulator-tools") == "sh.treelab.simulator-tools")
         #expect(AppBranding.cmux.siblingIdentifier(named: "simulator-tools") == "com.cmuxterm.simulator-tools")
