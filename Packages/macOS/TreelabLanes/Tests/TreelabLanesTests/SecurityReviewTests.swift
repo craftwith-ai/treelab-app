@@ -39,8 +39,9 @@ struct SecurityReviewTests {
         let tmp = try TemporaryFolder()
         let lab = try tmp.write("lab", "#!/bin/sh\necho OK\n", mode: 0o755)
         let runner = ProcessLabCommandRunner(executable: lab, locator: LabExecutableLocator(candidates: [lab]))
-        #expect(try await runner.run(.ginkgoStatus).standardOutput == "OK\n")
+        let command = LabCommand.snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l"))
+        #expect(try await runner.run(command).standardOutput == "OK\n")
         chmod(lab.path, 0o777)
-        await #expect(throws: LanesProblem.self) { _ = try await runner.run(.ginkgoStatus) }
+        await #expect(throws: LanesProblem.self) { _ = try await runner.run(command) }
     }
 }

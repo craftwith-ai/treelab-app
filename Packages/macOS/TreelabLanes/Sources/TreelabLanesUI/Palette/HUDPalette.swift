@@ -1,6 +1,6 @@
 public import SwiftUI
 
-/// The palette and shapes every Treelab screen reads: Dorée (``DoreePalette``), dark or light like
+/// The palette the lanes' indicators and banner read: Dorée (``DoreePalette``), dark or light like
 /// the Mac (``TreelabPaletteCenter``).
 public struct HUDPalette: Sendable {
     /// Window background.
@@ -93,50 +93,6 @@ public struct HUDPalette: Sendable {
         case .stopped: stopped
         case .error: error
         }
-    }
-
-    /// Light or dark, for the system controls drawn inside Treelab's screens.
-    public var colorScheme: ColorScheme {
-        isDark ? .dark : .light
-    }
-
-    /// A corner radius drawn for the blue HUD at `hudRadius` points, scaled to the palette's cards
-    /// (the blue HUD's cards have 6 points: its own radii are unchanged).
-    public func radius(_ hudRadius: CGFloat) -> CGFloat {
-        hudRadius * CGFloat(shape.cardCorner) / 6
-    }
-
-    /// The corner radius of buttons, fields and choices (a capsule for pill buttons).
-    public var controlRadius: CGFloat {
-        shape.controls == .pill ? 999 : CGFloat(shape.controlCorner)
-    }
-
-    /// The HUD's corner brackets and square panels (`hudPanel`) belong to palettes whose
-    /// cards are nearly square (6 points at most, the blue HUD's): on a round card a bracket would
-    /// float off its curve, so a round palette such as Dorée outlines its panels instead.
-    public var drawsCornerBrackets: Bool {
-        shape.cardCorner <= 6
-    }
-
-    /// Radius of the HUD's framed panels: square with the brackets, the cards' radius otherwise.
-    public var panelRadius: CGFloat {
-        drawsCornerBrackets ? 0 : CGFloat(shape.cardCorner)
-    }
-
-    /// Radius of the buttons drawn on those panels: square with the brackets, the palette's buttons otherwise.
-    public var panelControlRadius: CGFloat {
-        drawsCornerBrackets ? 0 : controlRadius
-    }
-
-    /// A title font in the palette's design.
-    public func titleFont(size: CGFloat, weight: Font.Weight) -> Font {
-        let design: Font.Design = switch shape.titleDesign {
-        case .standard: .default
-        case .serif: .serif
-        case .rounded: .rounded
-        case .monospaced: .monospaced
-        }
-        return .system(size: size, weight: weight, design: design)
     }
 }
 

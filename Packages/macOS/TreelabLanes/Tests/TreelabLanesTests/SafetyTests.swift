@@ -128,23 +128,22 @@ struct LabCommandTests {
         let l = try #require(LabName("api"))
         #expect(LabCommand.snapshot(readerPID: 42, project: nil, lane: nil).arguments == ["app", "snapshot", "--reader", "42"])
         #expect(LabCommand.snapshot(readerPID: 42, project: p, lane: l).arguments == ["app", "snapshot", "--reader", "42", "demo", "api"])
-        #expect(LabCommand.ginkgoStatus.arguments == ["ginkgo", "status"])
     }
 
-    @Test("a chosen folder with $(…), ; and quotes reaches lab as one untouched argument")
-    func textStaysOneArgument() async throws {
+    @Test("a real lab program receives the arguments as a list, untouched, and an empty standard input")
+    func argumentsReachLabUntouched() async throws {
         let tmp = try TemporaryFolder()
         let record = tmp.url.appendingPathComponent("argv")
-        let marker = tmp.url.appendingPathComponent("pwned")
-        // The fake lab writes each argument it receives, NUL-terminated.
-        let lab = try tmp.write("lab", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '\(record.path)'\necho OK\n", mode: 0o755)
-        let text = "/go on $(touch \(marker.path)); `touch \(marker.path)` \"quoted\" 'single' && rm -rf ~"
-        let output = try await ProcessLabCommandRunner(executable: lab).run(.exportData(folder: try #require(LabFolderPath(text))))
+        let input = tmp.url.appendingPathComponent("stdin")
+        // The fake lab writes each argument it receives, NUL-terminated, and what came on its standard input.
+        let lab = try tmp.write("lab", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '\(record.path)'\ncat > '\(input.path)'\necho OK\n", mode: 0o755)
+        let command = LabCommand.snapshot(readerPID: 42, project: try #require(LabName("demo")), lane: try #require(LabName("lot.1_a")))
+        let output = try await ProcessLabCommandRunner(executable: lab).run(command)
         #expect(output.status == 0)
         #expect(output.standardOutput == "OK\n")
         let recorded = try Data(contentsOf: record).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        #expect(recorded == ["app", "data", "--export", text])
-        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        #expect(recorded == ["app", "snapshot", "--reader", "42", "demo", "lot.1_a"])
+        #expect(try Data(contentsOf: input).isEmpty)
     }
 
     @Test("lab's refusal is read in one line")
@@ -160,7 +159,8 @@ struct LabCommandTests {
         let lab = try tmp.write("lab", "#!/bin/sh\nexec sleep 30\n", mode: 0o755)
         let started = ContinuousClock.now
         await #expect(throws: LanesProblem.self) {
-            _ = try await ProcessLabCommandRunner(executable: lab, timeout: .milliseconds(300)).run(.ginkgoStatus)
+            _ = try await ProcessLabCommandRunner(executable: lab, timeout: .milliseconds(300))
+                .run(.snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l")))
         }
         #expect(ContinuousClock.now - started < .seconds(10))
     }
@@ -179,14 +179,13 @@ struct LabVersionGateTests {
 
 @Suite("Demo mode runs no program")
 struct DemoLabRunnerTests {
-    @Test("the reader declaration is accepted; every action is refused; nothing is executed")
+    @Test("the reader declaration is accepted, for every lane or one, and nothing is executed")
     func demo() async throws {
-        let tmp = try TemporaryFolder()
-        let runner = DemoLabRunner(folder: tmp.url)
-        #expect(try await runner.run(.snapshot(readerPID: 1, project: nil, lane: nil)).status == 0)
-        for command in [LabCommand.subscribe, .signOutEverywhere, .eraseData] {
+        let runner = DemoLabRunner()
+        for command in [LabCommand.snapshot(readerPID: 1, project: nil, lane: nil),
+                        .snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l"))] {
             let output = try await runner.run(command)
-            #expect(output.status == 1 && output.refusal == "demo: nothing is sent")
+            #expect(output.status == 0 && output.standardOutput.isEmpty && output.standardError.isEmpty)
         }
     }
 }
