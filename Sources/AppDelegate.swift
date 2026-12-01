@@ -572,9 +572,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     lazy var treelabLanes: LanesModel = UserDefaults.standard.string(forKey: "TreelabLanesDemo")
         .map { LanesModel.demo(folder: URL(fileURLWithPath: $0), readerPID: getpid()) }
         ?? LanesModel.live(home: FileManager.default.homeDirectoryForCurrentUser, readerPID: getpid())
-    /// Treelab: the account and its two windows (welcome, settings), read from lab and acted on by lab.
-    /// `-TreelabAccountDemo <folder>` on this launch's arguments shows invented accounts and runs no program.
-    lazy var treelabAccount = TreelabAccountCenter.make(home: FileManager.default.homeDirectoryForCurrentUser)
     let cloudBannerDismissalStore: CloudBannerDismissalStore
     /// Composition-root owner for the persisted per-SSH-machine clipboard-write policy.
     let sshClipboardWriteTrustStore: SSHClipboardWriteTrustStore
@@ -21099,10 +21096,9 @@ extension AppDelegate {
     func startTreelabLanes() {
         // The test host never declares itself a reader nor runs the user's lab.
         guard !isRunningUnderXCTestCached else { return }
+        // The indicators and the banner follow the Mac between Dorée dark and light.
+        TreelabPaletteCenter.shared.followMacAppearance()
         treelabLanes.start()
-        // The welcome opens by itself at the first launch only, never over another demo.
-        let otherDemo = UserDefaults.standard.string(forKey: "TreelabLanesDemo") != nil
-        treelabAccount.start(showsWelcomeOnFirstLaunch: !otherDemo)
     }
 }
 
