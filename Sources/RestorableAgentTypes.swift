@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import Foundation
 
 enum RestorableAgentKind: Codable, Hashable, Sendable {
@@ -207,8 +208,7 @@ enum RestorableAgentKind: Codable, Hashable, Sendable {
            !override.isEmpty {
             directory = URL(fileURLWithPath: NSString(string: override).expandingTildeInPath, isDirectory: true)
         } else {
-            directory = URL(fileURLWithPath: homeDirectory, isDirectory: true)
-                .appendingPathComponent(".cmuxterm", isDirectory: true)
+            directory = AppBranding.current.userStateDirectory(homeDirectory: URL(fileURLWithPath: homeDirectory, isDirectory: true))
         }
         return directory.appendingPathComponent(hookStoreFilename, isDirectory: false)
     }

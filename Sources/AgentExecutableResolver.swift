@@ -1,4 +1,5 @@
 import CMUXAgentLaunch
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 
@@ -222,11 +223,14 @@ struct AgentExecutableResolver {
             return rawPath
         }
         if let home = environment["HOME"], home.hasPrefix("/") {
-            shimRoots.append(
-                URL(fileURLWithPath: home, isDirectory: true)
-                    .appendingPathComponent(".cmuxterm/cmux-cli-shims", isDirectory: true)
-                    .standardizedFileURL.path
-            )
+            // This brand's shims, and those of a cmux running beside it (only skipped, never written).
+            for branding in [AppBranding.current, AppBranding.cmux] {
+                shimRoots.append(
+                    branding.userStateDirectory(homeDirectory: URL(fileURLWithPath: home, isDirectory: true))
+                        .appendingPathComponent("cmux-cli-shims", isDirectory: true)
+                        .standardizedFileURL.path
+                )
+            }
         }
         shimRoots.append(contentsOf: [
             URL(fileURLWithPath: environment["TMPDIR"] ?? NSTemporaryDirectory(), isDirectory: true)

@@ -1,4 +1,5 @@
 import Foundation
+import CmuxFoundation
 
 /// Reads and atomically writes the versioned automation configuration.
 ///
@@ -37,8 +38,7 @@ final class AutomationConfigStore {
     }
 
     static func defaultFileURL(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        homeDirectory
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent(fileName, isDirectory: false)
     }
 

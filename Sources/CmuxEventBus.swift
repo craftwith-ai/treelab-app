@@ -1,4 +1,5 @@
 import Foundation
+import CmuxFoundation
 import os
 nonisolated private let cmuxEventBusLogger = Logger(subsystem: "com.cmuxterm.app", category: "events")
 struct CmuxEventSubscriptionSnapshot {
@@ -703,8 +704,7 @@ final class CmuxEventBus: @unchecked Sendable {
     #endif
 
     static func defaultEventLogURL() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cmuxterm", isDirectory: true)
+        AppBranding.current.userStateDirectory(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
             .appendingPathComponent("events.jsonl")
     }
 

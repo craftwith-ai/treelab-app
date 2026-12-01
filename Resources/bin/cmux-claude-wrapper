@@ -980,7 +980,9 @@ ensure_node_options_restore_module() {
     # sessions (https://github.com/manaflow-ai/cmux/issues/12022). Keep it
     # next to the other CLI shims in ~/.cmuxterm.
     [[ -n "${HOME:-}" && "$HOME" == /* ]] || return 1
-    local guard_dir="${HOME%/}/.cmuxterm/cmux-claude-node-options"
+    local state_dir="${CMUX_USER_STATE_DIR:-${HOME%/}/.cmuxterm}"
+    [[ "$state_dir" == /* ]] || return 1
+    local guard_dir="${state_dir%/}/cmux-claude-node-options"
     local guard_path="$guard_dir/restore-node-options.cjs"
     [[ ! -L "$guard_dir" && ! -L "$guard_path" ]] || return 1
     mkdir -p "$guard_dir" || return 1
@@ -1233,7 +1235,9 @@ cmux_claude_wrapper_create_settings_values_file() {
 # immediately after launch construction.
 cmux_claude_wrapper_durable_settings_dir() {
     [[ -n "${HOME:-}" && "$HOME" == /* ]] || return 1
-    local cmux_dir="${HOME%/}/.cmuxterm"
+    local cmux_dir="${CMUX_USER_STATE_DIR:-${HOME%/}/.cmuxterm}"
+    [[ "$cmux_dir" == /* ]] || return 1
+    cmux_dir="${cmux_dir%/}"
     local settings_dir="$cmux_dir/claude-settings"
     # Do not follow a pre-existing link into a location cmux does not own.
     [[ ! -L "$cmux_dir" && ! -L "$settings_dir" ]] || return 1
