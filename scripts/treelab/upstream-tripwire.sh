@@ -6,15 +6,18 @@
 #        scripts/treelab/upstream-tripwire.sh <from> <to>
 #
 # Looks only at added lines, in the folders that ship (Sources, CLI, Packages, Resources,
-# TunnelExtension), leaving out tests, docs and Markdown. Terms: cmux.com, cmux.dev, cmux.ai,
-# manaflow, *.vercel.app, posthog, sentry, telemetry, stack-auth/stackframe (cmux's sign-in).
+# TunnelExtension), leaving out docs/, tests/ and *Tests/ folders, and Markdown outside Resources
+# (Markdown in Resources ships in the app). Terms: cmux.com, cmux.dev, cmux.ai, manaflow,
+# *.vercel.app, posthog, sentry, telemetry, stack-auth/stackframe (cmux's sign-in).
 # Prints RANGE=, one FINDING=<path>:<new line>: <term> per added line, then FILES= and FINDINGS=.
+# The user's git config (diff prefixes, inter-hunk context, quoted paths) does not change the output.
 # Exit: 0 = nothing found, 1 = findings to review, 2 = usage error.
 set -euo pipefail
 
 SHIPPED=(Sources CLI Packages Resources TunnelExtension)
-EXCLUDED=(':(exclude,glob)**/Tests/**' ':(exclude,glob)**/*Tests/**' ':(exclude,glob)**/tests/**'
-  ':(exclude,glob)**/docs/**' ':(exclude,glob)**/*.md')
+EXCLUDED=(':(exclude,glob)**/*Tests/**' ':(exclude,glob)**/tests/**' ':(exclude,glob)**/docs/**'
+  ':(exclude,glob)Sources/**/*.md' ':(exclude,glob)CLI/**/*.md' ':(exclude,glob)Packages/**/*.md'
+  ':(exclude,glob)TunnelExtension/**/*.md')
 TERMS='cmux\.(com|dev|ai)|manaflow|[a-z0-9-]+\.vercel\.app|posthog|sentry|telemetry|stack-?auth|stackframe'
 
 die() { echo "error: $*" >&2; exit 2; }
@@ -42,15 +45,19 @@ fi
 echo "RANGE=$from..$to"
 
 findings="$(
-  git diff -U0 --no-color --no-ext-diff --no-renames "$from" "$to" -- "${SHIPPED[@]}" "${EXCLUDED[@]}" \
+  git -c core.quotePath=false diff -U0 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/ \
+    --no-color --no-ext-diff --no-renames "$from" "$to" -- "${SHIPPED[@]}" "${EXCLUDED[@]}" \
     | awk -v terms="$TERMS" '
-        /^\+\+\+ / { path = substr($0, 7); next }
-        /^@@ / { split($3, a, ","); line = substr(a[1], 2) + 0; next }
+        /^diff --git / { header = 1; next }
+        header && /^\+\+\+ / { path = substr($0, 7); next }
+        /^@@ / { header = 0; split($3, a, ","); line = substr(a[1], 2) + 0; next }
+        header { next }
         /^\+/ {
           text = tolower(substr($0, 2))
           if (match(text, terms)) print "FINDING=" path ":" line ": " substr(text, RSTART, RLENGTH)
-          line++
-        }'
+          line++; next
+        }
+        /^ / { line++ }'
 )"
 if [[ -n "$findings" ]]; then
   echo "$findings"
