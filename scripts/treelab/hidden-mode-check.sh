@@ -50,6 +50,10 @@ APP="$ROOT/build/treelab/Treelab.app"
 BUNDLE_ID="sh.treelab.app"
 STATE_DIR="$(perl -e 'print((getpwuid($<))[7])')/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
+# This bench talks to the engine from an ordinary shell, which the engine's default cmuxOnly mode refuses (only its own
+# terminals and the signed private app get in): every launch here sets the automation mode for that process only,
+# never the stored setting. The private app launches with the same open command and arguments, without this variable.
+ENGINE_ENV=(--env CMUX_SOCKET_MODE=automation)
 PHASE=""
 
 while [[ $# -gt 0 ]]; do
@@ -205,7 +209,7 @@ phase_hidden() {
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   dock_watch_start 10 # from before the launch until past the checks below
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" \
     || fail "Treelab did not write a new socket path within 30 s"
   wait_ready
@@ -222,7 +226,7 @@ phase_hidden() {
 
 reopen_hidden() { # the private app's launcher again: open -g -j … --hidden of the running engine
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
 }
 
 phase_reopen() {
@@ -377,7 +381,7 @@ phase_hidden_always() {
   defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   local rc=0
   if ! wait_for 30 socket_path_newer_than "$before"; then rc=1; echo "FAIL: no new socket path within 30 s" >&2; fi
   if [[ $rc == 0 ]]; then wait_ready; fi
@@ -475,7 +479,7 @@ phase_stop() {
 
 phase_normal() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab already runs: quit it first"
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open -g "$APP"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open "${ENGINE_ENV[@]}" -g "$APP"
   wait_ready
   wait_for 15 expect_presence regular some || fail "normal launch: expected a Dock icon and a window on screen"
   [[ "$(status_field mode)" == "visible" ]] || fail "normal launch: mode is not visible"
