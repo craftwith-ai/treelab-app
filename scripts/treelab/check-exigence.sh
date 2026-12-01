@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Refuses an AGENTS.md or CLAUDE.md that lost the Exigence line: the product requirement of
-# 2026-12-01 ("l'application d'une vie"), shared with treelab, which every agent must read
-# first. Each file must hold the line once, above its first "## " section, with the
+# 2026-12-01 ("l'application d'une vie"), which every agent must read first. Each file must hold the line once, above its first "## " section, with the
 # fingerprint of the validated text. Upstream merges touch the top of CLAUDE.md (AGENTS.md
 # links to it): a conflict resolved the wrong way turns scripts/treelab/verify.sh red.
 #
