@@ -1714,7 +1714,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         switch engineReopenAction() {
         case .stayHidden: syncActivationPolicy(); return false
         case .showTerminal: _ = openEngineTerminal(); return false
-        case .upstream: break
+        case .upstream:
+            // Hidden with the terminal shown: upstream shows the windows, still without the icon macOS gave back.
+            if EngineMode.shared.isHidden { syncActivationPolicy() }
         }
         if hasVisibleMainTerminalWindow() {
             _ = synchronizeActiveMainWindowContext(preferredWindow: NSApp.keyWindow ?? NSApp.mainWindow)
@@ -1728,6 +1730,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             _ = ensureInitialMainWindowIfNeeded()
         }
         return true
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh), so a hidden launch
+        // never flashes one; the policy is set here, before the launch finishes, so a visible launch gets its icon back
+        // as early as possible. `applicationDidFinishLaunching` applies the same policy again.
+        guard !isRunningUnderXCTestCached else { return }
+        MenuBarOnlySettings.normalizeLegacyStoredPreference()
+        syncActivationPolicy()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

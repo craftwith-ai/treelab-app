@@ -3508,9 +3508,16 @@ class TerminalController {
             return v2Ok(id: id, result: AppDelegate.shared?.openEngineTerminal() ?? [:])
         case "engine.open_settings":
             var settingsTarget: SettingsNavigationTarget?
-            if let raw = v2String(params, "target") {
-                guard let parsed = SettingsNavigationTarget(rawValue: raw) else {
-                    return v2Error(id: id, code: "invalid_params", message: "Unknown settings target.", data: ["target": raw])
+            if v2HasNonNullParam(params, "target") {
+                // Present and not null: a known section's name, never "" nor a number (nothing opens then).
+                guard let raw = (params["target"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      let parsed = SettingsNavigationTarget(rawValue: raw) else {
+                    return v2Error(
+                        id: id,
+                        code: "invalid_params",
+                        message: "Unknown settings target.",
+                        data: ["target": params["target"].map { "\($0)" } ?? ""]
+                    )
                 }
                 settingsTarget = parsed
             }

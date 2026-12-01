@@ -126,9 +126,11 @@ public struct EngineVisibility: Sendable, Equatable {
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
+    /// `otherWindowShown`: another window of the engine is on screen (the settings opened by `engine.open_settings`);
+    /// the engine may then be in front already, so being active says nothing and the terminal stays as it was.
     public func reopenAction(appActive: Bool, otherWindowShown: Bool) -> ReopenAction {
         guard mode == .hidden, !terminalShown else { return .upstream }
-        return appActive ? .showTerminal : .stayHidden
+        return appActive && !otherWindowShown ? .showTerminal : .stayHidden
     }
 
     /// What a quit request does. `sessionEnding` is a quit sent by macOS for a logout, restart or shutdown.
