@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Fixture test for scripts/treelab/check-displayed-folders.py.
 
-Each case builds a small tree (Swift, a translation catalog, resources, an allow list) in a temporary
-folder and runs the check on it; the last case runs it on the base of lot 05 (cc1af23952), taken
-with `git archive`, which shows the texts that named cmux's folders before this batch.
+Each case builds a small tree (Swift, a translation catalog, resources, an allow list) in one
+temporary folder, removed before the test exits, and runs the check on it; the last case runs it on
+the base of lot 05 (cc1af23952), taken with `git archive`, which shows the texts that named cmux's
+folders before this batch.
 
   A. a clean tree passes;
   B. a one-line text naming ~/.config/cmux fails, with path:line;
@@ -39,13 +40,14 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+WORK = tempfile.TemporaryDirectory(prefix="displayed-folders-")
 CHECK = REPO / "scripts" / "treelab" / "check-displayed-folders.py"
 BASE = "cc1af23952"
 failures: list[str] = []
 
 
 def tree(files: dict[str, str]) -> Path:
-    root = Path(tempfile.mkdtemp(prefix="displayed-folders-"))
+    root = Path(tempfile.mkdtemp(prefix="case-", dir=WORK.name))
     for rel, text in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -348,9 +350,9 @@ expect(
     0,
 )
 
-base = Path(tempfile.mkdtemp(prefix="displayed-folders-base-"))
+base = Path(tempfile.mkdtemp(prefix="base-", dir=WORK.name))
 archive = subprocess.run(
-    ["git", "-C", str(REPO), "archive", BASE, "--", "Sources", "CLI", "Packages/macOS", "Resources"],
+    ["git", "-C", str(REPO), "archive", BASE, "--", "Sources", "CLI", "Packages", "Resources"],
     capture_output=True, check=False,
 )
 if archive.returncode != 0:
@@ -368,6 +370,7 @@ else:
         "60 text(s)",
     )
 
+WORK.cleanup()
 if failures:
     print("\n".join(f"FAIL {f}" for f in failures))
     print(f"test-check-displayed-folders: {len(failures)} failure(s)", file=sys.stderr)

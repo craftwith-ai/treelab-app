@@ -8,14 +8,18 @@ upstream cmux gets its text unchanged.
 
 A cmux folder written from `~` (~/.cmuxterm, ~/.config/cmux, ~/.cache/cmux, ~/.local/state/cmux,
 ~/Library/Logs|Caches|Application Support/cmux, a `cmux-…` name included) in Swift code outside
-comments (app, bundled CLI, macOS packages) is covered when:
+comments (app, bundled CLI, macOS, Shared and iOS packages) is covered when:
   1. it lies inside the parentheses of a `withOwnFolders(` call, opened on its line or above
      (parentheses, strings, interpolations and comments followed character by character); or
-  2. it lies in a declaration (func, init, let, var) whose name goes through the brand on one line
-     of the enclosing declaration, or of the file for a type member:
-     `withOwnFolders(usage())`, `upstreamUsage(name).map(AppBranding.current.withOwnFolders)`.
+  2. it lies in a declaration (func, init, let, var) whose name goes through the brand inside the
+     enclosing declaration, or anywhere in the file for a type member: the name sits inside the
+     parentheses of a `withOwnFolders(` call, or is the receiver of a `.map(` / `.map {` whose
+     argument names the brand: `withOwnFolders(usage())`,
+     `upstreamUsage(name).map(AppBranding.current.withOwnFolders)`. A sibling declaration above the
+     line does not enclose it, and a name next to a wrapper but outside its parentheses is not covered.
 A translation key whose source text or translations (.xcstrings) name a cmux folder counts the same
 way at each Swift line that names the key, so a folder present only in a translation is caught too.
+A comment after the closing quotes of a multi-line literal is a comment.
 Shipped text resources (.md, .js, .json, .txt, .html under Resources/ and the packages' Resources/)
 and the remaining Swift lines pass only when listed in scripts/treelab/check-displayed-folders.allow:
 path, a tab, the trimmed line (`#` starts a comment there). Each listed line lets one occurrence
@@ -29,6 +33,7 @@ Exit 0: every such text is covered. Exit 1: each offending line printed as path:
 
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -49,6 +54,7 @@ DECLARATION = re.compile(
     r"(?:func\s+`?(\w+)`?|(init)\b|(?:let|var)\s+(\w+))"
 )
 TOKEN = re.compile(r'"""|"(?:\\.|[^"\\])*"|//|/\*')
+MAP_AFTER_NAME = re.compile(r"\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*[?!]?\s*\.map\s*[({]")
 RESOURCE_SUFFIXES = {".md", ".js", ".json", ".txt", ".html"}
 SCRIPT_FOLDERS = ("Resources/bin/", "Resources/shell-integration/")
 LOOKBACK = 400
@@ -71,9 +77,10 @@ def walk(root: Path, top: str, keep) -> list[str]:
 def collect(root: Path) -> tuple[list[str], list[str], list[str]]:
     swift, resources, catalogs = [], [], []
     tops = ["Sources", "CLI", "Resources"]
-    packages = root / "Packages" / "macOS"
+    packages = root / "Packages"
     if packages.is_dir():
-        tops += [f"Packages/macOS/{p.name}/Sources" for p in sorted(packages.iterdir()) if p.is_dir()]
+        for group in sorted(g for g in packages.iterdir() if g.is_dir()):
+            tops += [f"Packages/{group.name}/{p.name}/Sources" for p in sorted(group.iterdir()) if p.is_dir()]
     for top in tops:
         for rel in walk(root, top, lambda r: True):
             suffix = os.path.splitext(rel)[1]
@@ -158,6 +165,10 @@ class SwiftFile:
                 else:
                     position = match.end()
             self.comment_from.append(comment)
+        self.wrapper_lines = [
+            index for index, line in enumerate(self.lines)
+            if WRAPPER in line and any(self.is_code(index, m.start()) for m in WRAPPER_CALL.finditer(line))
+        ]
 
     def indent(self, index: int) -> int:
         line = self.lines[index]
@@ -188,7 +199,7 @@ class SwiftFile:
                 continue
             name = self.declaration(previous)
             # A declaration counts only when it encloses the line, not when it is a sibling above it.
-            if name and self.end_of(previous) >= index:
+            if name and self.end_of(previous) > index:
                 found.append((previous, name))
                 threshold = level - 1
                 if threshold < 0:
@@ -207,11 +218,13 @@ class SwiftFile:
                 continue
             if self.indent(index) <= level:
                 return index
-        return len(self.lines) - 1
+        return len(self.lines)
 
     def inside_wrapper(self, index: int, column: int) -> bool:
         """Whether (index, column) lies inside the parentheses of a withOwnFolders( call."""
-        for start in range(index, max(-1, index - LOOKBACK), -1):
+        first = bisect.bisect_left(self.wrapper_lines, index - LOOKBACK + 1)
+        last = bisect.bisect_right(self.wrapper_lines, index)
+        for start in reversed(self.wrapper_lines[first:last]):
             line = self.lines[start]
             for match in WRAPPER_CALL.finditer(line):
                 if start == index and match.end() > column:
@@ -276,20 +289,39 @@ class SwiftFile:
                 continue
             if position + 1 < len(chain):
                 parent = chain[position + 1][0]
-                region = range(parent, self.end_of(parent) + 1)
+                region = range(parent, min(self.end_of(parent) + 1, len(self.lines)))
             else:
                 region = range(len(self.lines))
             word = re.compile(r"(?<![\w.])(?:Self\.|self\.)?" + re.escape(name) + r"\b")
             for line_index in region:
-                if line_index == start:
+                if line_index == start or self.in_literal[line_index]:
                     continue
                 line = self.lines[line_index]
-                if WRAPPER not in line or self.in_literal[line_index]:
+                if name not in line:
                     continue
                 code = line[: self.comment_from[line_index]] if self.comment_from[line_index] is not None else line
-                if WRAPPER in code and word.search(code):
-                    return True
+                for match in word.finditer(code):
+                    if self.inside_wrapper(line_index, match.start()) or self._mapped_through_wrapper(code, match.end()):
+                        return True
         return False
+
+    @staticmethod
+    def _mapped_through_wrapper(code: str, after: int) -> bool:
+        """Whether the name ending at `after` is the receiver of a `.map(` / `.map {` that names the brand."""
+        match = MAP_AFTER_NAME.match(code, after)
+        if not match:
+            return False
+        closer = ")" if code[match.end() - 1] == "(" else "}"
+        opener = code[match.end() - 1]
+        depth, position = 1, match.end()
+        while position < len(code) and depth:
+            char = code[position]
+            if char == opener:
+                depth += 1
+            elif char == closer:
+                depth -= 1
+            position += 1
+        return WRAPPER in code[match.end(): position]
 
     def covered(self, index: int, column: int) -> bool:
         return self.inside_wrapper(index, column) or self.named_through_wrapper(index)
@@ -331,7 +363,7 @@ def main() -> int:
         for index, line in enumerate(source.lines):
             columns = [m.start() for m in FOLDER.finditer(line)]
             columns += [line.find(literal) for literal in key_literals if literal in line]
-            columns = [c for c in columns if source.is_code(index, c) or source.in_literal[index]]
+            columns = [c for c in columns if source.is_code(index, c)]
             if columns and not all(source.covered(index, c) for c in columns):
                 report(rel, index, line)
 
