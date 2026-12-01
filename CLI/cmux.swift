@@ -21250,7 +21250,7 @@ struct CMUXCLI {
                 localized: "cli.events.help.snapshot",
                 defaultValue: "Print the subscription snapshot and exit"
             )
-            return """
+            return AppBranding.current.withOwnFolders("""
             Usage: cmux events [options]
 
             Stream cmux events as newline-delimited JSON.
@@ -21271,7 +21271,7 @@ struct CMUXCLI {
               cmux events --category notification
               cmux events --cursor-file ~/.cache/cmux/events.seq --reconnect
               cmux events --after 42 --name feed.item.received
-            """
+            """)
         case "automation":
             return CMUXCLI.automationUsage()
         case "vpn":
@@ -22717,7 +22717,7 @@ struct CMUXCLI {
             Refresh surface snapshots for the focused workspace.
             """
         case "reload-config":
-            return """
+            return AppBranding.current.withOwnFolders("""
             Usage: cmux reload-config
 
             Run the same configuration reload as the Reload Configuration shortcut.
@@ -22725,7 +22725,7 @@ struct CMUXCLI {
 
             Example:
               cmux reload-config
-            """
+            """)
         case "surface-health":
             return """
             Usage: cmux surface-health [--workspace <id|ref|index>] [--window <id|ref|index>]
@@ -23419,7 +23419,7 @@ struct CMUXCLI {
               cmux left-sidebar mode
             """)
         case "right-sidebar":
-            return String(localized: "cli.rightSidebar.usage", defaultValue: """
+            return AppBranding.current.withOwnFolders(String(localized: "cli.rightSidebar.usage", defaultValue: """
             Usage: cmux right-sidebar <command> [flags]
 
             Control the right sidebar from the CLI.
@@ -23448,9 +23448,9 @@ struct CMUXCLI {
               cmux right-sidebar set find
               cmux right-sidebar set custom panel-info
               cmux right-sidebar mode
-            """)
+            """))
         case "sidebar":
-            return String(localized: "cli.sidebar.usage", defaultValue: """
+            return AppBranding.current.withOwnFolders(String(localized: "cli.sidebar.usage", defaultValue: """
             Usage: cmux sidebar <templates|try|new|validate|reload|select|open> [name|--all] [--json]
             Validate, reload, select, or open custom sidebars from ~/.config/cmux/sidebars.
             Commands:
@@ -23462,7 +23462,7 @@ struct CMUXCLI {
               reload [name]     Validate all sidebars, then reload every valid one
               select <name>     Activate one custom sidebar
               open <name>       Open one custom sidebar as a Bonsplit pane
-            """)
+            """))
         case "set-app-focus":
             return """
             Usage: cmux set-app-focus <active|inactive|clear>

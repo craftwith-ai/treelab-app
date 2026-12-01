@@ -84,9 +84,71 @@ import Testing
         let upstream = "Automation is unavailable. Check ~/.cmuxterm/automations.json, then reload."
 
         #expect(AppBranding.treelab.userStateDirectoryDisplayPath == "~/.local/state/treelab")
-        #expect(AppBranding.treelab.withUserStatePath(upstream)
+        #expect(AppBranding.treelab.withOwnFolders(upstream)
             == "Automation is unavailable. Check ~/.local/state/treelab/automations.json, then reload.")
-        #expect(AppBranding.cmux.withUserStatePath(upstream) == upstream)
+        #expect(AppBranding.cmux.withOwnFolders(upstream) == upstream)
+    }
+
+    /// Help, settings, messages and agent prompts keep upstream's folder in their source text and
+    /// translations; Treelab shows its own folder, named like the files it really uses (lots 01–04).
+    @Test(arguments: [
+        ("Check ~/.cmuxterm/automations.json, then reload.",
+         "Check ~/.local/state/treelab/automations.json, then reload."),
+        ("This re-reads ~/.config/cmux/cmux.json, and refreshes terminals.",
+         "This re-reads ~/.config/treelab/cmux.json, and refreshes terminals."),
+        ("Custom sidebars are SwiftUI-style files in ~/.config/cmux/sidebars.",
+         "Custom sidebars are SwiftUI-style files in ~/.config/treelab/sidebars."),
+        ("For a personal default, create or edit `~/.config/cmux/dock.json`.",
+         "For a personal default, create or edit `~/.config/treelab/dock.json`."),
+        ("cmux events --cursor-file ~/.cache/cmux/events.seq --reconnect",
+         "cmux events --cursor-file ~/.cache/treelab/events.seq --reconnect"),
+        ("Without this, the CLI defaults to ~/.local/state/cmux/cmux.sock and auto-discovers",
+         "Without this, the CLI defaults to ~/.local/state/treelab/treelab.sock and auto-discovers"),
+        ("scratch files under ~/.local/state/cmux/agent-artifacts. Provider transcripts",
+         "scratch files under ~/.local/state/treelab/agent-artifacts. Provider transcripts"),
+        ("Hang reports go to ~/Library/Logs/cmux/hangs.",
+         "Hang reports go to ~/Library/Logs/sh.treelab.app/hangs."),
+        ("See ~/Library/Logs/cmux-update.log", "See ~/Library/Logs/sh.treelab.app-update.log"),
+        ("Cleared ~/Library/Caches/cmux", "Cleared ~/Library/Caches/sh.treelab.app"),
+        ("~/Library/Application Support/cmux/session.json",
+         "~/Library/Application Support/sh.treelab.app/session.json"),
+        ("Bundles stay in ~/.cache/cmux-dogfood-feedback/", "Bundles stay in ~/.cache/treelab-dogfood-feedback/"),
+    ])
+    func treelabShowsItsOwnFoldersInTexts(upstream: String, treelab: String) {
+        #expect(AppBranding.treelab.withOwnFolders(upstream) == treelab)
+        #expect(AppBranding.cmux.withOwnFolders(upstream) == upstream)
+    }
+
+    @Test func treelabShowsItsFoldersInTranslationsAndLongTexts() {
+        let french = "Ajoute les barres latérales de ~/.config/cmux/sidebars ; règles dans ~/.cmuxterm/automations.json."
+        #expect(AppBranding.treelab.withOwnFolders(french)
+            == "Ajoute les barres latérales de ~/.config/treelab/sidebars ; règles dans ~/.local/state/treelab/automations.json.")
+
+        let help = """
+        Open the recipe and copy keys into .cmux/cmux.json or ~/.config/cmux/cmux.json.
+          mkdir -p ~/.config/cmux/sidebars
+          cat > ~/.config/cmux/sidebars/mine.swift
+        """
+        #expect(AppBranding.treelab.withOwnFolders(help) == """
+        Open the recipe and copy keys into .cmux/cmux.json or ~/.config/treelab/cmux.json.
+          mkdir -p ~/.config/treelab/sidebars
+          cat > ~/.config/treelab/sidebars/mine.swift
+        """)
+    }
+
+    /// Only a cmux folder written from `~` changes: project `.cmux/` files, file names, the app's
+    /// name and look-alike folders stay as written.
+    @Test(arguments: [
+        "~/.config/cmuxfoo/cmux.json",
+        "~/.cmuxterminal",
+        "~/.local/state/cmux_old",
+        ".cmux/cmux.json and .cmux/dock.json",
+        "Write a setting to cmux.json.",
+        "Quit cmux",
+        "/Users/me/.config/cmux/cmux.json",
+    ])
+    func treelabKeepsWhatIsNotACmuxFolder(text: String) {
+        #expect(AppBranding.treelab.withOwnFolders(text) == text)
     }
 
     @Test func treelabNamesItsWorkingFolderForTerminalScripts() {

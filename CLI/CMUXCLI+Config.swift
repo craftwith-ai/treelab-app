@@ -172,7 +172,7 @@ extension CMUXCLI {
             "config.validation.cli.help",
             defaultValue: "Validate JSONC syntax and cmux config semantics."
         )
-        return """
+        return AppBranding.current.withOwnFolders("""
         Usage: cmux config <doctor|check|validate|path|paths|docs|documentation|reload|get|set|unset|toggle|cycle|preset|sidebar-font-size|surface-tab-bar-font-size>
 
         Inspect and change cmux.json settings, print configuration references, update selected Ghostty config keys, or reload the running app.
@@ -219,7 +219,7 @@ extension CMUXCLI {
           cmux config set surface-tab-bar-font-size 13
           cmux config surface-tab-bar-font-size 11
           cmux config reload
-        """
+        """)
     }
 
     func printSettingsPaths(jsonOutput: Bool) {
