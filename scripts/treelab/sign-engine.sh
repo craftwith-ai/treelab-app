@@ -9,7 +9,8 @@
 #     apps of Contents/Library get cmux-helper.entitlements; everything else none. Removes the Cloud system extension
 #     and Sparkle's XPC services first, as upstream does without a provisioning profile. Then checks the result:
 #     codesign --verify --deep --strict, and on every Mach-O the same team, the hardened runtime and a timestamp.
-#     <identity>: a name or SHA-1 listed by `security find-identity -v -p codesigning`, or "-" (ad hoc, for tests).
+#     <identity>: a "Developer ID Application: <name> (<team>)" name listed by
+#     `security find-identity -v -p codesigning`, or "-" (ad hoc, for tests).
 #   scripts/treelab/sign-engine.sh --deposit <sheet> <identity> --notary-profile <profile>
 #     Checks the deposited archive again (package.sh --verify <sheet>), signs its app as is (never a rebuild),
 #     notarizes it (notarytool submit --wait with the keychain profile, then its log: Accepted, no issue), staples
@@ -17,16 +18,16 @@
 #     ID), then deposits next to the sheet <base>-developer-id.zip, .zip.sha256, .txt (its sheet) and .notary.json
 #     (Apple's log), and verifies them with package.sh --verify. Never overwrites; nothing is left on a failure.
 # Exit: 0 done, 1 a check failed (nothing deposited), 2 refused before any change (usage, no app, an identity missing
-# from the keychain, an entitlement that needs a provisioning profile, a deposit already there).
-# Env: TREELAB_APP_ENTITLEMENTS and TREELAB_HELPER_ENTITLEMENTS replace the entitlement files;
-# TREELAB_SIGN_TIMESTAMP=none signs without a timestamp (tests); TREELAB_NOTARYTOOL, TREELAB_STAPLER and
+# from the keychain or not a Developer ID Application one, an entitlement that needs a provisioning profile, a
+# deposit already there).
+# Env: TREELAB_APP_ENTITLEMENTS replaces the app's entitlement file; TREELAB_SIGN_TIMESTAMP=none signs without a timestamp (tests); TREELAB_NOTARYTOOL, TREELAB_STAPLER and
 # TREELAB_SPCTL replace xcrun notarytool, xcrun stapler and spctl.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 APP_ENTITLEMENTS="${TREELAB_APP_ENTITLEMENTS:-$HERE/treelab.entitlements}"
-HELPER_ENTITLEMENTS="${TREELAB_HELPER_ENTITLEMENTS:-$ROOT/cmux-helper.entitlements}"
+HELPER_ENTITLEMENTS="$ROOT/cmux-helper.entitlements"
 PACKAGE="$HERE/package.sh"
 REMOVE_SPARKLE_XPC="$ROOT/scripts/remove-sparkle-sandbox-xpc-services.sh"
 SIGNER="$HERE/$(basename "${BASH_SOURCE[0]}")"
@@ -74,11 +75,13 @@ sha256_of() { shasum -a 256 "$1" | cut -c1-64; }
 
 check_identity() {
   [[ "$1" == - ]] && return 0
+  # Only a Developer ID Application certificate can be notarized; an Apple Development one never is.
+  [[ "$1" == "Developer ID Application: "* ]] ||
+    refuse "signing identity '$1' is not a 'Developer ID Application: <name> (<team>)' name, nor - (ad hoc)"
   local list
   list="$(security find-identity -v -p codesigning 2>/dev/null || true)"
-  if grep -qF "\"$1\"" <<< "$list"; then return 0; fi
-  if [[ "$1" =~ ^[0-9A-Fa-f]{40}$ ]] && grep -qiF ") $1 " <<< "$list"; then return 0; fi
-  refuse "signing identity '$1' is not a valid identity of this keychain (security find-identity -v -p codesigning)"
+  grep -qF "\"$1\"" <<< "$list" ||
+    refuse "signing identity '$1' is not a valid identity of this keychain (security find-identity -v -p codesigning)"
 }
 
 # forbidden_keys <entitlements>: the keys that need a provisioning profile, or that notarization refuses.
@@ -173,12 +176,16 @@ verify_app() {
   local app="$1" identity="$2" team want f rel info bad=() count=0
   /usr/bin/codesign --verify --deep --strict "$app" 2>"$TMP/verify.err" ||
     die "codesign --verify --deep --strict fails: $(head -3 "$TMP/verify.err" | tr '\n' ' ')"
-  team="$(/usr/bin/codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  info="$(/usr/bin/codesign -dv --verbose=2 "$app" 2>&1)"
+  team="$(sed -n 's/^TeamIdentifier=//p' <<< "$info")"
   want="$team"
   if [[ "$identity" == - ]]; then want="not set"
   elif [[ "$identity" =~ \(([A-Z0-9]{10})\)$ ]]; then want="${BASH_REMATCH[1]}"; fi
   [[ -n "$team" && "$team" == "$want" ]] || die "the app's team is '$team', the identity's is '$want'"
   if [[ "$identity" != - && "$team" == "not set" ]]; then die "the app carries no team"; fi
+  if [[ "$identity" != - ]] && ! grep -qxF "Authority=$identity" <<< "$info"; then
+    die "the app is not signed by '$identity': $(grep -m 1 '^Authority=' <<< "$info" || echo 'no Authority')"
+  fi
   while IFS= read -r f; do
     rel="${f#"$app"/}"
     count=$((count + 1))

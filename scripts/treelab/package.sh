@@ -13,8 +13,8 @@
 #     Checks each sheet (default: every <…>-<commit12>.txt and <…>-<commit12>-developer-id.txt in <dir>, and
 #     an archive without its sheet fails): size and sha256 of its archive, the .sha256 file, then the unpacked
 #     app: codesign --verify --deep --strict, bundle id, version and build. A sheet with TEAM_ID: the signature's
-#     team. A notarized sheet (NOTARIZATION=Accepted, required for a -developer-id one, from sign-engine.sh
-#     --deposit): stapler validate, and Gatekeeper (spctl -a -vv -t exec) accepts a quarantined copy with
+#     team. A -developer-id sheet names its own archive (<sheet name>.zip) and carries TEAM_ID. A notarized sheet
+#     (NOTARIZATION=Accepted, required for a -developer-id one, from sign-engine.sh --deposit): stapler validate, and Gatekeeper (spctl -a -vv -t exec) accepts a quarantined copy with
 #     source=Notarized Developer ID.
 #   scripts/treelab/package.sh --compare <archive A> <archive B>
 #     Unpacks both, counts the files identical, different and present on one side only (KEY=value),
@@ -123,12 +123,17 @@ verify_sheet() {
 # verify_notarized <sheet> <archive> <unpacked app> <scratch file>: the team, the stapled ticket and Gatekeeper's
 # verdict a Developer ID sheet promises; nothing to check for an ad hoc sheet.
 verify_notarized() {
-  local sheet="$1" archive="$2" app="$3" scratch="$4" team notarization actual said rc=0
+  local sheet="$1" archive="$2" app="$3" scratch="$4" team notarization actual said rc=0 name
   bad() { echo "FAIL: $sheet: $*" >&2; }
   team="$(sheet_value "$sheet" TEAM_ID)"
   notarization="$(sheet_value "$sheet" NOTARIZATION)"
-  if [[ "$archive" == *-developer-id.zip && ( -z "$team" || "$notarization" != Accepted ) ]]; then
-    bad "a Developer ID sheet needs TEAM_ID and NOTARIZATION=Accepted"; return 1
+  name="$(basename "$sheet")"
+  # A Developer ID sheet, by its name or its archive's, names its own archive and promises the notarization.
+  if [[ "$name" == *-developer-id.txt || "$archive" == *-developer-id.zip ]]; then
+    [[ "$archive" == "${name%.txt}.zip" ]] ||
+      { bad "a Developer ID sheet names its own archive: ARCHIVE is '$archive', expected ${name%.txt}.zip"; return 1; }
+    [[ -n "$team" && "$notarization" == Accepted ]] ||
+      { bad "a Developer ID sheet needs TEAM_ID and NOTARIZATION=Accepted"; return 1; }
   fi
   if [[ -n "$team" ]]; then
     actual="$(/usr/bin/codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
