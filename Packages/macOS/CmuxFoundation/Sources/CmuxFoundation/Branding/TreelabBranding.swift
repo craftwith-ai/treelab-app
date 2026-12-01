@@ -44,6 +44,12 @@ public struct AppBranding: Equatable, Sendable {
     public let defaultTerminalThemeNames: AppearancePair?
     /// Whether the About panel credits upstream cmux by Manaflow under the GPL.
     public let creditsUpstream: Bool
+    /// The launcher app whose process tree the control socket admits in `cmuxOnly` mode, or `nil`.
+    ///
+    /// Treelab's private app launches this engine with `open` (its parent is launchd), then drives
+    /// it through the bundled CLI and the `lab` it starts: none of them descends from the engine.
+    /// Upstream cmux trusts no launcher app.
+    public let trustedLauncherApp: TrustedLauncherApp?
     private let helpSite: HelpSite
 
     private enum HelpSite: Equatable, Sendable { case cmux, treelab }
@@ -128,6 +134,7 @@ public struct AppBranding: Equatable, Sendable {
         accentHex: nil,
         defaultTerminalThemeNames: nil,
         creditsUpstream: false,
+        trustedLauncherApp: nil,
         helpSite: .cmux
     )
 
@@ -155,6 +162,12 @@ public struct AppBranding: Equatable, Sendable {
         // Shipped in Contents/Resources/ghostty/themes by scripts/treelab/build.sh.
         defaultTerminalThemeNames: AppearancePair(light: "Treelab Light", dark: "Treelab"),
         creditsUpstream: true,
+        // Treelab's private app (engine contract v1, access addendum of 2026-12-01).
+        trustedLauncherApp: TrustedLauncherApp(
+            signingIdentifier: "dev.treelab.app",
+            teamIdentifier: "G7Z5T23RVC",
+            acceptsAdHocSignature: true
+        ),
         helpSite: .treelab
     )
 

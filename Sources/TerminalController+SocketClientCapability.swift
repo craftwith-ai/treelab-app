@@ -97,7 +97,8 @@ extension TerminalController {
         authorizationGeneration: UInt64? = nil,
         pendingCodeRouterHandoffChallenge:
             PendingCodeRouterHandoffChallenge? = nil,
-        codeRouterPeerVerifier: CodeRouterSocketPeerVerifier = .production
+        codeRouterPeerVerifier: CodeRouterSocketPeerVerifier = .production,
+        isTrustedLauncherPeer: (pid_t) -> Bool = { _ in false }
     ) -> AuthorizedSocketCommand? {
         let potentialCodeRouterHandshake =
             Self.isCodeRouterHandoffCommand(command)
@@ -244,7 +245,8 @@ extension TerminalController {
             peerProcessID: peerProcessID,
             peerHasSameUID: peerHasSameUID,
             capabilityAuthority: socketClientCapabilityAuthority,
-            isDescendant: { isDescendant($0) }
+            isDescendant: { isDescendant($0) },
+            isTrustedLauncherPeer: isTrustedLauncherPeer
         ) else { return nil }
         return AuthorizedSocketCommand(
             command: authorized,
