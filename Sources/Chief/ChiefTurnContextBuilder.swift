@@ -1,4 +1,5 @@
 import CmuxChief
+import CmuxFoundation
 import CmuxSettings
 import Foundation
 
@@ -33,7 +34,8 @@ struct ChiefTurnContextBuilder: Sendable {
         prompt.apply(memory.snapshot())
         let preamble = await freshness.preamble(for: input.conversation, freshSession: input.resumeSession == nil,
                                                 current: ChiefMemoryState(memory: memory))
-        return ChiefTurnContext(systemPrompt: ChiefSystemPrompt(context: prompt).build(),
+        // The prompt names upstream's settings folder; Treelab's agent must write in its own.
+        return ChiefTurnContext(systemPrompt: AppBranding.current.withOwnFolders(ChiefSystemPrompt(context: prompt).build()),
                                 workingDirectory: FileManager.default.homeDirectoryForCurrentUser,
                                 environment: Self.environment(socketPath: socketPath, home: input.home),
                                 engine: ChiefTurnEngine(harness: settings.resolvedHarness.rawValue, model: settings.resolvedModel,

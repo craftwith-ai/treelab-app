@@ -93,7 +93,7 @@ struct DockEmptyView: View {
     }
 
     private var agentPrompt: String {
-        String(
+        AppBranding.current.withOwnFolders(String(
             localized: "dock.empty.agentPrompt",
             defaultValue: """
             Set up cmux Dock controls for the current context.
@@ -151,6 +151,6 @@ struct DockEmptyView: View {
             - Validate that the JSON parses.
             - Summarize what each control does and any commands the user should review before trusting the Dock config.
             """
-        )
+        ))
     }
 }

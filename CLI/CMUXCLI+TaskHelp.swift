@@ -143,7 +143,7 @@ extension CMUXCLI {
                 return "  \(topic.title):\n\(commands)"
             }
             .joined(separator: "\n\n")
-        return """
+        return AppBranding.current.withOwnFolders("""
         cmux - control cmux via Unix socket
 
         Usage:
@@ -181,7 +181,7 @@ extension CMUXCLI {
           CMUX_SURFACE_ID     Auto-set in cmux terminals. Used as default --surface.
           CMUX_SOCKET_PATH    Override the Unix socket path. Without this, the CLI defaults
                               to ~/.local/state/cmux/cmux.sock and auto-discovers tagged/debug sockets.
-        """
+        """)
     }
 
     private var startCommandsHelp: String {

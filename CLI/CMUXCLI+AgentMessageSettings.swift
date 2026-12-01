@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// `cmux agent messages [on|off|status] [<target>] [--workspace]`: turns agent
@@ -5,7 +6,7 @@ import Foundation
 /// `agent.message.settings`. The app-wide switch is `agentMessages.enabled`.
 extension CMUXCLI {
     static var agentMessagesHelp: String {
-        String(localized: "cli.help.agentMessages", defaultValue: """
+        AppBranding.current.withOwnFolders(String(localized: "cli.help.agentMessages", defaultValue: """
         Usage: cmux agent messages [on|off|status] [<target>] [--workspace] [--json]
 
         Turn agent messages off or on for one agent, or show whether it gets
@@ -29,7 +30,7 @@ extension CMUXCLI {
           cmux agent messages off
           cmux agent messages on workspace:3
           cmux agent messages off --workspace cmux-remote-status
-        """)
+        """))
     }
 
     /// Per-verb help for `cmux agent <verb> --help`, or `nil` for verbs that

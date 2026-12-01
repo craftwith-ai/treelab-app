@@ -1,4 +1,5 @@
 import AppKit
+import CmuxFoundation
 import CmuxSettings
 import SwiftUI
 
@@ -43,10 +44,10 @@ public struct CustomSidebarsSection: View {
                 rendererRow
                 SettingsCardDivider()
                 SettingsCardNote(
-                    String(
+                    AppBranding.current.withOwnFolders(String(
                         localized: "settings.customSidebars.note",
                         defaultValue: "Custom sidebars are SwiftUI-style files in ~/.config/cmux/sidebars. Pick one from the sidebar toggle button's right-click menu; edits hot-reload on save. Use the in-app renderer only for sidebars you trust."
-                    )
+                    ))
                 )
             }
 
@@ -90,7 +91,7 @@ public struct CustomSidebarsSection: View {
             configurationReview: .settingsOnly,
             searchAnchorID: "setting:customSidebars:enabled",
             String(localized: "settings.customSidebars.enabled", defaultValue: "Show Custom Sidebars"),
-            subtitle: String(localized: "settings.customSidebars.enabled.subtitle", defaultValue: "Adds sidebars from ~/.config/cmux/sidebars to the sidebar picker.")
+            subtitle: AppBranding.current.withOwnFolders(String(localized: "settings.customSidebars.enabled.subtitle", defaultValue: "Adds sidebars from ~/.config/cmux/sidebars to the sidebar picker."))
         ) {
             Toggle("", isOn: Binding(get: { enabled.current }, set: { enabled.set($0) }))
                 .labelsHidden()
