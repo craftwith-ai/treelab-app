@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ranks what an idle Treelab engine spends its CPU on, from a `/usr/bin/sample` report of its main process.
+"""Ranks what keeps an idle Treelab engine busy, from a `/usr/bin/sample` report of its main process.
 
   sample-causes.py <sample report> [<details out>]
 
@@ -8,10 +8,12 @@ innermost frame is a wait (mach_msg2_trap, __psynch_cvwait, kevent, read…) is 
 stack is active, and goes to the first cause below whose pattern names one of its frames, else to `unknown`.
 
 Summary (KEY=value): TICKS (samples of the busiest thread, about the sampling count), ACTIVE_SAMPLES,
-ACTIVE_CORE_PCT (active samples / ticks, in percent of one core), then for each cause with active samples
-CAUSE_<NAME>_PCT (its share of the active samples) and CAUSE_<NAME>_CORE_PCT (in percent of one core), and
-CAUSES_NAMED_PCT (100 minus the unknown share). <details out>, when given, lists the 40 heaviest active leaf frames
-with their cause.
+ACTIVE_BUSY_PCT (active samples / ticks), then for each cause with active samples CAUSE_<NAME>_PCT (its share of the
+active samples: the ranking) and CAUSE_<NAME>_BUSY_PCT (its active samples / ticks), and CAUSES_NAMED_PCT (100 minus
+the unknown share). <details out>, when given, lists the 40 heaviest active leaf frames with their cause.
+
+BUSY is not CPU: an active stack may be blocked inside the kernel (a __sysctl reading another process's memory), and
+sampling slows the process it stops. It is an upper bound; the CPU figure is idle-rusage.py's, from the kernel.
 """
 import collections
 import re
@@ -138,12 +140,12 @@ def main(argv):
     ticks, active, per_cause, per_leaf = analyse(lines)
     print("TICKS=%d" % ticks)
     print("ACTIVE_SAMPLES=%d" % active)
-    core = lambda n: 100.0 * n / ticks if ticks else 0.0
+    busy = lambda n: 100.0 * n / ticks if ticks else 0.0
     share = lambda n: 100.0 * n / active if active else 0.0
-    print("ACTIVE_CORE_PCT=%.2f" % core(active))
+    print("ACTIVE_BUSY_PCT=%.2f" % busy(active))
     for name, count in per_cause.most_common():
         print("CAUSE_%s_PCT=%.1f" % (name, share(count)))
-        print("CAUSE_%s_CORE_PCT=%.2f" % (name, core(count)))
+        print("CAUSE_%s_BUSY_PCT=%.2f" % (name, busy(count)))
     print("CAUSES_NAMED_PCT=%.1f" % (100.0 - share(per_cause["UNKNOWN"]) if active else 0.0))
     if len(argv) == 3:
         with open(argv[2], "w") as out:
