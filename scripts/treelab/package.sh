@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Packages the Treelab engine of a clean commit as a ditto archive with a sheet and a fingerprint,
+# checks deposited sheets again, and compares two archives file by file.
+#
+# Usage:
+#   scripts/treelab/package.sh [--dest <dir>]
+#     Clean commit only (no changed or untracked file). Builds from scratch with scripts/treelab/build.sh
+#     into build/treelab-package/ (emptied first), checks the app with check-identity.sh, then deposits
+#     in <dir> (default ~/LAB/echanges/moteur): <Name>-<version>-<build>-<commit12>.zip (ditto),
+#     its sheet <…>.txt (KEY=value: commit, version, path, sha256…) and <…>.zip.sha256 (shasum format),
+#     and verifies the deposit. Never overwrites: a commit already deposited is refused before building.
+#   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
+#     Checks each sheet (default: every <…>-<commit12>.txt in <dir>, and an archive without its sheet
+#     fails): size and sha256 of its archive, the .sha256 file, then the unpacked app:
+#     codesign --verify --deep --strict, bundle id, version and build.
+#   scripts/treelab/package.sh --compare <archive A> <archive B>
+#     Unpacks both, counts the files identical, different and present on one side only (KEY=value),
+#     then names each of those files.
+# Exit: 0 done, 1 a check failed (nothing deposited when packaging), 2 refused (usage, changed tree,
+# commit already deposited, no sheet).
+# Tests replace the build and the identity check with TREELAB_BUILD_SCRIPT and TREELAB_CHECK_IDENTITY;
+# the sheet names the build script actually used.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BUILD_SCRIPT="${TREELAB_BUILD_SCRIPT:-$ROOT/scripts/treelab/build.sh}"
+CHECK_IDENTITY="${TREELAB_CHECK_IDENTITY:-$ROOT/scripts/treelab/check-identity.sh}"
+DEST="$HOME/LAB/echanges/moteur"
+MODE=package
+ARGS=()
+
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
+refuse() { echo "error: $*" >&2; exit 2; }
+die() { echo "FAIL: $*" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dest) [[ $# -ge 2 ]] || refuse "--dest needs a folder"; DEST="$2"; shift 2 ;;
+    --verify) MODE=verify; shift ;;
+    --compare) MODE=compare; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*) refuse "unknown option $1 (see --help)" ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+if [[ "$MODE" == package ]] && ((${#ARGS[@]} > 0)); then refuse "unexpected argument ${ARGS[0]} (see --help)"; fi
+
+TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/treelab-package.XXXXXX")"
+# Files of a deposit not finished yet: removed if the script stops before the sheet is in place.
+PENDING=()
+cleanup() {
+  if ((${#PENDING[@]} > 0)); then rm -f "${PENDING[@]}" 2>/dev/null || true; fi
+  rm -rf "$TMP_ROOT"
+}
+trap cleanup EXIT
+# Deposited names end with the commit's 12 hex characters (<Name>-<version>-<build>-<commit12>).
+HEX12='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
+
+plist_value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
+sheet_value() { sed -n "s/^$2=//p" "$1" | head -1; }
+sha256_of() { shasum -a 256 "$1" | cut -c1-64; }
+
+# --- verify ---------------------------------------------------------------------------------------
+
+# verify_sheet <sheet>: 0 when the archive next to it, its .sha256 file and the unpacked app match it.
+verify_sheet() {
+  local sheet="$1"
+  bad() { echo "FAIL: $sheet: $*" >&2; }
+  [[ -f "$sheet" ]] || { bad "sheet not found"; return 1; }
+  local dir archive sha size commit version build bundle_id app_name
+  dir="$(cd "$(dirname "$sheet")" && pwd -P)"
+  archive="$(sheet_value "$sheet" ARCHIVE)"
+  sha="$(sheet_value "$sheet" SHA256)"
+  size="$(sheet_value "$sheet" SIZE)"
+  commit="$(sheet_value "$sheet" COMMIT)"
+  version="$(sheet_value "$sheet" VERSION)"
+  build="$(sheet_value "$sheet" BUILD)"
+  bundle_id="$(sheet_value "$sheet" BUNDLE_ID)"
+  app_name="$(sheet_value "$sheet" APP)"
+  # The archive is a plain name next to the sheet: no folder, no way out of it.
+  [[ "$archive" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$ ]] || { bad "ARCHIVE '$archive' is not a plain .zip name"; return 1; }
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { bad "SHA256 missing or malformed"; return 1; }
+  [[ "$size" =~ ^[0-9]+$ ]] || { bad "SIZE missing or malformed"; return 1; }
+  [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { bad "COMMIT missing or malformed"; return 1; }
+  [[ -n "$version" && -n "$build" && -n "$bundle_id" && -n "$app_name" ]] ||
+    { bad "VERSION, BUILD, BUNDLE_ID or APP missing"; return 1; }
+
+  local zip="$dir/$archive" actual
+  [[ -f "$zip" ]] || { bad "archive $archive missing next to the sheet"; return 1; }
+  actual="$(stat -f %z "$zip")"
+  [[ "$actual" == "$size" ]] || { bad "size of $archive is $actual, the sheet says $size"; return 1; }
+  actual="$(sha256_of "$zip")"
+  [[ "$actual" == "$sha" ]] || { bad "sha256 of $archive is $actual, the sheet says $sha"; return 1; }
+  [[ -f "$zip.sha256" ]] || { bad "$archive.sha256 missing"; return 1; }
+  [[ "$(cat "$zip.sha256")" == "$sha  $archive" ]] || { bad "$archive.sha256 does not match the sheet's sha256"; return 1; }
+
+  local out entries app
+  out="$(mktemp -d "$TMP_ROOT/verify.XXXXXX")"
+  ditto -x -k "$zip" "$out" 2>"$out.err" || { bad "ditto cannot unpack $archive: $(head -1 "$out.err")"; return 1; }
+  entries="$(ls -A "$out")"
+  [[ "$entries" == "$app_name" && -d "$out/$app_name" ]] ||
+    { bad "the archive should hold $app_name alone, it holds: $(tr '\n' ' ' <<< "$entries")"; return 1; }
+  app="$out/$app_name"
+  /usr/bin/codesign --verify --deep --strict "$app" 2>"$out.err" ||
+    { bad "codesign --verify --deep --strict fails on the unpacked app: $(head -2 "$out.err" | tr '\n' ' ')"; return 1; }
+  actual="$(plist_value "$app" CFBundleIdentifier)"
+  [[ "$actual" == "$bundle_id" ]] || { bad "bundle id is '$actual', the sheet says $bundle_id"; return 1; }
+  actual="$(plist_value "$app" CFBundleShortVersionString)"
+  [[ "$actual" == "$version" ]] || { bad "version is '$actual', the sheet says $version"; return 1; }
+  actual="$(plist_value "$app" CFBundleVersion)"
+  [[ "$actual" == "$build" ]] || { bad "build is '$actual', the sheet says $build"; return 1; }
+  rm -rf "$out" "$out.err"
+  echo "VERIFIED=$sheet"
+}
+
+verify_mode() {
+  local sheets=("${ARGS[@]+"${ARGS[@]}"}") orphans=() sheet zip failed=0
+  if ((${#sheets[@]} == 0)) && [[ -d "$DEST" ]]; then
+    # Every deposited sheet by its name (a broken one fails, it is never skipped), and every archive
+    # whose sheet is missing.
+    while IFS= read -r sheet; do sheets+=("$sheet"); done \
+      < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.txt" | LC_ALL=C sort)
+    while IFS= read -r zip; do
+      if [[ ! -f "${zip%.zip}.txt" ]]; then orphans+=("$zip"); fi
+    done < <(find "$DEST" -maxdepth 1 -type f -name "[!.]*-$HEX12.zip" | LC_ALL=C sort)
+  fi
+  ((${#sheets[@]} + ${#orphans[@]} > 0)) || refuse "no sheet to verify in $DEST (pass a sheet or --dest)"
+  for zip in "${orphans[@]+"${orphans[@]}"}"; do
+    echo "FAIL: $zip: archive without its sheet" >&2
+    failed=$((failed + 1))
+  done
+  for sheet in "${sheets[@]+"${sheets[@]}"}"; do verify_sheet "$sheet" || failed=$((failed + 1)); done
+  echo "SHEETS=${#sheets[@]}"
+  echo "FAILED=$failed"
+  ((failed == 0)) || exit 1
+}
+
+# --- compare --------------------------------------------------------------------------------------
+
+# manifest <dir>: "relative path<TAB>sha256" per file, "relative path<TAB>link:<target>" per link, sorted.
+manifest() {
+  (
+    cd "$1"
+    find . -type f -print0 | xargs -0 shasum -a 256 |
+      awk '{ path = substr($0, 67); sub(/^\.\//, "", path); print path "\t" substr($0, 1, 64) }'
+    find . -type l | while IFS= read -r link; do printf '%s\tlink:%s\n' "${link#./}" "$(readlink "$link")"; done
+  ) | LC_ALL=C sort
+}
+
+compare_mode() {
+  ((${#ARGS[@]} == 2)) || refuse "--compare needs two archives"
+  local zip
+  for zip in "${ARGS[@]}"; do [[ -f "$zip" ]] || refuse "no archive $zip"; done
+  mkdir "$TMP_ROOT/a" "$TMP_ROOT/b"
+  ditto -x -k "${ARGS[0]}" "$TMP_ROOT/a" || die "ditto cannot unpack ${ARGS[0]}"
+  ditto -x -k "${ARGS[1]}" "$TMP_ROOT/b" || die "ditto cannot unpack ${ARGS[1]}"
+  manifest "$TMP_ROOT/a" > "$TMP_ROOT/a.list"
+  manifest "$TMP_ROOT/b" > "$TMP_ROOT/b.list"
+  # S same, D different, A only in A, B only in B — one tagged line per path.
+  awk -F '\t' 'NR == FNR { a[$1] = $2; next }
+    { if ($1 in a) { print (a[$1] == $2 ? "S" : "D") "\t" $1; delete a[$1] } else print "B\t" $1 }
+    END { for (path in a) print "A\t" path }' "$TMP_ROOT/a.list" "$TMP_ROOT/b.list" |
+    LC_ALL=C sort -t "$(printf '\t')" -k 2 > "$TMP_ROOT/tagged"
+  count() { grep -c "^$1	" "$TMP_ROOT/tagged" || true; }
+  local path bytes=0 size kind
+  echo "ARCHIVE_A=${ARGS[0]}"
+  echo "ARCHIVE_B=${ARGS[1]}"
+  echo "FILES_A=$(wc -l < "$TMP_ROOT/a.list" | tr -d ' ')"
+  echo "FILES_B=$(wc -l < "$TMP_ROOT/b.list" | tr -d ' ')"
+  echo "SAME=$(count S)"
+  echo "DIFFERENT=$(count D)"
+  echo "ONLY_A=$(count A)"
+  echo "ONLY_B=$(count B)"
+  while IFS= read -r path; do
+    size="$(stat -f %z "$TMP_ROOT/b/$path")"
+    bytes=$((bytes + size))
+    kind=other
+    if file -b "$TMP_ROOT/b/$path" | grep -q '^Mach-O'; then kind=macho; fi
+    echo "DIFFERENT_FILE=$path ($kind, $size bytes)"
+  done < <(sed -n 's/^D	//p' "$TMP_ROOT/tagged")
+  echo "DIFFERENT_BYTES=$bytes"
+  sed -n 's/^A	/ONLY_A_FILE=/p; s/^B	/ONLY_B_FILE=/p' "$TMP_ROOT/tagged"
+}
+
+# --- package --------------------------------------------------------------------------------------
+
+tree_state() { git -C "$ROOT" status --porcelain --untracked-files=normal; }
+
+package_mode() {
+  local commit short state existing
+  commit="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null)" || refuse "no commit in $ROOT"
+  state="$(tree_state)"
+  [[ -z "$state" ]] || refuse "working tree not clean (commit or remove first):"$'\n'"$(head -5 <<< "$state")"
+  short="${commit:0:12}"
+  mkdir -p "$DEST" || refuse "cannot create $DEST"
+  DEST="$(cd "$DEST" && pwd -P)"
+  [[ -w "$DEST" ]] || refuse "cannot write to $DEST"
+  existing="$(find "$DEST" -maxdepth 1 \( -name "[!.]*-$short.zip" -o -name "[!.]*-$short.txt" \) | head -1)"
+  [[ -z "$existing" ]] || refuse "commit $short already deposited, never overwritten: $existing"
+  find "$DEST" -maxdepth 1 -name ".*-$short.*.partial" -delete
+
+  local work="$ROOT/build/treelab-package"
+  rm -rf "$work"
+  echo "==> Build from scratch: $BUILD_SCRIPT --output $work"
+  "$BUILD_SCRIPT" --output "$work" || die "build failed (nothing deposited)"
+  local apps=("$work"/*.app)
+  [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]] || die "expected one app in $work (nothing deposited)"
+  local app="${apps[0]}"
+  echo "==> Identity check: $CHECK_IDENTITY $app"
+  "$CHECK_IDENTITY" "$app" || die "identity check failed (nothing deposited)"
+  [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$commit" ]] || die "HEAD moved during the build (nothing deposited)"
+  state="$(tree_state)"
+  [[ -z "$state" ]] || die "the build changed the working tree (nothing deposited):"$'\n'"$(head -5 <<< "$state")"
+
+  local name version build bundle_id signature value
+  name="$(plist_value "$app" CFBundleName)"
+  version="$(plist_value "$app" CFBundleShortVersionString)"
+  build="$(plist_value "$app" CFBundleVersion)"
+  bundle_id="$(plist_value "$app" CFBundleIdentifier)"
+  for value in "$name" "$version" "$build"; do
+    [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9.]*$ ]] || die "unexpected name, version or build '$value' in the app (nothing deposited)"
+  done
+  [[ -n "$bundle_id" ]] || die "the app has no CFBundleIdentifier (nothing deposited)"
+  signature="$(/usr/bin/codesign -dv "$app" 2>&1 || true)"
+  if grep -q '^Signature=adhoc$' <<< "$signature"; then signature=adhoc
+  else signature="$(sed -n 's/^Authority=//p' <<< "$signature" | head -1)"; fi
+
+  local base="$name-$version-$build-$short"
+  local zip="$DEST/$base.zip" sheet="$DEST/$base.txt"
+  local partial="$DEST/.$base.zip.partial" sheet_partial="$DEST/.$base.txt.partial"
+  echo "==> Archive: ditto -c -k --keepParent -> $zip"
+  PENDING=("$partial" "$sheet_partial")
+  ditto -c -k --keepParent "$app" "$partial" || die "ditto failed (nothing deposited)"
+  local sha size builder checker repository
+  sha="$(sha256_of "$partial")"
+  size="$(stat -f %z "$partial")"
+  builder="${BUILD_SCRIPT#"$ROOT"/}"
+  checker="${CHECK_IDENTITY#"$ROOT"/}"
+  repository="$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#(://)[^/@]*@#\1#' || true)"
+  {
+    echo "# Moteur $name : archive ditto du commit $short et son empreinte."
+    echo "# Vérifier : scripts/treelab/package.sh --verify <cette fiche> ; sans le script, depuis ce dossier :"
+    echo "#   shasum -a 256 -c $base.zip.sha256"
+    echo "ARCHIVE=$base.zip"
+    echo "ARCHIVE_PATH=$zip"
+    echo "SHA256=$sha"
+    echo "SIZE=$size"
+    echo "COMMIT=$commit"
+    echo "REPOSITORY=${repository:-none}"
+    echo "APP=$(basename "$app")"
+    echo "NAME=$name"
+    echo "VERSION=$version"
+    echo "BUILD=$build"
+    echo "BUNDLE_ID=$bundle_id"
+    echo "SIGNATURE=${signature:-unsigned}"
+    echo "BUILDER=$builder"
+    echo "CHECKER=$checker"
+    echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "XCODE=$(xcrun xcodebuild -version 2>/dev/null | paste -sd ' ' - || echo unknown)"
+    echo "MACOS=$(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+  } > "$sheet_partial"
+  # Archive and fingerprint first, the sheet last: a sheet never names a half-written archive, and an
+  # archive never stays without its sheet (PENDING, removed on exit until the sheet is in place).
+  mv "$partial" "$zip"
+  PENDING+=("$zip" "$zip.sha256")
+  printf '%s  %s\n' "$sha" "$base.zip" > "$zip.sha256"
+  mv "$sheet_partial" "$sheet"
+  PENDING=()
+  if ! verify_sheet "$sheet"; then
+    rm -f "$zip" "$zip.sha256" "$sheet"
+    die "the deposit does not verify (removed)"
+  fi
+  echo "ARCHIVE=$zip"
+  echo "SHEET=$sheet"
+  echo "SHA256=$sha"
+  echo "COMMIT=$commit"
+}
+
+case "$MODE" in
+  package) package_mode ;;
+  verify) verify_mode ;;
+  compare) compare_mode ;;
+esac
