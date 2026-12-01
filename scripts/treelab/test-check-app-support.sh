@@ -9,7 +9,12 @@
 #   F. an "Application Support/cmux" string fails;
 #   G. a line listed in scripts/treelab/check-app-support.allow passes;
 #   H. this repository passes;
-#   I. the base of lot 03 (841500c4e6) fails: session files and the Ghostty Release config.
+#   I. the base of lot 03 (841500c4e6) fails: session files, the Ghostty Release config and the
+#      CLI's settings.json fallback in cmux's Release folder;
+#   J. an "Application Support/com.cmuxterm.app" string fails;
+#   K. a path under "com.cmuxterm.app/" built with appending(path:) fails;
+#   L. a multi-component appendingPathComponent("cmux/…") fails;
+#   M. a listed line lets one occurrence through, not a second identical line in the same file.
 # Usage: scripts/treelab/test-check-app-support.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -106,17 +111,44 @@ expect_exit "G listed line passes" 0 "$WORK/g"
 # H
 expect_exit "H this repository passes" 0 "$REPO"
 
+# J
+make_tree "$WORK/j"
+echo 'static let fallback = "~/Library/Application Support/com.cmuxterm.app/settings.json"' >>"$WORK/j/CLI/cli.swift"
+expect_exit "J Application Support/com.cmuxterm.app string fails" 1 "$WORK/j" "CLI/cli.swift:2:"
+
+# K
+make_tree "$WORK/k"
+echo 'let config = appSupport.appending(path: "com.cmuxterm.app/config.ghostty")' \
+  >"$WORK/k/Packages/macOS/Pkg/Sources/Pkg/Paths.swift"
+expect_exit "K appending(path:) under com.cmuxterm.app/ fails" 1 "$WORK/k" \
+  "Packages/macOS/Pkg/Sources/Pkg/Paths.swift:1:"
+
+# L
+make_tree "$WORK/l"
+echo 'let prefs = appSupport.appendingPathComponent("cmux/diff-viewer/preferences.json")' >>"$WORK/l/Sources/Store.swift"
+expect_exit "L multi-component appendingPathComponent under cmux/ fails" 1 "$WORK/l" "Sources/Store.swift:6:"
+
+# M
+make_tree "$WORK/m"
+echo '        .appendingPathComponent("cmux", isDirectory: true)' >>"$WORK/m/Sources/Store.swift"
+echo '        .appendingPathComponent("cmux", isDirectory: true)' >>"$WORK/m/Sources/Store.swift"
+mkdir -p "$WORK/m/scripts/treelab"
+printf '# listed once\nSources/Store.swift\t.appendingPathComponent("cmux", isDirectory: true)\n' \
+  >"$WORK/m/scripts/treelab/check-app-support.allow"
+expect_exit "M a second identical line beyond the listed one fails" 1 "$WORK/m" "Sources/Store.swift:7:"
+
 # I
 mkdir -p "$WORK/i"
 git -C "$REPO" archive 841500c4e6 -- \
   Packages/macOS/CmuxWorkspaces/Sources/CmuxWorkspaces/Session/SessionSnapshotFileLocation.swift \
   Packages/macOS/CmuxFoundation/Sources/CmuxFoundation/ConfigPaths/CmuxGhosttyConfigPathResolver.swift \
-  Sources/ClosedItemHistory.swift | tar -x -C "$WORK/i"
+  Sources/ClosedItemHistory.swift CLI/CMUXCLI+DocsSettings.swift | tar -x -C "$WORK/i"
 expect_exit "I base 841500c4e6 fails on the session folder" 1 "$WORK/i" \
   "Packages/macOS/CmuxWorkspaces/Sources/CmuxWorkspaces/Session/SessionSnapshotFileLocation.swift:115:"
 expect_exit "I base names the Ghostty Release config" 1 "$WORK/i" \
   "Packages/macOS/CmuxFoundation/Sources/CmuxFoundation/ConfigPaths/CmuxGhosttyConfigPathResolver.swift:15:"
 expect_exit "I base names the closed-item history" 1 "$WORK/i" "Sources/ClosedItemHistory.swift:792:"
+expect_exit "I base names the CLI's settings.json fallback" 1 "$WORK/i" "CLI/CMUXCLI+DocsSettings.swift:8:"
 
 if ((failures > 0)); then
   echo "$failures test(s) failed" >&2
