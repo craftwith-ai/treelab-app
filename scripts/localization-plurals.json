@@ -806,18 +806,6 @@
       1
     ]
   },
-  "treelab.lanes.count.lanes": {
-    "source": "%lld lanes",
-    "arguments": [
-      1
-    ]
-  },
-  "treelab.lanes.count.projects": {
-    "source": "%lld projects",
-    "arguments": [
-      1
-    ]
-  },
   "treelab.account.bar.trialDays": {
     "source": "Free trial · %lld days left",
     "arguments": [

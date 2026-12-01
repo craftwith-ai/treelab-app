@@ -346,20 +346,18 @@ struct ModelTests {
         }
     }
 
-    @Test("Ginkgo talks about a lane: the Feed is told, once per lane")
+    @Test("Ginkgo talks about a lane: the screen's card follows the last one")
     func about() async throws {
         let fake = try FakeGinkgo()
         let ginkgo = model(fake, lab: nil)
-        var told: [GinkgoAbout] = []
-        ginkgo.onAbout = { told.append($0) }
         ginkgo.start()
         fake.greet(state: "listening", mic: true)
         fake.event("about", "\"project\":\"atelier-photo\",\"lane\":\"paiement\",\"qid\":\"q1\"")
+        #expect(await eventually { ginkgo.session.about?.lane.value == "paiement" })
         fake.event("line", "\"who\":\"ginkgo\",\"id\":\"g1\",\"text\":\"Le plan du paiement\",\"final\":true")
-        fake.event("about", "\"project\":\"atelier-photo\",\"lane\":\"paiement\",\"qid\":\"q1\"")
         fake.event("about", "\"project\":\"carnet\",\"lane\":\"partage\"")
-        #expect(await eventually { told.count == 2 })
-        #expect(told.map(\.lane.value) == ["paiement", "partage"])
+        #expect(await eventually { ginkgo.session.about?.lane.value == "partage" })
+        #expect(ginkgo.session.about?.project.value == "carnet")
     }
 
     @Test("bye: Ginkgo absent, then a new connection at its next ready signal")

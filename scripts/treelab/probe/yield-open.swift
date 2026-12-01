@@ -1,7 +1,7 @@
-// Stands in for the private Treelab app's "Open the terminal" (engine contract v1, § 3): launched in front by
-// `open`, it yields activation to the engine (macOS 14+ cooperative activation), then sends
-// `cmux rpc engine.open_terminal` and writes the CLI's answer to a file.
-// Usage (inside a .app bundle, through open): yield-open <engine-bundle-id> <cli> <socket> <answer-file>
+// Stands in for the private Treelab app's "Open the terminal" and "Open the settings" (engine contract, § 3): launched
+// in front by `open`, it yields activation to the engine (macOS 14+ cooperative activation), then sends
+// `cmux rpc <method> [params]` (default engine.open_terminal) and writes the CLI's answer to a file.
+// Usage (inside a .app bundle, through open): yield-open <engine-bundle-id> <cli> <socket> <answer-file> [method [params]]
 // The answer file gets the CLI's stdout, then a last line "rc=<n>" (rc=90 when the probe never got the front).
 import AppKit
 
@@ -21,7 +21,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         NSApp.yieldActivation(toApplicationWithBundleIdentifier: engine)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: cli)
-        process.arguments = ["rpc", "engine.open_terminal"]
+        process.arguments = ["rpc"] + (arguments.count > 5 ? Array(arguments[5...]) : ["engine.open_terminal"])
         process.environment = [
             "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "CMUX_SOCKET_PATH": socket,
         ]
@@ -40,8 +40,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count == 5 else {
-    FileHandle.standardError.write(Data("usage: yield-open <engine-bundle-id> <cli> <socket> <answer-file>\n".utf8))
+guard (5...7).contains(arguments.count) else {
+    FileHandle.standardError.write(Data("usage: yield-open <engine-bundle-id> <cli> <socket> <answer-file> [method [params]]\n".utf8))
     exit(2)
 }
 let app = NSApplication.shared

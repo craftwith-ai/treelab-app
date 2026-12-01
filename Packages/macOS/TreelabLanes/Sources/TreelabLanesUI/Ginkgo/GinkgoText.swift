@@ -87,7 +87,8 @@ struct GinkgoText: Sendable {
     }
 
     var aboutTitle: String { t("treelab.ginkgo.about", "GINKGO IS TALKING ABOUT") }
-    var aboutOpen: String { t("treelab.ginkgo.about.open", "See in the Feed") }
+    /// The way back from the voice screen to the lanes (the terminal).
+    var back: String { t("treelab.ginkgo.back", "Lanes") }
     var closeMicrophone: String { t("treelab.ginkgo.button.close", "Close the microphone") }
     var talk: String { t("treelab.ginkgo.button.talk", "Talk") }
     var keepActive: String { t("treelab.ginkgo.keep", "Keep Ginkgo active") }

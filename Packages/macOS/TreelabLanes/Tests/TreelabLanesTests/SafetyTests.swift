@@ -128,28 +128,23 @@ struct LabCommandTests {
         let l = try #require(LabName("api"))
         #expect(LabCommand.snapshot(readerPID: 42, project: nil, lane: nil).arguments == ["app", "snapshot", "--reader", "42"])
         #expect(LabCommand.snapshot(readerPID: 42, project: p, lane: l).arguments == ["app", "snapshot", "--reader", "42", "demo", "api"])
-        #expect(LabCommand.question(project: p, lane: l).arguments == ["ginkgo", "question", "demo", "api"])
-        #expect(LabCommand.answerChoices(project: p, lane: l, qid: try #require(LabQuestionID("q-1")), choices: [2: [1, 3], 1: [2]]).arguments
-            == ["ginkgo", "answer", "demo", "api", "--qid", "q-1", "--q", "1", "--choice", "2", "--q", "2", "--choice", "1", "--choice", "3"])
-        #expect(LabCommand.next(project: p, lane: l).arguments == ["next", "demo", "api"])
-        #expect(LabCommand.focus(project: p, lane: l).arguments == ["app", "focus", "demo", "api"])
+        #expect(LabCommand.ginkgoStatus.arguments == ["ginkgo", "status"])
+        #expect(LabCommand.ginkgoLaunch(project: p, background: true).arguments == ["ginkgo", "demo", "--background"])
     }
 
-    @Test("a typed text with $(…), ; and quotes reaches lab as one untouched argument")
+    @Test("a chosen folder with $(…), ; and quotes reaches lab as one untouched argument")
     func textStaysOneArgument() async throws {
         let tmp = try TemporaryFolder()
         let record = tmp.url.appendingPathComponent("argv")
         let marker = tmp.url.appendingPathComponent("pwned")
         // The fake lab writes each argument it receives, NUL-terminated.
         let lab = try tmp.write("lab", "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > '\(record.path)'\necho OK\n", mode: 0o755)
-        let text = "go on $(touch \(marker.path)); `touch \(marker.path)` \"quoted\" 'single' && rm -rf ~"
-        let output = try await ProcessLabCommandRunner(executable: lab).run(
-            .answerText(project: try #require(LabName("demo")), lane: try #require(LabName("api")), text: text)
-        )
+        let text = "/go on $(touch \(marker.path)); `touch \(marker.path)` \"quoted\" 'single' && rm -rf ~"
+        let output = try await ProcessLabCommandRunner(executable: lab).run(.exportData(folder: try #require(LabFolderPath(text))))
         #expect(output.status == 0)
         #expect(output.standardOutput == "OK\n")
         let recorded = try Data(contentsOf: record).split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
-        #expect(recorded == ["ginkgo", "answer", "demo", "api", "--text", text])
+        #expect(recorded == ["app", "data", "--export", text])
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
@@ -166,7 +161,7 @@ struct LabCommandTests {
         let lab = try tmp.write("lab", "#!/bin/sh\nexec sleep 30\n", mode: 0o755)
         let started = ContinuousClock.now
         await #expect(throws: LanesProblem.self) {
-            _ = try await ProcessLabCommandRunner(executable: lab, timeout: .milliseconds(300)).run(.next(project: LabName("p")!, lane: LabName("l")!))
+            _ = try await ProcessLabCommandRunner(executable: lab, timeout: .milliseconds(300)).run(.ginkgoStatus)
         }
         #expect(ContinuousClock.now - started < .seconds(10))
     }
@@ -185,16 +180,12 @@ struct LabVersionGateTests {
 
 @Suite("Demo mode runs no program")
 struct DemoLabRunnerTests {
-    @Test("questions come from the demo folder; every action is refused; nothing is executed")
+    @Test("the reader declaration is accepted; every action is refused; nothing is executed")
     func demo() async throws {
         let tmp = try TemporaryFolder()
-        try tmp.write("questions/demo/api", "WAITS=box\nQID=q-1\nQUESTION_1=Go?\nOPTION_1_1=Yes\n")
         let runner = DemoLabRunner(folder: tmp.url)
-        let p = try #require(LabName("demo")), l = try #require(LabName("api"))
-        #expect(try await runner.run(.question(project: p, lane: l)).standardOutput.hasPrefix("WAITS=box"))
-        #expect(try await runner.run(.question(project: p, lane: try #require(LabName("web")))).standardOutput == "WAITS=none\n")
         #expect(try await runner.run(.snapshot(readerPID: 1, project: nil, lane: nil)).status == 0)
-        for command in [LabCommand.next(project: p, lane: l), .focus(project: p, lane: l), .answerText(project: p, lane: l, text: "x")] {
+        for command in [LabCommand.subscribe, .signOutEverywhere, .eraseData] {
             let output = try await runner.run(command)
             #expect(output.status == 1 && output.refusal == "demo: nothing is sent")
         }

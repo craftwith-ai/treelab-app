@@ -24,7 +24,8 @@ SCANNED = ("Sources", "Packages/macOS", "CLI", "Resources", "cmuxTests", "script
 OWN_FILES = ("scripts/treelab/frozen-screens.py", "scripts/treelab/test-frozen-screens.sh")
 
 # Each screen's own names (Perl regular expressions): types and views, app hooks, demo launch options, text keys of
-# the Treelab catalogue.
+# the Treelab catalogue. A Treelab type name counts inside a longer name too (isTreelabFeedPresented,
+# openTreelabGinkgo), except upstream's feedback names (TreelabFeedbackBridge).
 SCREENS = {
     "apparence": [
         r"\bTreelabTheme(?:Center|Tests)?\b", r"treelabtheme", r"\bThemePicker\b", r"\bThemeInstallCard\b",
@@ -33,21 +34,24 @@ SCREENS = {
         r"TreelabAccountDemoTheme", r"treelab\.theme\.", r"treelab\.appearance\.", r"treelab\.settings\.appearance",
     ],
     "file": [
-        r"\bTreelabFeed\w*", r"\btreelabFeed\w*", r"\bFeed(?:QueueColumn|RequestDetail|SideColumn)\b",
+        r"\w*TreelabFeed(?!back)\w*", r"\btreelabFeed(?!back)\w*", r"\bFeed(?:QueueColumn|RequestDetail|SideColumn)\b",
         r"\bisFeedPresented\b", r"\bopenFeed\b", r"\brequestFeed\b", r"\bLaneCounterCard\b", r"treelab\.feed\.",
         r"treelab\.lanes\.counter", r"treelab\.lanes\.kind\.",
+        # The Feed's model: keys 1-9, selection, question, answers, relaunch and opening.
+        r"\bchoiceDigit\b", r"\bpressDigit\b", r"\bselectedRequest(?:ID)?\b", r"\bLabQuestion(?:ID)?\b",
+        r"\bLanesNotice\b", r"\bRequestKind\b", r"\bsetOpenInApp\b", r"\brelaunchAll\b", r"\bdraftAnswer\b",
     ],
     # Code names only: the word Ginkgo also appears in other screens' sentences (privacy, welcome).
     "ginkgo": [
-        r"\bGinkgo[A-Z]\w*", r"\bTreelabGinkgo\w*", r"\btreelabGinkgo\w*", r"\bginkgo[A-Z]\w*", r"\.ginkgo\b",
+        r"\bGinkgo[A-Z]\w*", r"\w*TreelabGinkgo\w*", r"\btreelabGinkgo\w*", r"\bginkgo[A-Z]\w*", r"\.ginkgo\b",
         r"treelab\.ginkgo\.",
     ],
     "accueil": [
-        r"\bTreelabWelcome\w*", r"\bWelcomeGate\b", r"\bshowWelcome\w*", r"\bshowsWelcomeOnFirstLaunch\b",
+        r"\w*TreelabWelcome\w*", r"\bWelcomeGate\b", r"\bshowWelcome\w*", r"\bshowsWelcomeOnFirstLaunch\b",
         r"treelab\.welcome\.",
     ],
     "compte": [
-        r"\bTreelabAccount\w*", r"\btreelabAccount\w*", r"\bAccount(?:BarEntry|HUD|Presentation|Text|Model|Contract|"
+        r"\w*TreelabAccount\w*", r"\btreelabAccount\w*", r"\bAccount(?:BarEntry|HUD|Presentation|Text|Model|Contract|"
         r"Notice|Snapshot)\b", r"\bDemoAccountLab\b", r"\bLabAccountValues\b", r"\bTreelabSettingsView\b",
         r"treelab\.account\.", r"treelab\.settings\.",
     ],
