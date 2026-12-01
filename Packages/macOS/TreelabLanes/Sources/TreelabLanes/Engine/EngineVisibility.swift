@@ -126,7 +126,7 @@ public struct EngineVisibility: Sendable, Equatable {
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
-    public func reopenAction(appActive: Bool) -> ReopenAction {
+    public func reopenAction(appActive: Bool, otherWindowShown: Bool) -> ReopenAction {
         guard mode == .hidden, !terminalShown else { return .upstream }
         return appActive ? .showTerminal : .stayHidden
     }

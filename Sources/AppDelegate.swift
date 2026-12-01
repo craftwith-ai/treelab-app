@@ -21252,7 +21252,7 @@ extension AppDelegate {
             launchedHidden: mode.launchedHidden,
             alwaysVisible: mode.alwaysVisible,
             terminalShown: mode.terminalRequested || engineTerminalOnScreen
-        ).reopenAction(appActive: NSApp.isActive)
+        ).reopenAction(appActive: NSApp.isActive, otherWindowShown: !engineOtherWindowsOnScreen().isEmpty)
     }
 
     /// Takes every main window off screen; terminals and agents keep running. `alsoOtherWindows` (⌘Q) takes the settings

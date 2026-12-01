@@ -99,12 +99,15 @@ struct EngineVisibilityTests {
     /// A second `open` of a running engine reaches it as a reopen. Hidden with no terminal shown, a reopen that leaves
     /// the app in the background (the private app's `open -g -j … --hidden` again) keeps it hidden; one that brought it
     /// to the front (the person opening Treelab.app in the Finder) opens the terminal. Otherwise upstream decides.
-    @Test("a reopen keeps the hidden engine hidden unless it brought the app to the front", arguments: 0..<16)
+    /// With another of its windows on screen (the settings opened by `engine.open_settings`), the engine may already be
+    /// in front before the reopen: being active then says nothing, and the terminal stays as it was (reglages-caches 01).
+    @Test("a reopen keeps the hidden engine hidden unless it brought the app to the front", arguments: 0..<32)
     func reopen(_ index: Int) {
         let launchedHidden = index & 1 != 0
         let alwaysVisible = index & 2 != 0
         let terminalShown = index & 4 != 0
         let appActive = index & 8 != 0
+        let otherWindowShown = index & 16 != 0
         let visibility = EngineVisibility(
             launchedHidden: launchedHidden,
             alwaysVisible: alwaysVisible,
@@ -112,11 +115,11 @@ struct EngineVisibilityTests {
         )
         let expected: EngineVisibility.ReopenAction
         if launchedHidden, !alwaysVisible, !terminalShown {
-            expected = appActive ? .showTerminal : .stayHidden
+            expected = appActive && !otherWindowShown ? .showTerminal : .stayHidden
         } else {
             expected = .upstream
         }
-        #expect(visibility.reopenAction(appActive: appActive) == expected)
+        #expect(visibility.reopenAction(appActive: appActive, otherWindowShown: otherWindowShown) == expected)
     }
 
     @Test("the run's state: hidden launch, always visible from the defaults, terminal asked, stop asked")
