@@ -4262,6 +4262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         AgentJournalLifecycleCenter.shared.noteStartupReplayReady()
         if !isManualReopen {
             scheduleAgentSessionRecoveryAfterUncleanLaunchIfNeeded()
+            primeRestoredBackgroundWorkspacesIfLaunchedHidden()
         }
         startupSessionSnapshot = nil
         let wasApplyingSessionRestore = isApplyingSessionRestore
@@ -21246,6 +21247,19 @@ extension AppDelegate {
             alwaysVisible: mode.alwaysVisible,
             terminalShown: mode.terminalRequested || engineTerminalOnScreen
         ).reopenAction(appActive: NSApp.isActive)
+    }
+
+    /// Upstream starts a restored workspace's terminals, and resumes its agent, on the workspace's first visit. Launched
+    /// hidden, nobody visits: after the private app's relaunch (engine contract v2) every agent would stay stopped. Each
+    /// restored workspace but the selected one goes to upstream's paced background load, which starts only those with
+    /// startup work.
+    fileprivate func primeRestoredBackgroundWorkspacesIfLaunchedHidden() {
+        guard EngineMode.shared.launchedHidden else { return }
+        for manager in mainWindowContexts.values.map(\.tabManager) {
+            for workspace in manager.tabs where workspace.id != manager.selectedTabId {
+                manager.requestBackgroundWorkspaceLoad(for: workspace.id)
+            }
+        }
     }
 
     /// Takes every main window off screen and drops the Dock icon; terminals and agents keep running.
