@@ -6,7 +6,13 @@
 #   C. a script path "$HOME/.cmuxterm" without the variable fails;
 #   D. a package source fails; a package test does not count;
 #   E. an allow-listed text moved to another file fails (the list is per file);
-#   F. this repository passes.
+#   F. this repository passes;
+#   G. a shell `case` arm hard-coding .cmuxterm fails (a leading `*` is no comment in a script);
+#   H. a Swift raw string `#"…"#` fails (a leading `#` is no comment in Swift);
+#   I. a Swift line naming CMUX_USER_STATE_DIR in a trailing comment still fails;
+#   J. a Swift fallback `env["CMUX_USER_STATE_DIR"] ?? …/.cmuxterm` fails (the app never has it);
+#   K. a script fallback outside `${CMUX_USER_STATE_DIR:-…/.cmuxterm}` fails, even naming it;
+#   L. an agent-chat source fails; its tests do not count.
 # Usage: scripts/treelab/test-check-state-dir.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -26,7 +32,19 @@ make_tree() {
   mkdir -p "$root/Sources" "$root/CLI" "$root/Resources/bin" "$root/Resources/shell-integration" \
     "$root/Packages/macOS/CmuxFoundation/Sources/CmuxFoundation/Branding" \
     "$root/Packages/macOS/Pkg/Sources/Pkg" "$root/Packages/macOS/Pkg/Tests/PkgTests" \
-    "$root/scripts/treelab"
+    "$root/agent-chat/test" "$root/scripts/treelab"
+  cat >"$root/Sources/Doc.swift" <<'SWIFT'
+/* Upstream: ~/.cmuxterm/doc.json
+ * still ~/.cmuxterm here
+ */
+SWIFT
+  cat >"$root/agent-chat/sources.ts" <<'TS'
+// Hook stores live in the brand's folder (upstream cmux: ~/.cmuxterm).
+/** Directory holding hook sessions (~/.cmuxterm for upstream cmux). */
+TS
+  cat >"$root/agent-chat/test/sources.test.ts" <<'TS'
+mkdirSync(join(home, ".cmuxterm"), { recursive: true });
+TS
   cat >"$root/Sources/Store.swift" <<'SWIFT'
 /// Upstream kept this in `~/.cmuxterm/store.json`.
 // The old ~/.cmuxterm path is gone.
@@ -83,6 +101,35 @@ printf '%s\n' 'let message = String(localized: "store.error", defaultValue: "Che
 run "E. an allowed text elsewhere fails" 1 "$WORK/e" "CLI/Other.swift:1:"
 
 run "F. this repository passes" 0 "$REPO"
+
+make_tree "$WORK/g"
+printf '%s\n' 'case "$x" in' '  *) state_dir="${HOME%/}/.cmuxterm" ;;' 'esac' >"$WORK/g/Resources/bin/case-arm"
+run "G. a shell case arm fails" 1 "$WORK/g" "Resources/bin/case-arm:2:"
+
+make_tree "$WORK/g2"
+printf '%s\n' 'case "$p" in' '  */.cmuxterm/cmux-cli-shims/*) continue ;;' 'esac' >"$WORK/g2/Resources/bin/case-pattern"
+run "G2. a shell case pattern fails" 1 "$WORK/g2" "Resources/bin/case-pattern:2:"
+
+make_tree "$WORK/h"
+printf '%s\n' 'let paths = [' '    #"~/.cmuxterm/x"#,' ']' >"$WORK/h/Sources/Raw.swift"
+run "H. a Swift raw string fails" 1 "$WORK/h" "Sources/Raw.swift:2:"
+
+make_tree "$WORK/i"
+printf '%s\n' 'let d = home.appendingPathComponent(".cmuxterm") // CMUX_USER_STATE_DIR is for scripts' >"$WORK/i/Sources/Trailing.swift"
+run "I. a Swift trailing comment naming the variable fails" 1 "$WORK/i" "Sources/Trailing.swift:1:"
+
+make_tree "$WORK/j"
+printf '%s\n' 'let d = env["CMUX_USER_STATE_DIR"] ?? home + "/.cmuxterm"' >"$WORK/j/CLI/Fallback.swift"
+run "J. a Swift fallback behind the variable fails" 1 "$WORK/j" "CLI/Fallback.swift:1:"
+
+make_tree "$WORK/k"
+mkdir -p "$WORK/k/Resources/shell-integration/fish"
+printf '%s\n' 'or set shim_state "$HOME/.cmuxterm" # without CMUX_USER_STATE_DIR' >"$WORK/k/Resources/shell-integration/fish/config.fish"
+run "K. a script fallback outside the variable form fails" 1 "$WORK/k" "Resources/shell-integration/fish/config.fish:1:"
+
+make_tree "$WORK/l"
+printf '%s\n' 'const dir = process.env.X ?? join(home, ".cmuxterm");' >>"$WORK/l/agent-chat/sources.ts"
+run "L. an agent-chat source fails, its tests do not" 1 "$WORK/l" "agent-chat/sources.ts:3:"
 
 if ((failures > 0)); then
   echo "test-check-state-dir: $failures failure(s)" >&2
