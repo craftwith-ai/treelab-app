@@ -25,7 +25,6 @@ import CmuxSwiftRender
 import CmuxSwiftRenderUI
 import CmuxUpdater
 import CmuxUpdaterUI
-import TreelabGinkgo
 import TreelabLanes
 import TreelabLanesUI
 import ImageIO
@@ -140,8 +139,6 @@ private final class WindowCommandPaletteOverlayController: NSObject {
     private var focusLockTimer: DispatchSourceTimer?
     private let scheduledFocusAction = MainActorDeferredActionScheduler()
     private var isPaletteVisible = false
-    /// Treelab: `false` while Ginkgo's voice screen is shown, which takes the keyboard focus itself.
-    private var locksTextInputFocus = true
     private var hasMountedPaletteRootView = false
 
     init(window: NSWindow) {
@@ -450,15 +447,6 @@ private final class WindowCommandPaletteOverlayController: NSObject {
             stopFocusLockTimer()
             return
         }
-        guard locksTextInputFocus else {
-            // Treelab's Ginkgo voice screen: focus goes to it once (typing must not reach the
-            // terminal behind it), then stays where the user puts it.
-            stopFocusLockTimer()
-            if window.isKeyWindow, !isPaletteResponder(window.firstResponder) {
-                _ = window.makeFirstResponder(hostingView)
-            }
-            return
-        }
 
         guard window.isKeyWindow else {
 #if DEBUG
@@ -531,12 +519,9 @@ private final class WindowCommandPaletteOverlayController: NSObject {
 
     func update(
         isVisible: Bool,
-        locksTextInputFocus: Bool = true,
         onDismiss: @MainActor @escaping (CommandPaletteInteractionDismissal) -> Void = { _ in },
-        keepsOverlay: @MainActor @escaping (CommandPaletteInteractionDismissal) -> Bool = { _ in false },
         makeRootView: @MainActor () -> AnyView = { AnyView(EmptyView()) }
     ) {
-        self.locksTextInputFocus = locksTextInputFocus
         let wasVisible = isPaletteVisible
         if !isVisible {
             guard wasVisible || hasMountedPaletteRootView || !containerView.isHidden else { return }
@@ -579,9 +564,7 @@ private final class WindowCommandPaletteOverlayController: NSObject {
                     self?.updateFocusLockForWindowState()
                 },
                 onDismiss: { [weak self] dismissal in
-                    // Treelab: an overlay may refuse a dismissal (Ginkgo's voice screen stays while
-                    // the app is in the background or a menu is open); it is then left untouched.
-                    guard let self, self.isPaletteVisible, !keepsOverlay(dismissal) else { return }
+                    guard let self, self.isPaletteVisible else { return }
                     self.hideOverlay()
                     onDismiss(dismissal)
                 }
@@ -1068,23 +1051,6 @@ struct ContentView: View {
 
     private var isCommandPalettePresented: Bool {
         commandPaletteOverlayState.isCommandPalettePresented
-    }
-
-    private var isTreelabGinkgoPresented: Bool {
-        commandPaletteOverlayState == .treelabGinkgo
-    }
-
-    /// Ginkgo's voice, owned by the composition root.
-    private var treelabGinkgo: GinkgoModel? {
-        AppDelegate.shared?.treelabGinkgo
-    }
-
-    /// Ginkgo's voice screen stays while Treelab is in the background or a menu is open (its
-    /// levels stop while the window is hidden): only a click outside it dismisses it.
-    private func treelabGinkgoKeepsOverlay(_ dismissal: CommandPaletteInteractionDismissal) -> Bool {
-        guard isTreelabGinkgoPresented else { return false }
-        if case .pointer = dismissal { return false }
-        return true
     }
 
     private var isAgentInboxPresented: Bool {
@@ -3206,32 +3172,6 @@ struct ContentView: View {
             openAgentInbox()
         })
 
-        view = AnyView(view.onReceive(NotificationCenter.default.publisher(for: .treelabGinkgoRequested)) { notification in
-            guard Self.shouldHandleCommandPaletteRequest(
-                observedWindow: observedWindow,
-                requestedWindow: notification.object as? NSWindow,
-                keyWindow: NSApp.keyWindow,
-                mainWindow: NSApp.mainWindow
-            ) else { return }
-            openTreelabGinkgo()
-        })
-
-        view = AnyView(view.onChange(of: treelabGinkgo?.isScreenPresented ?? false) { _, presented in
-            if !presented, isTreelabGinkgoPresented { commandPaletteOverlayState = .closed }
-        })
-
-        // Treelab: while Ginkgo's voice screen is shown, the window says a palette is shown, as
-        // the command palette does. Otherwise, when the window becomes key again, the focus
-        // coordinator hands the keyboard to the terminal behind the screen, which then receives
-        // Escape and Ginkgo hears nothing.
-        view = AnyView(view.onChange(of: isTreelabGinkgoPresented) { _, presented in
-            guard let window = observedWindow ?? NSApp.keyWindow ?? NSApp.mainWindow else { return }
-            AppDelegate.shared?.setCommandPaletteVisible(
-                presented || commandPaletteOverlayState == .palette,
-                for: window
-            )
-        })
-
         view = AnyView(view.onReceive(NotificationCenter.default.publisher(for: .savedLayoutSaveRequested)) { notification in
             if Self.shouldHandleSavedLayoutSaveRequest(observedWindow: observedWindow, requestedWindow: notification.object as? NSWindow, keyWindow: NSApp.keyWindow, mainWindow: NSApp.mainWindow) {
                 presentSavedLayoutSavePrompt()
@@ -3264,8 +3204,6 @@ struct ContentView: View {
             ) else { return }
             if isAgentInboxPresented {
                 agentInboxSubmitRequest &+= 1
-            } else if isTreelabGinkgoPresented {
-                return
             } else {
                 handleCommandPaletteSubmitRequest()
             }
@@ -3282,8 +3220,6 @@ struct ContentView: View {
             ) else { return }
             if isAgentInboxPresented {
                 dismissAgentInbox()
-            } else if isTreelabGinkgoPresented {
-                treelabGinkgo?.escape()
             } else {
                 dismissCommandPalette()
             }
@@ -3354,8 +3290,6 @@ struct ContentView: View {
             guard let delta = notification.userInfo?["delta"] as? Int, delta != 0 else { return }
             if isAgentInboxPresented {
                 agentInboxMoveRequest &+= delta
-            } else if isTreelabGinkgoPresented {
-                return
             } else {
                 guard case .commands = commandPaletteMode else { return }
                 moveCommandPaletteSelection(by: delta)
@@ -3403,19 +3337,13 @@ struct ContentView: View {
             let overlayController = commandPaletteWindowOverlayController(for: window)
             overlayController.update(
                 isVisible: isCommandPalettePresented,
-                locksTextInputFocus: !isTreelabGinkgoPresented,
                 onDismiss: { dismissal in
                     if isAgentInboxPresented {
                         dismissAgentInbox()
-                    } else if isTreelabGinkgoPresented {
-                        // Treelab: only a click outside the voice screen leaves it (`keepsOverlay`
-                        // refuses the other dismissals), and the conversation goes on.
-                        treelabGinkgo?.dismissScreen()
                     } else {
                         dismissCommandPalette(for: dismissal, in: window)
                     }
-                },
-                keepsOverlay: treelabGinkgoKeepsOverlay
+                }
             ) { AnyView(commandPaletteOverlay) }
         }))
 
@@ -3687,19 +3615,13 @@ struct ContentView: View {
             commandPaletteWindowOverlayController(for: window)
                 .update(
                     isVisible: isCommandPalettePresented,
-                    locksTextInputFocus: !isTreelabGinkgoPresented,
                     onDismiss: { dismissal in
                         if isAgentInboxPresented {
                             dismissAgentInbox()
-                        } else if isTreelabGinkgoPresented {
-                            // Treelab: only a click outside the voice screen leaves it (`keepsOverlay`
-                            // refuses the other dismissals), and the conversation goes on.
-                            treelabGinkgo?.dismissScreen()
                         } else {
                             dismissCommandPalette(for: dismissal, in: window)
                         }
-                    },
-                    keepsOverlay: treelabGinkgoKeepsOverlay
+                    }
                 ) { commandPaletteOverlayView }
             TerminalWindowPortalRegistry.scheduleExternalGeometrySynchronize(for: window)
             BrowserWindowPortalRegistry.scheduleExternalGeometrySynchronize(for: window)
@@ -4060,20 +3982,7 @@ struct ContentView: View {
         workspaceSwitchPortalSignalRouter.clearSources()
     }
 
-    /// The palette's overlay, or Ginkgo's voice screen over the whole window.
     private var commandPaletteOverlay: some View {
-        Group {
-            if isTreelabGinkgoPresented, let treelabGinkgo {
-                GinkgoVoiceScreen(model: treelabGinkgo)
-                    .background(CommandPalettePanelHitRegion())
-                    .zIndex(2000)
-            } else {
-                commandPaletteDialogOverlay
-            }
-        }
-    }
-
-    private var commandPaletteDialogOverlay: some View {
         GeometryReader { proxy in
             let maxAllowedWidth = max(340, proxy.size.width - 260)
             let targetWidth = isAgentInboxPresented
@@ -10389,13 +10298,6 @@ struct ContentView: View {
         agentInboxItems = []
     }
 
-    /// Treelab: shows Ginkgo's voice screen over this window and opens the conversation.
-    private func openTreelabGinkgo() {
-        guard let treelabGinkgo else { return }
-        treelabGinkgo.openFromBar()
-        commandPaletteOverlayState = .treelabGinkgo
-    }
-
     private func openCommandPaletteSwitcher() {
         invalidateCommandPaletteCloudWorkspaceTargets()
         handleCommandPaletteListRequest(scope: .switcher)
@@ -12162,13 +12064,10 @@ struct VerticalTabsSidebar: View, Equatable {
             }
         }
         .overlay(alignment: .bottom) {
-            // Treelab: Ginkgo, then the account (it opens Treelab's settings window), above the footer.
+            // Treelab: the account (it opens Treelab's settings window), above the footer.
             if isPresented, let appDelegate = AppDelegate.shared {
-                VStack(spacing: 0) {
-                    GinkgoBarEntry(model: appDelegate.treelabGinkgo)
-                    AccountBarEntry(center: appDelegate.treelabAccount)
-                }
-                .padding(.bottom, 34)
+                AccountBarEntry(center: appDelegate.treelabAccount)
+                    .padding(.bottom, 34)
             }
         }
         .accessibilityIdentifier("Sidebar")

@@ -129,7 +129,6 @@ struct LabCommandTests {
         #expect(LabCommand.snapshot(readerPID: 42, project: nil, lane: nil).arguments == ["app", "snapshot", "--reader", "42"])
         #expect(LabCommand.snapshot(readerPID: 42, project: p, lane: l).arguments == ["app", "snapshot", "--reader", "42", "demo", "api"])
         #expect(LabCommand.ginkgoStatus.arguments == ["ginkgo", "status"])
-        #expect(LabCommand.ginkgoLaunch(project: p, background: true).arguments == ["ginkgo", "demo", "--background"])
     }
 
     @Test("a chosen folder with $(…), ; and quotes reaches lab as one untouched argument")
