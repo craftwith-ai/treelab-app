@@ -3223,7 +3223,7 @@ struct ContentView: View {
         // Treelab: while Ginkgo's voice screen is shown, the window says a palette is shown, as
         // the command palette does. Otherwise, when the window becomes key again, the focus
         // coordinator hands the keyboard to the terminal behind the screen, which then receives
-        // Escape and Ginkgo hears nothing. The Feed keeps its own focus handling.
+        // Escape and Ginkgo hears nothing.
         view = AnyView(view.onChange(of: isTreelabGinkgoPresented) { _, presented in
             guard let window = observedWindow ?? NSApp.keyWindow ?? NSApp.mainWindow else { return }
             AppDelegate.shared?.setCommandPaletteVisible(

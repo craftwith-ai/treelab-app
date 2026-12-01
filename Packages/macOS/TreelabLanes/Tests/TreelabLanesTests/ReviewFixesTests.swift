@@ -178,7 +178,6 @@ struct RealLabFindingsTests {
 
 @Suite("Seen on the screens")
 struct ScreenFindingsTests {
-    // The Feed got no digit: the app's key monitor now hands plain 1–9 to the model.
     @Test("the reason shown drops lab's prefix and keeps the sentence")
     func reason() throws {
         func record(_ why: String) throws -> LaneRecord {
