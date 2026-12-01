@@ -20,6 +20,11 @@ with `git archive`, which shows the texts that named cmux's folders before this 
   M. a wrapper in a sibling function does not cover its neighbour; a local constant handed to the
      brand in its function passes; a sibling constant of the same name in another function fails;
   N. every cmux folder form is caught (state, cache, Logs and its flat logs, Caches, App Support);
+  O. a sibling declaration just above, whose name goes through the brand, does not cover the line;
+  P. a name on a wrapper line but outside its parentheses is not covered; P2. upstream data mapped
+     through the brand (`.map(…withOwnFolders)`, `.map { $0.mapTexts(…withOwnFolders) }`) is;
+  Q. Shared and iOS packages linked by the app are read too;
+  R. a trailing comment after a multi-line literal closes is a comment;
   T. the base cc1af23952 fails, naming the reload-config help, the settings alert and Chief's prompt.
 
 Usage: scripts/treelab/test-check-displayed-folders.py   Exit 0 = pass.
@@ -279,6 +284,68 @@ expect(
     {CLI: "enum H {\n" + "".join(f'    static let f{i} = "{form}"\n' for i, form in enumerate(forms)) + "}\n"},
     1,
     *[f"{CLI}:{i + 2}:" for i in range(len(forms))],
+)
+
+expect(
+    "O sibling declaration above",
+    {CLI: '''enum H {
+    static func help() -> String {
+        let intro = "Intro"
+        let body = "See ~/.config/cmux/cmux.json"
+        print(AppBranding.current.withOwnFolders(intro))
+        return body
+    }
+}
+'''},
+    1,
+    f"{CLI}:4:",
+)
+expect(
+    "P name outside the wrapper's parentheses",
+    {CLI: '''enum H {
+    static func help() -> String {
+        let intro = "Intro"
+        let body = "See ~/.config/cmux/cmux.json"
+        return AppBranding.current.withOwnFolders(intro) + body
+    }
+}
+'''},
+    1,
+    f"{CLI}:4:",
+)
+expect(
+    "P2 upstream data mapped through the brand",
+    {CLI: '''enum H {
+    private static let steps = upstreamSteps.map(AppBranding.current.withOwnFolders)
+    private static let upstreamSteps = [
+        "Copy keys into ~/.config/cmux/cmux.json.",
+    ]
+    private static let examples = upstreamExamples.map { $0.mapTexts(AppBranding.current.withOwnFolders) }
+    private static let upstreamExamples: [Example] = [
+        Example(configFiles: ["~/.config/cmux/cmux.json"]),
+    ]
+}
+'''},
+    0,
+)
+SHARED = "Packages/Shared/Chat/Sources/Chat/View.swift"
+MOBILE = "Packages/iOS/Pairing/Sources/Pairing/View.swift"
+expect(
+    "Q Shared and iOS packages",
+    {SHARED: 'let a = "Files in ~/.config/cmux/sidebars"\n', MOBILE: 'let b = "Paired in ~/.local/state/cmux"\n'},
+    1,
+    f"{SHARED}:1:",
+    f"{MOBILE}:1:",
+)
+expect(
+    "R trailing comment after a literal closes",
+    {CLI: '''enum H {
+    static let help = """
+    Plain text.
+    """ // upstream named ~/.config/cmux/cmux.json here
+}
+'''},
+    0,
 )
 
 base = Path(tempfile.mkdtemp(prefix="displayed-folders-base-"))
