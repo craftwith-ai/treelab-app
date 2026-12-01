@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import Testing
 
@@ -120,6 +121,15 @@ import Testing
         // Second run is a no-op (migration version recorded).
         store.migrateLegacyKeychainPasswordIfNeeded(defaults: defaults)
         #expect(deleted.value == 1)
+    }
+
+    /// The launch migration reads, then deletes, the legacy keychain entry: Treelab must look
+    /// for its own name, so it never copies nor deletes the entry of a cmux beside it.
+    @Test func legacyKeychainEntryFollowsTheGivenBrand() {
+        let treelab = SocketControlPasswordStore(environment: [:], fileURL: tempFileURL(), branding: .treelab)
+        #expect(treelab.legacyKeychainService == "sh.treelab.app.socket-control")
+        let cmux = SocketControlPasswordStore(environment: [:], fileURL: tempFileURL(), branding: .cmux)
+        #expect(cmux.legacyKeychainService == "com.cmuxterm.app.socket-control")
     }
 
     /// Reference-typed counter so the `@Sendable` keychain closures can record call counts.
