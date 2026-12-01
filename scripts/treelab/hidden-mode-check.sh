@@ -1,21 +1,35 @@
 #!/usr/bin/env bash
-# Checks the engine's hidden mode (engine contract v1, lot 23) against a built Treelab, one phase at a time,
-# so a person or a computer-use tool can close the window or press ⌘Q between two phases.
+# Checks the engine's hidden mode (engine contract v1, lots 23 and reglages-caches 01) against a built Treelab, one
+# phase at a time, so a person or a computer-use tool can close a window or press ⌘Q between two phases.
+# Hidden mode never shows the engine's Dock icon, whatever is on screen (Alex, 2026-12-01: only the private app is in
+# the Dock); "Always Visible" and a launch without --hidden are the ordinary app, with its Dock icon.
 #
-#   hidden        launch with --hidden (open -g -j): no Dock icon, no window on screen, no menu bar icon,
+#   hidden        launch with --hidden (open -g -j): no Dock icon, not even for a moment (the activation policy sampled
+#                 every 10 ms from before the launch until the checks end), no window on screen, no menu bar icon,
 #                 ping -> PONG, rpc engine.status -> mode hidden. Refuses if a Treelab (sh.treelab.app) already runs.
-#   reopen        a second open -g -j … --hidden of the running hidden engine: still no Dock icon, no window, same pid.
+#   reopen        a second open -g -j … --hidden of the running hidden engine: still no Dock icon (sampled every 10 ms),
+#                 no window, same pid.
+#   reopen-shown  the same second open while an engine window is on screen (the terminal after `open`, or the settings
+#                 alone after `settings`): no Dock icon (sampled every 10 ms), the same number of windows on screen,
+#                 terminal_shown unchanged (the settings in front do not bring the terminal back), same pid.
 #   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
-#                 (probe/yield-open.swift): a window on screen, the app in front, a Dock icon; records pid and terminals.
-#   hidden-again  after the window was closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals,
+#                 (probe/yield-open.swift): a window on screen, the app in front, still no Dock icon; records pid and
+#                 terminals.
+#   settings      rpc engine.open_settings {"target":"app"} sent the same way, with nothing of the engine on screen or
+#                 with the terminal alone: one window more on screen, the app in front, no Dock icon, terminal_shown
+#                 unchanged (the hidden terminal stays hidden); then an unknown, an empty and a non-text target are each
+#                 refused (invalid_params) and open nothing; records pid and terminals.
+#   settings-upstream  upstream's `settings open app` (no focus intent) with the engine not in front: a window on
+#                 screen, the engine still not in front, no Dock icon; records pid and terminals.
+#   hidden-again  after the windows were closed or ⌘Q pressed: no window, no Dock icon, same pid, same terminals,
 #                 the front given back (the engine is no longer the active app).
 #   always        (engine not in front first) rpc engine.set_always_visible on: Dock icon, window, mode visible,
-#                 the front not taken; off: mode hidden again
-#                 (setting restored).
+#                 the front not taken; off: mode hidden again, the Dock icon gone at once while the window stays
+#                 (setting restored before any check of the off state).
 #   hidden-always with "Always Visible" stored on, launch with --hidden: Dock icon, window, mode visible
 #                 (setting restored; then stop it).
 #   focus         lab's gesture 2 (select-workspace + focus-panel) on the hidden engine: the window it brings on screen
-#                 comes with its Dock icon (engine status agrees); records pid and terminals for hidden-again.
+#                 comes without a Dock icon (engine status agrees); records pid and terminals for hidden-again.
 #   close-window  cmux close-window on the shown terminal (a socket close, no close button): no window, no Dock icon,
 #                 same pid, engine status terminal_shown and dock_icon false, the front given back.
 #   exit-shell    `exit` typed in the only shell of the shown terminal: hidden again (no window, no Dock icon, same pid,
@@ -36,13 +50,18 @@ APP="$ROOT/build/treelab/Treelab.app"
 BUNDLE_ID="sh.treelab.app"
 STATE_DIR="$(perl -e 'print((getpwuid($<))[7])')/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
+# This bench talks to the engine from an ordinary shell, which the engine's default cmuxOnly mode refuses (only its own
+# terminals and the signed private app get in): every launch here sets the automation mode for that process only,
+# never the stored setting. The private app launches with the same open command and arguments, without this variable.
+ENGINE_ENV=(--env CMUX_SOCKET_MODE=automation)
 PHASE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
-    hidden|reopen|open|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all) PHASE="$1"; shift ;;
+    -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
+    hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|all)
+      PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -71,6 +90,22 @@ fi
 
 presence() { "$PROBE" "$BUNDLE_ID"; }
 
+# The activation policy sampled every 10 ms in the background (app-presence --watch): a Dock icon shown for a few
+# milliseconds (a hidden launch born with the icon, a reopen that gives it back) is caught, not only the state at the end.
+DOCK_WATCH_PID=""
+dock_watch_start() { # <seconds>: long enough to cover the phase's checks
+  "$PROBE" --watch "$1" "$BUNDLE_ID" >"$WORK/dock-watch" &
+  DOCK_WATCH_PID=$!
+  sleep 0.1 # the sampling has begun
+}
+dock_watch_end() { # <what>
+  local line
+  wait "$DOCK_WATCH_PID" || true
+  line="$(cat "$WORK/dock-watch")"
+  [[ "$(field regular "$line")" == "0" ]] || fail "$1: the Dock icon showed for a moment ($line)"
+  ok "$1: no Dock icon in any 10 ms sample ($line)"
+}
+
 # The private app's stand-in for "Open the terminal": a tiny app launched in front that yields activation to the
 # engine (macOS 14+ only lets an app come to the front when the front app yields), then sends the message.
 YIELD_SRC="$ROOT/scripts/treelab/probe/yield-open.swift"
@@ -91,12 +126,12 @@ if [[ ! -x "$YIELD_APP/Contents/MacOS/yield-open" ]]; then
 PLIST
 fi
 
-open_terminal_from_front() { # prints the engine's answer; fails unless the CLI returned 0
+message_from_front() { # [method [params]]: prints the engine's answer; fails unless the CLI returned 0
   local answer_file="$WORK/open-answer" rc socket
   socket="$(socket_path)" || exit 1
   rm -f "$answer_file"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file"
+    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file" "$@"
   [[ -s "$answer_file" ]] || fail "the yield-open probe wrote no answer"
   rc="$(tail -1 "$answer_file")"
   [[ "$rc" == "rc=0" ]] || fail "yield-open probe: $rc (90: it never got the front; else the CLI's code)"
@@ -172,8 +207,9 @@ not_in_front() { [[ "$(field active "$(presence)")" == "0" ]]; }
 phase_hidden() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
+  dock_watch_start 10 # from before the launch until past the checks below
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   wait_for 30 socket_path_newer_than "$before" \
     || fail "Treelab did not write a new socket path within 30 s"
   wait_ready
@@ -185,30 +221,121 @@ phase_hidden() {
   [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false"
   [[ "$(status_field pid)" == "$(pid_now)" ]] || fail "engine status: pid differs from the running app"
   ok "engine status: mode hidden, no Dock icon, no menu bar icon, same pid"
+  dock_watch_end "hidden launch"
+}
+
+reopen_hidden() { # the private app's launcher again: open -g -j … --hidden of the running engine
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
 }
 
 phase_reopen() {
   local pid; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "run the hidden phase first"
   expect_presence accessory 0 || fail "reopen: the engine is not hidden before the second open"
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+  dock_watch_start 4
+  reopen_hidden
   sleep 3 # a window or Dock icon shown by the reopen would be up by now
   expect_presence accessory 0 || fail "reopen: a second hidden open showed a Dock icon or a window"
   [[ "$(pid_now)" == "$pid" ]] || fail "reopen: the engine was restarted (pid $(pid_now), was $pid)"
   [[ "$(status_field mode)" == "hidden" ]] || fail "reopen: mode is not hidden"
+  dock_watch_end "reopen"
   ok "reopen: a second hidden open keeps the engine hidden, same pid $pid"
 }
 
+phase_reopen_shown() {
+  local pid line windows terminal_before
+  pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  line="$(presence)"
+  windows="$(field windows "$line")"
+  [[ "$(field policy "$line")" == "accessory" && "$windows" -ge 1 ]] \
+    || fail "reopen-shown: needs the hidden engine with a window on screen (open or settings phase first): $line"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "reopen-shown: mode is not hidden"
+  terminal_before="$(status_field terminal_shown)"
+  dock_watch_start 4
+  reopen_hidden
+  sleep 3 # a window brought by the reopen, or a Dock icon given back, would be up by now
+  [[ "$(pid_now)" == "$pid" ]] || fail "reopen-shown: the engine was restarted (pid $(pid_now), was $pid)"
+  expect_presence accessory some || fail "reopen-shown: expected no Dock icon and the window still on screen"
+  [[ "$(field windows "$(presence)")" == "$windows" ]] \
+    || fail "reopen-shown: the windows on screen changed ($(presence); before: $line)"
+  [[ "$(status_field terminal_shown)" == "$terminal_before" ]] \
+    || fail "reopen-shown: terminal_shown changed ($(status_field terminal_shown), was $terminal_before)"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "reopen-shown: engine status dock_icon is not false"
+  dock_watch_end "reopen-shown"
+  ok "reopen-shown: same $windows window(s) on screen, terminal_shown still $terminal_before, same pid $pid"
+}
+
 phase_open() {
-  local answer; answer="$(open_terminal_from_front)" || exit 1
+  local answer; answer="$(message_from_front)" || exit 1
   [[ "$(json_field terminal_shown <<<"$answer")" == "true" ]] || fail "open-terminal answer: terminal_shown is not true ($answer)"
-  wait_for 10 expect_presence regular some active || fail "open-terminal: expected a Dock icon, a window on screen, the app in front"
-  ok "open-terminal: window on screen, app in front, Dock icon"
+  wait_for 10 expect_presence accessory some active \
+    || fail "open-terminal: expected a window on screen, the app in front and no Dock icon (accessory)"
+  ok "open-terminal: window on screen, app in front, no Dock icon"
   pid_now >"$WORK/pid"
   terminals >"$WORK/terminals"
-  [[ "$(status_field dock_icon)" == "true" ]] || fail "engine status: dock_icon is not true while shown"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false while shown"
   ok "recorded pid $(cat "$WORK/pid") and terminals $(cat "$WORK/terminals")"
+}
+
+windows_now() { field windows "$(presence)"; }
+windows_are() { [[ "$(windows_now)" == "$1" ]]; }
+
+phase_settings() {
+  local pid terminal_before windows_before line answer err target; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  [[ "$(status_field mode)" == "hidden" ]] || fail "settings: the engine is not in hidden mode"
+  terminal_before="$(status_field terminal_shown)"
+  line="$(presence)"
+  windows_before="$(field windows "$line")"
+  # Nothing of the engine on screen (the settings come forward alone), or the terminal alone: a settings window
+  # already open, or a terminal said shown but off screen, would let the checks below pass without the settings.
+  if [[ "$terminal_before" == "false" ]]; then
+    [[ "$windows_before" == "0" ]] || fail "settings: a window is already on screen with the terminal hidden ($line)"
+  else
+    [[ "$windows_before" == "1" ]] || fail "settings: expected the terminal alone on screen ($line)"
+  fi
+  answer="$(message_from_front engine.open_settings '{"target":"app"}')" || exit 1
+  [[ "$(json_field dock_icon <<<"$answer")" == "false" ]] || fail "open-settings answer: dock_icon is not false ($answer)"
+  wait_for 10 expect_presence accessory some active \
+    || fail "open-settings: expected a window on screen, the app in front and no Dock icon (accessory)"
+  wait_for 5 windows_are $((windows_before + 1)) \
+    || fail "open-settings: expected $((windows_before + 1)) window(s) on screen, the settings one more ($(presence))"
+  [[ "$(pid_now)" == "$pid" ]] || fail "open-settings: the engine was restarted (pid $(pid_now), was $pid)"
+  [[ "$(status_field terminal_shown)" == "$terminal_before" ]] \
+    || fail "open-settings: the terminal changed (terminal_shown $(status_field terminal_shown), was $terminal_before)"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false with the settings shown"
+  ok "open-settings: the settings came forward ($((windows_before + 1)) window(s)), no Dock icon, terminal_shown still $terminal_before"
+  # A target that names no section (unknown, empty, not text) is refused and opens nothing.
+  err="$WORK/settings-err"
+  for target in '"no-such-section"' '""' '5'; do
+    if tl rpc engine.open_settings "{\"target\":$target}" >/dev/null 2>"$err"; then
+      fail "settings: the target $target was accepted"
+    fi
+    grep -q "invalid_params" "$err" || fail "settings: the target $target failed without invalid_params ($(head -1 "$err"))"
+  done
+  sleep 1 # a window opened by a refused message would be up by now
+  windows_are $((windows_before + 1)) || fail "settings: a refused target changed the windows on screen ($(presence))"
+  ok "settings: unknown, empty and non-text targets are refused (invalid_params) and open nothing"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  ok "recorded pid $pid and terminals $(cat "$WORK/terminals")"
+}
+
+phase_settings_upstream() {
+  local pid; pid="$(pid_now)"
+  [[ -n "$pid" ]] || fail "run the hidden phase first"
+  expect_presence accessory 0 || fail "settings-upstream: the engine is not hidden with no window before the message"
+  not_in_front || fail "settings-upstream: the engine is in front before the message, so a focus theft cannot be measured"
+  tl settings open app >/dev/null || fail "settings open app failed"
+  wait_for 10 expect_presence accessory some || fail "settings-upstream: expected a window on screen and no Dock icon"
+  sleep 1 # a late activation would show by now
+  not_in_front || fail "settings-upstream: upstream's settings open took the front (no focus intent)"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "engine status: dock_icon is not false with the settings shown"
+  pid_now >"$WORK/pid"
+  terminals >"$WORK/terminals"
+  ok "settings-upstream: settings on screen behind the front app, no Dock icon (pid $pid)"
 }
 
 phase_hidden_again() {
@@ -231,14 +358,21 @@ phase_always() {
   [[ "$(field active "$(presence)")" == "0" ]] || fail "always-visible on: the engine took the front (contract: no focus)"
   [[ "$(defaults read "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null)" == "1" ]] || fail "the setting was not stored"
   ok "always-visible on: mode visible, Dock icon, window, setting stored"
-  answer="$(tl rpc engine.set_always_visible '{"enabled":false}')" || fail "engine.set_always_visible off failed"
-  [[ "$(json_field mode <<<"$answer")" == "hidden" ]] || fail "always-visible off: mode is not hidden ($answer)"
-  ok "always-visible off: mode hidden again"
+  local off_rc=0
+  answer="$(tl rpc engine.set_always_visible '{"enabled":false}')" || off_rc=$?
+  # The stored setting is put back before any check of the off state, so a failed check never leaves it changed.
   case "$previous" in
     absent) defaults delete "$BUNDLE_ID" treelabEngineAlwaysVisible 2>/dev/null || true ;;
     1) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true ;;
     *) defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool false ;;
   esac
+  [[ $off_rc == 0 ]] || fail "engine.set_always_visible off failed"
+  [[ "$(json_field mode <<<"$answer")" == "hidden" ]] || fail "always-visible off: mode is not hidden ($answer)"
+  # Hidden mode shows no Dock icon whatever is on screen: the window "Always Visible" brought stays, the icon goes.
+  wait_for 5 expect_presence accessory some \
+    || fail "always-visible off: expected the Dock icon gone (accessory) with the window still on screen"
+  [[ "$(status_field dock_icon)" == "false" ]] || fail "always-visible off: engine status dock_icon is not false"
+  ok "always-visible off: mode hidden again, Dock icon gone at once, window still on screen"
 }
 
 phase_hidden_always() {
@@ -247,7 +381,7 @@ phase_hidden_always() {
   defaults write "$BUNDLE_ID" treelabEngineAlwaysVisible -bool true
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j "$APP" --args --hidden
+    open "${ENGINE_ENV[@]}" -g -j "$APP" --args --hidden
   local rc=0
   if ! wait_for 30 socket_path_newer_than "$before"; then rc=1; echo "FAIL: no new socket path within 30 s" >&2; fi
   if [[ $rc == 0 ]]; then wait_ready; fi
@@ -284,18 +418,18 @@ phase_focus() {
   if expect_presence accessory 0; then
     fail "focus: lab's gesture showed nothing (the window stays hidden)"
   fi
-  wait_for 10 expect_presence regular some || fail "focus: a window is on screen without its Dock icon"
-  [[ "$(status_field terminal_shown)" == "true" && "$(status_field dock_icon)" == "true" ]] \
+  wait_for 10 expect_presence accessory some || fail "focus: expected a window on screen and no Dock icon (accessory)"
+  [[ "$(status_field terminal_shown)" == "true" && "$(status_field dock_icon)" == "false" ]] \
     || fail "focus: engine status disagrees (terminal_shown $(status_field terminal_shown), dock_icon $(status_field dock_icon))"
   pid_now >"$WORK/pid"
   terminals >"$WORK/terminals"
-  ok "focus: lab's gesture shows the window with its Dock icon; recorded pid $(cat "$WORK/pid")"
+  ok "focus: lab's gesture shows the window without a Dock icon; recorded pid $(cat "$WORK/pid")"
 }
 
 phase_close_window() {
   local pid window; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
-  expect_presence regular some || fail "close-window: open the terminal first (open phase)"
+  expect_presence accessory some || fail "close-window: open the terminal first (open phase)"
   window="$(tl list-windows | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' | head -1)"
   [[ -n "$window" ]] || fail "close-window: no window listed"
   tl close-window --window "$window" >/dev/null || fail "close-window failed"
@@ -310,7 +444,7 @@ phase_close_window() {
 phase_exit_shell() {
   local pid shell workspace surface mark; pid="$(pid_now)"
   [[ -n "$pid" ]] || fail "Treelab is not running"
-  expect_presence regular some || fail "exit-shell: open the terminal first (open phase)"
+  expect_presence accessory some || fail "exit-shell: open the terminal first (open phase)"
   shell="$(only_shell)" || fail "exit-shell: needs the engine's single workspace and terminal (see tree --all)"
   read -r workspace surface <<<"$shell"
   tl send --workspace "$workspace" --surface "$surface" "exit" >/dev/null || fail "send exit failed"
@@ -345,7 +479,7 @@ phase_stop() {
 
 phase_normal() {
   [[ "$(presence)" == "running=0" ]] || fail "a Treelab already runs: quit it first"
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open -g "$APP"
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open "${ENGINE_ENV[@]}" -g "$APP"
   wait_ready
   wait_for 15 expect_presence regular some || fail "normal launch: expected a Dock icon and a window on screen"
   [[ "$(status_field mode)" == "visible" ]] || fail "normal launch: mode is not visible"
@@ -356,7 +490,10 @@ phase_normal() {
 case "$PHASE" in
   hidden) phase_hidden ;;
   reopen) phase_reopen ;;
+  reopen-shown) phase_reopen_shown ;;
   open) phase_open ;;
+  settings) phase_settings ;;
+  settings-upstream) phase_settings_upstream ;;
   hidden-again) phase_hidden_again ;;
   focus) phase_focus ;;
   close-window) phase_close_window ;;
