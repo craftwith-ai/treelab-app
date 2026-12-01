@@ -122,4 +122,30 @@ import Testing
         #expect(prompt.contains("Act without asking for safe operations"))
         #expect(!prompt.contains("<!--"))
     }
+
+    /// A fork passes its own settings file (Treelab: `~/.config/treelab/cmux.json`); only the
+    /// Settings section names it, and the user's workspaces, memory and instructions stay verbatim.
+    @Test func settingsSectionNamesTheGivenSettingsFile() {
+        let context = ChiefPromptContext(
+            instructions: "Back up ~/.config/cmux/cmux.json before edits.",
+            memory: "- Notes live in ~/.config/cmux/notes (m-2, 2026-12-01)",
+            workspacesSummary: "workspace:1 dotfiles in ~/.config/cmux",
+            settingsFilePath: "~/.config/treelab/cmux.json",
+            date: Date(timeIntervalSince1970: 0))
+        let prompt = ChiefSystemPrompt(context: context).build()
+        #expect(prompt.contains("- cmux settings live in `~/.config/treelab/cmux.json` (JSON with comments)."))
+        #expect(!prompt.contains("`~/.config/cmux/cmux.json`"))
+        #expect(prompt.contains("Back up ~/.config/cmux/cmux.json before edits."))
+        #expect(prompt.contains("- Notes live in ~/.config/cmux/notes (m-2, 2026-12-01)"))
+        #expect(prompt.contains("workspace:1 dotfiles in ~/.config/cmux"))
+    }
+
+    /// Upstream cmux keeps its prompt: the default settings file is its own.
+    @Test func settingsFileDefaultsToUpstreams() {
+        #expect(ChiefPromptContext.upstreamSettingsFilePath == "~/.config/cmux/cmux.json")
+        #expect(context().settingsFilePath == ChiefPromptContext.upstreamSettingsFilePath)
+        let prompt = ChiefSystemPrompt(context: context()).build()
+        #expect(prompt.contains("- cmux settings live in `~/.config/cmux/cmux.json` (JSON with comments)."))
+        #expect(ChiefSystemPrompt.settings.contains("`~/.config/cmux/cmux.json`"))
+    }
 }

@@ -23,6 +23,18 @@ extension CMUXCLI {
         let webURL: String
         let rawResources: [DocsResource]
         let commands: [String]
+
+        /// This reference with `transform` applied to the texts it shows (summary, commands).
+        func mapTexts(_ transform: (String) -> String) -> DocsReference {
+            DocsReference(
+                topic: topic,
+                aliases: aliases,
+                summary: transform(summary),
+                webURL: webURL,
+                rawResources: rawResources,
+                commands: commands.map(transform)
+            )
+        }
     }
 
     private struct WorkflowExample {
@@ -37,6 +49,23 @@ extension CMUXCLI {
         let instantiate: [String]
         let adapt: [String]
         let source: String
+
+        /// This example with `transform` applied to the texts it shows (not its id, keys or URL).
+        func mapTexts(_ transform: (String) -> String) -> WorkflowExample {
+            WorkflowExample(
+                id: id,
+                title: transform(title),
+                summary: transform(summary),
+                fit: fit.map(transform),
+                creates: creates.map(transform),
+                configFiles: configFiles.map(transform),
+                primitives: primitives,
+                requires: requires.map(transform),
+                instantiate: instantiate.map(transform),
+                adapt: adapt.map(transform),
+                source: source
+            )
+        }
     }
 
     private static let workflowExamplesURL = "https://github.com/manaflow-ai/cmux/blob/main/skills/cmux-customization/references/examples.md"
@@ -60,7 +89,10 @@ extension CMUXCLI {
             + ["cmux reload-config"]
     }
 
-    private static let workflowAdaptAndSave = [
+    /// Upstream's texts name cmux's folders; Treelab shows its own through the brand.
+    private static let workflowAdaptAndSave = upstreamWorkflowAdaptAndSave.map(AppBranding.current.withOwnFolders)
+
+    private static let upstreamWorkflowAdaptAndSave = [
         workflowText("cli.workflow.guidance.choose", "Pick an example that fits the task and lists requirements you have."),
         workflowText("cli.workflow.guidance.recipe", "Open the recipe and copy only the needed top-level keys into .cmux/cmux.json or ~/.config/cmux/cmux.json. Add .cmux/dock.json when the example uses Dock."),
         workflowText("cli.workflow.guidance.adapt", "Replace sample paths, commands, URLs, tool names, and placements with values for this repository."),
@@ -68,7 +100,9 @@ extension CMUXCLI {
         workflowText("cli.workflow.guidance.save", "When the workspace looks right, save it with cmux layout save <name> --description \"<what this creates>\"."),
     ]
 
-    private static let workflowExamples: [WorkflowExample] = [
+    private static let workflowExamples = upstreamWorkflowExamples.map { $0.mapTexts(AppBranding.current.withOwnFolders) }
+
+    private static let upstreamWorkflowExamples: [WorkflowExample] = [
         WorkflowExample(
             id: "worktree-agents",
             title: workflowText("cli.workflow.worktree-agents.title", "Worktree Agents"),
@@ -311,7 +345,9 @@ extension CMUXCLI {
         ),
     ]
 
-    private static let docsReferences: [DocsReference] = [
+    private static let docsReferences = upstreamDocsReferences.map { $0.mapTexts(AppBranding.current.withOwnFolders) }
+
+    private static let upstreamDocsReferences: [DocsReference] = [
         DocsReference(
             topic: "settings",
             aliases: ["configuration", "config", "cmux-json", "settings-json", "settingsjson", "schema"],
@@ -554,7 +590,7 @@ extension CMUXCLI {
         let noSocket = Self.workflowText("cli.docs.usage.noSocket", "This command does not require a running cmux app or socket.")
         let agentsHeading = Self.workflowText("cli.docs.usage.agents.heading", "Agents:")
         let agentGuidance = [
-            Self.workflowText("cli.docs.usage.agents.settings", "Use `cmux docs settings` before editing ~/.config/cmux/cmux.json."),
+            AppBranding.current.withOwnFolders(Self.workflowText("cli.docs.usage.agents.settings", "Use `cmux docs settings` before editing ~/.config/cmux/cmux.json.")),
             Self.workflowText("cli.workflow.guidance.discover", "Use `cmux docs workflows --json` to choose a shipped workflow example or discover the saved-layout lifecycle."),
             Self.workflowText("cli.docs.usage.agents.dock", "Use `cmux docs dock` before creating or editing .cmux/dock.json."),
             Self.workflowText("cli.docs.usage.agents.capture", "Use `cmux docs capture` to screenshot or record a window for a pull request or a bug report."),

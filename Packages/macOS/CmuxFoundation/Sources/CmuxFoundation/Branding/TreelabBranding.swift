@@ -277,14 +277,57 @@ public struct AppBranding: Equatable, Sendable {
         }
     }
 
-    /// Puts this brand's working folder in a text that names upstream's (`~/.cmuxterm`).
+    /// Puts this brand's folders in a text that names upstream's: `~/.cmuxterm`, `~/.config/cmux`,
+    /// `~/.local/state/cmux` (and its `cmux.sock`), `~/.cache/cmux`, and `~/Library/Logs`,
+    /// `Caches` and `Application Support/cmux` (with flat logs such as `cmux-update.log`).
     ///
-    /// Translated messages keep upstream's path in their source text; this shows the folder the
-    /// running brand really uses. Upstream cmux gets the text unchanged.
-    public func withUserStatePath(_ text: String) -> String {
-        let upstream = Self.cmux.userStateDirectoryDisplayPath
-        let own = userStateDirectoryDisplayPath
-        return own == upstream ? text : text.replacingOccurrences(of: upstream, with: own)
+    /// Help, settings, messages and agent prompts keep upstream's folders in their source text and
+    /// translations; this shows, at display time, the folders the running brand really uses. A
+    /// folder changes only when written from `~` and not followed by a letter, a digit or `_`, so
+    /// `~/.config/cmuxfoo`, project `.cmux/` files and file names such as `cmux.json` stay.
+    /// Upstream cmux gets the text unchanged.
+    public func withOwnFolders(_ text: String) -> String {
+        let replacements = zip(Self.cmux.displayedFolders, displayedFolders).filter { $0.0 != $0.1 }
+        guard !replacements.isEmpty, text.contains("~") else { return text }
+        var result = ""
+        var rest = text[...]
+        while let tilde = rest.firstIndex(of: "~") {
+            result += rest[..<tilde]
+            let candidate = rest[tilde...]
+            if let (upstream, own) = replacements.first(where: { upstream, _ in
+                candidate.hasPrefix(upstream) && Self.endsFolderName(candidate.dropFirst(upstream.count).first)
+            }) {
+                result += own
+                rest = candidate.dropFirst(upstream.count)
+            } else {
+                result.append("~")
+                rest = candidate.dropFirst()
+            }
+        }
+        result += rest
+        return result
+    }
+
+    /// This brand's folders written from `~`, most specific first, in the order
+    /// ``withOwnFolders(_:)`` matches them against upstream's.
+    private var displayedFolders: [String] {
+        [
+            "~/.local/state/\(directoryName)/\(socketFileName)",
+            userStateDirectoryDisplayPath,
+            configDirectoryDisplayPath,
+            "~/.cache/\(directoryName)",
+            "~/.local/state/\(directoryName)",
+            "~/Library/Logs/\(applicationSupportDirectoryName)",
+            "~/Library/Caches/\(applicationSupportDirectoryName)",
+            "~/Library/Application Support/\(applicationSupportDirectoryName)",
+        ]
+    }
+
+    /// Whether `next`, the character after a folder name, ends it (`cmux/`, `cmux-update.log`),
+    /// rather than continuing a longer name (`cmuxfoo`, `cmux_old`).
+    private static func endsFolderName(_ next: Character?) -> Bool {
+        guard let next else { return true }
+        return !(next.isLetter || next.isNumber || next == "_")
     }
 
     /// The environment variable that gives the terminal scripts (shell integrations, agent
