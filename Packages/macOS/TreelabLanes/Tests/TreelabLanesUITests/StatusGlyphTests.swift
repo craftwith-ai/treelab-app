@@ -1,22 +1,20 @@
 import AppKit
 import SwiftUI
 import Testing
-import TreelabTheme
 @testable import TreelabLanesUI
 
-/// Lot 16 risk: the old cyan meant both "chosen" and "at work". Once a theme has its own accent
-/// (which also marks what waits for you), a lane at work must still be drawn in `working`, or the
-/// dot of a working lane and the ring of a waiting one share one color (seen in review, 2026-11-29).
+/// Lot 16 risk: the old cyan meant both "chosen" and "at work". Dorée's accent also marks what waits
+/// for you, so a lane at work must still be drawn in `working`, or the dot of a working lane and the
+/// ring of a waiting one share one color (seen in review, 2026-11-29).
 @MainActor
 @Suite struct StatusGlyphTests {
-    @Test func aWorkingLaneIsDrawnInTheWorkingColorNotTheAccent() throws {
-        let theme = try #require(ThemeLibrary.builtInThemes().first { $0.id == "treelab.hud-noir-blanc" })
-        let resolved = try #require(ThemeResolver.resolve(ThemeChoice(themeID: theme.id, accentID: "vert-fluo", mode: .dark),
-                                                          among: [theme], systemIsDark: true))
-        let colors = resolved.palette
-        #expect(colors[.working] != colors[.accent], "the test needs a theme whose accent is not its working color")
-        let centre = try #require(Self.centrePixel(of: StatusGlyph(.working, size: 40, palette: HUDPalette(resolved))))
-        #expect(Self.near(centre, colors[.working]), "centre \(centre), working \(colors[.working]), accent \(colors[.accent])")
+    @Test(arguments: [true, false])
+    func aWorkingLaneIsDrawnInTheWorkingColorNotTheAccent(isDark: Bool) throws {
+        let colors = DoreePalette.colors(isDark: isDark)
+        let working = try #require(colors[.working]), accent = try #require(colors[.accent])
+        #expect(working != accent, "the test needs a palette whose accent is not its working color")
+        let centre = try #require(Self.centrePixel(of: StatusGlyph(.working, size: 40, palette: .doree(isDark: isDark))))
+        #expect(Self.near(centre, working), "centre \(centre), working \(working), accent \(accent)")
     }
 
     /// The sRGB color at the middle of the rendered view.

@@ -2,18 +2,15 @@ public import AppKit
 public import Foundation
 public import Observation
 public import TreelabAccount
-public import TreelabTheme
 import SwiftUI
 import UserNotifications
 
-/// The three sections of Treelab's settings window.
+/// The two sections of Treelab's settings window.
 public enum TreelabSettingsSection: String, Sendable, CaseIterable, Identifiable {
     /// Account and subscription.
     case account
     /// Privacy and security.
     case privacy
-    /// Appearance.
-    case appearance
 
     public var id: String { rawValue }
 }
@@ -112,9 +109,7 @@ final class AccountWindowsState {
 
 /// The demo's launch arguments, read only from this launch's own arguments (never from saved
 /// preferences): `-TreelabAccountDemo <folder>` (the demo lab, ``DemoAccountLab``),
-/// `-TreelabAccountDemoScreen welcome-1…5|account|privacy|appearance`,
-/// `-TreelabAccountDemoSize <width>x<height>` and `-TreelabAccountDemoTheme <theme>[,<accent>][,light|dark|system]`
-/// (a theme imposed on this launch, never saved).
+/// `-TreelabAccountDemoScreen welcome-1…4|account|privacy` and `-TreelabAccountDemoSize <width>x<height>`.
 struct AccountDemoLaunch: Equatable {
     /// The argument that asks for the demo.
     static let argument = "-TreelabAccountDemo"
@@ -122,7 +117,6 @@ struct AccountDemoLaunch: Equatable {
     let folder: URL
     let screen: String?
     let size: CGSize?
-    let theme: ThemeChoice?
 
     init?(arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -136,17 +130,6 @@ struct AccountDemoLaunch: Equatable {
             let parts = text.split(separator: "x").compactMap { Double($0) }
             return parts.count == 2 && parts.allSatisfy({ (400...4000).contains($0) }) ? CGSize(width: parts[0], height: parts[1]) : nil
         }
-        theme = value("-TreelabAccountDemoTheme").flatMap(Self.theme)
-    }
-
-    /// `<theme>[,<accent>][,light|dark|system]`.
-    static func theme(_ text: String) -> ThemeChoice? {
-        var parts = text.split(separator: ",").map(String.init)
-        guard let id = parts.first, !id.isEmpty else { return nil }
-        parts.removeFirst()
-        let mode = parts.last.flatMap(ThemeModeChoice.init(rawValue:))
-        if mode != nil { parts.removeLast() }
-        return ThemeChoice(themeID: id, accentID: parts.first, mode: mode ?? .system)
     }
 }
 
@@ -200,19 +183,11 @@ public final class TreelabAccountCenter {
     ///   - arguments: this launch's arguments.
     ///   - home: the person's home folder.
     ///   - demoDefaults: the demo's own preferences (`sh.treelab.account.demo` by default).
-    ///   - themesFolder: the folder of installed themes (`AppBranding`'s Application Support folder,
-    ///     `Themes`); a demo uses `<demo folder>/Themes` instead.
-    ///   - themes: the theme center to point at this launch's preferences.
     /// - Returns: a center, not started.
-    public static func make(arguments: [String] = CommandLine.arguments, home: URL, demoDefaults: UserDefaults? = nil,
-                            themesFolder: URL? = nil, themes: TreelabThemeCenter = .shared) -> TreelabAccountCenter {
+    public static func make(arguments: [String] = CommandLine.arguments, home: URL, demoDefaults: UserDefaults? = nil) -> TreelabAccountCenter {
         if arguments.contains(AccountDemoLaunch.argument) {
             let store = demoDefaults ?? UserDefaults(suiteName: "sh.treelab.account.demo") ?? .standard
-            let demo = AccountDemoLaunch(arguments: arguments)
-            themes.configure(store: ThemeChoiceStore(defaults: store),
-                             themesFolder: demo.map { $0.folder.appendingPathComponent("Themes", isDirectory: true) },
-                             choice: demo?.theme)
-            guard let demo else {
+            guard let demo = AccountDemoLaunch(arguments: arguments) else {
                 // A demo was asked with a folder it cannot use: still a demo, never the person's lab
                 // nor their preferences (the first launch stays theirs).
                 return TreelabAccountCenter(model: AccountModel(runner: nil, watcher: AccountModel.fileWatcher()),
@@ -225,7 +200,6 @@ public final class TreelabAccountCenter {
                 demo: demo
             )
         }
-        themes.configure(store: ThemeChoiceStore(defaults: .standard), themesFolder: themesFolder)
         return TreelabAccountCenter(model: .live(home: home), notifications: SystemNotificationPermission(), defaults: .standard, demo: nil)
     }
 
@@ -238,7 +212,7 @@ public final class TreelabAccountCenter {
     public func start(showsWelcomeOnFirstLaunch: Bool) {
         guard !started else { return }
         started = true
-        TreelabThemeCenter.shared.followMacAppearance()
+        TreelabPaletteCenter.shared.followMacAppearance()
         model.start()
         // A demo on a named screen shows it; a demo without one launches like Treelab, in its own preferences.
         if let demo, demo.screen != nil {
@@ -319,13 +293,13 @@ public final class TreelabAccountCenter {
         window.isReleasedWhenClosed = false
         window.contentMinSize = minimum
         window.contentView = NSHostingView(rootView: ThemedWindowContent(content: content))
-        ThemeWindowFollower.follow(window)
+        PaletteWindowFollower.follow(window)
         window.center()
         return window
     }
 }
 
-/// A Treelab window's content in the chosen theme's mode, so system controls match it.
+/// A Treelab window's content in the palette's mode, so system controls match it.
 private struct ThemedWindowContent<Content: View>: View {
     let content: Content
 
@@ -334,12 +308,12 @@ private struct ThemedWindowContent<Content: View>: View {
     }
 }
 
-/// Keeps a Treelab window's appearance and background on the chosen theme, now and at each change.
+/// Keeps a Treelab window's appearance and background on the palette, now and when the Mac switches.
 @MainActor
-enum ThemeWindowFollower {
+enum PaletteWindowFollower {
     static func follow(_ window: NSWindow) {
         withObservationTracking {
-            let palette = TreelabThemeCenter.shared.palette
+            let palette = TreelabPaletteCenter.shared.palette
             window.appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
             window.backgroundColor = NSColor(palette.background)
         } onChange: { [weak window] in

@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import TreelabTheme
 
 /// The sizes of the welcome and the settings: the mock-up's 1280 plan, and its large plan from
 /// 1500 points wide (1512×993 on the Mac of reference).
