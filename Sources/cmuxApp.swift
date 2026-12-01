@@ -180,6 +180,14 @@ struct cmuxApp: App {
             computerUsePaths.authenticationTokenFileURL.path,
             1
         )
+        // The agent wrappers read the live Computer Use switch in this app's folder.
+        setenv(
+            TerminalSurface.applicationSupportDirectoryEnvironmentKey,
+            TerminalSurface.applicationSupportDirectoryURL(
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+            ).path,
+            1
+        )
         let computerUseRuntimeService = ComputerUseRuntimeService(paths: computerUsePaths)
         self.computerUseRuntimeService = computerUseRuntimeService
         _ = KeyboardShortcutSettings.settingsFileStore

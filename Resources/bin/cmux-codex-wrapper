@@ -244,11 +244,17 @@ cmux_codex_computer_use_app_enabled() {
     # but the wrapper can also be launched directly (or through an older shim).
     # Re-read the app-owned setting here so a live disable cannot leave Codex
     # attached through stale spawn-time environment.
+    # Treelab: the app exports its own Application Support folder (AppBranding) in
+    # CMUX_APP_SUPPORT_DIR, so the switch of the user's cmux never decides here.
     local enabled="${CMUX_COMPUTER_USE_APP_ENABLED:-1}"
     local home="${HOME:-}"
-    if [[ "$home" = /* ]]; then
-        local setting_file="$home/Library/Application Support/cmux/cmux-cua/enabled"
-        local legacy_setting_file="$home/Library/Application Support/cmux/computer-use/enabled"
+    local support="${CMUX_APP_SUPPORT_DIR:-}"
+    if [[ "$support" != /* && "$home" = /* ]]; then
+        support="$home/Library/Application Support/cmux"
+    fi
+    if [[ "$support" = /* ]]; then
+        local setting_file="$support/cmux-cua/enabled"
+        local legacy_setting_file="$support/computer-use/enabled"
         if [[ ! -r "$setting_file" && -r "$legacy_setting_file" ]]; then
             setting_file="$legacy_setting_file"
         fi

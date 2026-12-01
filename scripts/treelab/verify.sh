@@ -27,6 +27,7 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-check-keychain-names.sh"
   "bash scripts/treelab/check-app-support.sh"
   "bash scripts/treelab/test-check-app-support.sh"
+  "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
 )
 
 cd "$ROOT"
