@@ -119,6 +119,14 @@ public struct EngineVisibility: Sendable, Equatable {
         mode == .hidden && !terminalShown
     }
 
+    /// After a death, upstream asks in a modal alert whether to reopen the agent sessions the saved session did not bring
+    /// back (when its automatic resume is off). Hidden with no terminal shown, nobody is there to answer and the alert
+    /// would put an engine window on screen: the engine does not ask. Those sessions stay reachable through
+    /// `cmux session restore --session <id>` and the socket's `session.agent_recovery.*` (engine contract v2 § 5).
+    public var asksBeforeRecoveringAgents: Bool {
+        !(mode == .hidden && !terminalShown)
+    }
+
     /// A window a person sees besides the terminal's (settings, About, an editor…): titled, at the normal level, not a
     /// panel, not attached to another window, not transparent. The browser's prewarm window (borderless, transparent)
     /// does not count.
