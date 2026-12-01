@@ -90,9 +90,10 @@ public struct EngineVisibility: Sendable, Equatable {
         launchedHidden && !alwaysVisible ? .hidden : .visible
     }
 
+    /// Hidden mode never shows the engine's Dock icon: the private app is the only one in the Dock.
     public var showsDockIcon: Bool {
         switch mode {
-        case .hidden: terminalShown
+        case .hidden: false
         case .visible: !upstreamMenuBarOnly
         }
     }
