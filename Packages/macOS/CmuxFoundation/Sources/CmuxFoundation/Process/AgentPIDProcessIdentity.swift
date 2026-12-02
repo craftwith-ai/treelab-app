@@ -24,7 +24,8 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     /// process whose effective UID differs from ours — including the root
     /// `login` that heads every terminal's process group. `sysctl` reports the
     /// same timestamp for those, so an unreadable identity means the process
-    /// is gone rather than merely privileged.
+    /// is gone rather than merely privileged. When libproc answers that there
+    /// is no such process — also its answer for a zombie — nothing is walked.
     ///
     /// `sysctl` also still describes a process that exited but has not been
     /// reaped. Zombies are rejected explicitly so a readable identity keeps
@@ -110,7 +111,11 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
         switch directRead(pid) {
         case .record(let direct):
             record = direct
-        case .absent, .refused:
+        case .absent:
+            // No process, or a zombie: neither is running, so the walk could
+            // only confirm the same answer.
+            return nil
+        case .refused:
             record = processTable(pid)
         }
         guard let record, !record.hasExited else { return nil }
