@@ -4,8 +4,14 @@ public import Darwin
 ///
 /// A peer's PID is read once, at accept. Once that process exits, the kernel can hand its PID to
 /// another process, one of the app's own children for instance, whose ancestry would then pass.
+/// The launch time read at accept tells the two apart: `exec` keeps it, PID reuse changes it.
 public enum SocketAcceptedPeer {
     /// Whether `peerProcessID` is still the process the socket accepted and descends from the app.
+    ///
+    /// The launch time is read again before and after the ancestry walk and must equal the one
+    /// read at accept both times, so a PID reused before or during the walk is refused. A launch
+    /// time unreadable at accept and at both reads (a root peer, `sudo cmux` in one of the app's
+    /// terminals) leaves the verdict to the ancestry walk; one readable at a single read refuses.
     ///
     /// - Parameters:
     ///   - peerProcessID: The PID read at accept.
@@ -18,6 +24,9 @@ public enum SocketAcceptedPeer {
         currentStartTime: (pid_t) -> SocketPeerProcessStartTime?,
         isDescendant: (pid_t) -> Bool
     ) -> Bool {
-        isDescendant(peerProcessID)
+        guard currentStartTime(peerProcessID) == acceptedStartTime,
+              isDescendant(peerProcessID) else { return false }
+        // The walk read the PID again: it must still be the process that connected.
+        return currentStartTime(peerProcessID) == acceptedStartTime
     }
 }
