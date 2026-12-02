@@ -12,7 +12,8 @@
   E. refusals (rc 2, nothing on stdout, nothing moved): no app, the user's cmux, another app, a Treelab without its
      bundled CLI, a session backup left by an interrupted run (in a throwaway home);
   F. running engines read from a frozen process list: a Treelab bundle counts, the user's cmux and other apps do not;
-  G. the screen probe compiles (swiftc -typecheck).
+  G. the screen probe compiles (swiftc -typecheck);
+  H. the rusage reader is loaded once, so a tree read mixing two calls of load_rusage() works (the usage measure).
 Usage: python3 scripts/treelab/test-engine-perf.py   (exit 0 = all pass)
 """
 import importlib.util
@@ -188,6 +189,16 @@ def main():
                 "103 /bin/zsh", "104 /Apps/Treelab.app/Contents/Resources/bin/cmux"]
         found = ep.running_engines(rows, "sh.treelab.app", bundle_reader)
         check("F only the Treelab main process", found == [(101, "/Apps/Treelab.app")], found)
+
+    # H. the rusage reader is loaded once: the usage measure reads the engine's tree with the functions of one load and
+    # the ctypes types of another (seen 2026-12-02: ArgumentError, expected LP_RusageInfoV2 instance)
+    tool = load_tool()
+    check("H rusage reader loaded once", tool.load_rusage() is tool.load_rusage())
+    try:
+        tool.load_rusage().read_tree(tool.load_rusage()._libs(), os.getpid(), "/nonexistent/Treelab.app")
+        check("H tree read across two loads", True)
+    except Exception as error:  # the crash of the usage measure
+        check("H tree read across two loads", False, f"{type(error).__name__}: {error}")
 
     # G. the screen probe compiles
     if shutil.which("xcrun"):
