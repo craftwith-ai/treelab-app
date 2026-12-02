@@ -13,3 +13,6 @@ CLI/cmux.swift	mkdir -p /etc/cmux "$cmux_home/.config/cmux"
 CLI/cmux.swift	chown -R "$cmux_user:$cmux_user" "$cmux_home/.config/cmux" 2>/dev/null || true
 # A folder on the remote SSH host the paste is copied to, not on this Mac.
 Packages/macOS/CmuxRemoteSession/Sources/CmuxRemoteSession/Values/RemotePasteFileTransferPolicy.swift	".cache/cmux/paste/" + sessionID.uuidString.lowercased()
+# Chief's system prompt: upstream's settings file as the default text of its Settings section, never expanded
+# into a path; the app passes the brand's file as settingsFilePath (Sources/Chief/ChiefTurnContextBuilder.swift).
+Packages/macOS/CmuxChief/Sources/CmuxChief/Prompt/ChiefSystemPrompt.swift	public static let upstreamSettingsFilePath = "~/.config/cmux/cmux.json"

@@ -15,9 +15,15 @@
 # `Application Support/cmux` folder or cmux's Release config identifier turns this red, and the
 # Codex wrapper test, so its Computer Use switch is read in the brand's folder. The Claude wrapper
 # and Ghostty helper tests, so its command cache and the helper's crash reports stay Treelab's.
+# The displayed-folders guard and its test, so a merge that brings a help, settings, message or
+# agent-prompt text naming a cmux folder outside AppBranding.withOwnFolders turns this red.
 #
 # The idle CPU measure's offline test (lane repos-processeur), so a change to idle-cpu.sh or its probes that
 # breaks the arithmetic, the cause ranking or a refusal turns this red without launching Treelab.
+#
+# The entitlement and network-host guards and their tests (lane audit-moteur), so a merge that changes
+# the macOS entitlements Treelab signs with, or names a new host in the shipped code, turns this red
+# until check-entitlements.allow or check-hosts.allow says so.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
@@ -37,9 +43,15 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-codex-wrapper-cua-setting.sh"
   "bash scripts/treelab/test-claude-wrapper-cache-dir.sh"
   "bash scripts/treelab/test-ghostty-helper-crash-dir.sh"
+  "python3 scripts/treelab/check-displayed-folders.py"
+  "python3 scripts/treelab/test-check-displayed-folders.py"
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
   "bash scripts/treelab/test-idle-cpu.sh"
+  "python3 scripts/treelab/check-entitlements.py"
+  "python3 scripts/treelab/test-check-entitlements.py"
+  "python3 scripts/treelab/check-hosts.py"
+  "python3 scripts/treelab/test-check-hosts.py"
 )
 
 cd "$ROOT"

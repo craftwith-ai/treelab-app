@@ -25,12 +25,17 @@ public struct ChiefPromptContext: Sendable, Equatable {
     public var chiefHomePath: String?
     /// A short text summary of the user's workspaces at session start.
     public var workspacesSummary: String?
+    /// The settings file the Settings section names; a fork passes its own.
+    public var settingsFilePath: String
     /// Whether the user explicitly enabled dangerous permission bypasses.
     public var dangerouslySkipPermissions: Bool
     /// The session's start time.
     public var date: Date
     /// The time zone `date` is shown in.
     public var timeZone: TimeZone
+
+    /// Upstream cmux's settings file, the default ``settingsFilePath``.
+    public static let upstreamSettingsFilePath = "~/.config/cmux/cmux.json"
 
     /// Creates a context.
     public init(userDisplayName: String? = nil,
@@ -43,6 +48,7 @@ public struct ChiefPromptContext: Sendable, Equatable {
                 socketPath: String? = nil,
                 chiefHomePath: String? = nil,
                 workspacesSummary: String? = nil,
+                settingsFilePath: String = ChiefPromptContext.upstreamSettingsFilePath,
                 dangerouslySkipPermissions: Bool = false,
                 date: Date = Date(),
                 timeZone: TimeZone = .current) {
@@ -56,6 +62,7 @@ public struct ChiefPromptContext: Sendable, Equatable {
         self.socketPath = socketPath
         self.chiefHomePath = chiefHomePath
         self.workspacesSummary = workspacesSummary
+        self.settingsFilePath = settingsFilePath
         self.dangerouslySkipPermissions = dangerouslySkipPermissions
         self.date = date
         self.timeZone = timeZone
@@ -101,7 +108,7 @@ public struct ChiefSystemPrompt: Sendable, Equatable {
             Self.tools,
             Self.codingAgentsSection(dangerouslySkipPermissions: context.dangerouslySkipPermissions),
             Self.cloudSection(dangerouslySkipPermissions: context.dangerouslySkipPermissions),
-            Self.settings,
+            Self.settingsSection(settingsFilePath: context.settingsFilePath),
             Self.memoryRules,
             Self.environment(context),
         ]
@@ -299,16 +306,22 @@ public struct ChiefSystemPrompt: Sendable, Equatable {
     /// Safe default retained for callers and tests that only need the static section.
     static let cloud = cloudSection()
 
-    static let settings = """
-    # Settings
+    /// The Settings section for upstream's settings file.
+    static let settings = settingsSection(settingsFilePath: ChiefPromptContext.upstreamSettingsFilePath)
 
-    - cmux settings live in `~/.config/cmux/cmux.json` (JSON with comments). `cmux settings path` prints the paths, the docs URL and the schema URL; `cmux docs settings` explains the flow. To learn which keys exist and their types, fetch the schema from the URL `cmux settings path` prints.
-    - Prefer `cmux config get <setting.path>` and `cmux config set <setting.path> <value>` (also `unset`, `toggle`): they validate against the schema before writing, keep comments and other keys, and the running app applies the change.
-    - When you must edit the file by hand, first copy it to a timestamped `.bak`, then edit, run `cmux config doctor` to validate, and `cmux reload-config`.
-    - Terminal font, theme, opacity, blur and terminal keybinds live in Ghostty's config, `~/.config/ghostty/config`; cmux reads it and `cmux reload-config` reloads both. Use it for anything it already supports.
-    - Shortcuts: `cmux docs shortcuts`. `cmux settings open [target]` opens the Settings window (only when asked).
-    - Tell the user exactly what changed: the key, the old value and the new one, and the backup path if you made one.
-    """
+    /// The Settings section, naming `settingsFilePath`.
+    static func settingsSection(settingsFilePath: String) -> String {
+        """
+        # Settings
+
+        - cmux settings live in `\(settingsFilePath)` (JSON with comments). `cmux settings path` prints the paths, the docs URL and the schema URL; `cmux docs settings` explains the flow. To learn which keys exist and their types, fetch the schema from the URL `cmux settings path` prints.
+        - Prefer `cmux config get <setting.path>` and `cmux config set <setting.path> <value>` (also `unset`, `toggle`): they validate against the schema before writing, keep comments and other keys, and the running app applies the change.
+        - When you must edit the file by hand, first copy it to a timestamped `.bak`, then edit, run `cmux config doctor` to validate, and `cmux reload-config`.
+        - Terminal font, theme, opacity, blur and terminal keybinds live in Ghostty's config, `~/.config/ghostty/config`; cmux reads it and `cmux reload-config` reloads both. Use it for anything it already supports.
+        - Shortcuts: `cmux docs shortcuts`. `cmux settings open [target]` opens the Settings window (only when asked).
+        - Tell the user exactly what changed: the key, the old value and the new one, and the backup path if you made one.
+        """
+    }
 
     static let memoryRules = """
     # Memory

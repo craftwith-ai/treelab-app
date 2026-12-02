@@ -312,7 +312,7 @@ extension CMUXCLI {
     }
 
     func sessionsUsage() -> String {
-        AppBranding.current.withUserStatePath(String(localized: "cli.sessions.usage", defaultValue: """
+        AppBranding.current.withOwnFolders(String(localized: "cli.sessions.usage", defaultValue: """
         Usage: cmux sessions list [options]
                cmux sessions [options]
 

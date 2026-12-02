@@ -13,7 +13,7 @@
 #   - in Resources/ scripts, the form `${CMUX_USER_STATE_DIR:-…/.cmuxterm}` alone (its fallback
 #     serves upstream cmux); any other `.cmuxterm` on that line still counts;
 #   - the lines listed in scripts/treelab/check-state-dir.allow (path, a tab, the trimmed line):
-#     translatable texts shown through AppBranding.withUserStatePath, which puts the brand's folder
+#     translatable texts shown through AppBranding.withOwnFolders, which puts the brand's folder
 #     in, and upstream fallbacks behind CMUX_USER_STATE_DIR in another form (fish, agent-chat).
 # `com.cmuxterm.app` and other identifiers are not folders and are not matched.
 #

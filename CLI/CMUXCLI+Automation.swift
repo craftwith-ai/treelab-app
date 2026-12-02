@@ -285,7 +285,7 @@ extension CMUXCLI {
     }
 
     static func automationUsage() -> String {
-        AppBranding.current.withUserStatePath(String(
+        AppBranding.current.withOwnFolders(String(
             localized: "cli.automation.help",
             defaultValue: """
         Usage: cmux automation <list|show|test|enable|disable|logs|reload> [args]
