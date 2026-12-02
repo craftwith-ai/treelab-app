@@ -247,7 +247,11 @@ extension TerminalController {
             peerProcessID: peerProcessID,
             peerHasSameUID: peerHasSameUID,
             capabilityAuthority: socketClientCapabilityAuthority,
-            isDescendant: { isAcceptedDescendant($0, acceptedStartTime: peerProcessStartTime) },
+            isDescendant: {
+                isAcceptedDescendant(
+                    $0, acceptedStartTime: peerProcessStartTime, peerHasSameUID: peerHasSameUID
+                )
+            },
             isTrustedLauncherPeer: isTrustedLauncherPeer
         ) else { return nil }
         return AuthorizedSocketCommand(

@@ -17,11 +17,13 @@ public enum SocketAcceptedPeer {
     ///   - peerProcessID: The PID read at accept.
     ///   - acceptedStartTime: Its launch time read at accept, `nil` when it was unreadable.
     ///   - currentStartTime: Reads a PID's launch time now, `nil` when it is unreadable.
+    ///   - peerHasSameUID: Whether the peer runs as the app's user (credentials read at connect).
     ///   - isDescendant: The ancestry walk.
     public static func isDescendant(
         _ peerProcessID: pid_t,
         acceptedStartTime: SocketPeerProcessStartTime?,
         currentStartTime: (pid_t) -> SocketPeerProcessStartTime?,
+        peerHasSameUID: Bool,
         isDescendant: (pid_t) -> Bool
     ) -> Bool {
         guard currentStartTime(peerProcessID) == acceptedStartTime,

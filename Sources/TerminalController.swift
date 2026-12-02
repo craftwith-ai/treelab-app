@@ -1141,12 +1141,14 @@ class TerminalController {
     /// `acceptedStartTime`) and descends from this one: a reused PID inherits nothing.
     nonisolated func isAcceptedDescendant(
         _ pid: pid_t,
-        acceptedStartTime: SocketPeerProcessStartTime?
+        acceptedStartTime: SocketPeerProcessStartTime?,
+        peerHasSameUID: Bool
     ) -> Bool {
         SocketAcceptedPeer.isDescendant(
             pid,
             acceptedStartTime: acceptedStartTime,
             currentStartTime: { transport.processStartTime(of: $0) },
+            peerHasSameUID: peerHasSameUID,
             isDescendant: { isDescendant($0) }
         )
     }
@@ -2607,7 +2609,9 @@ class TerminalController {
             // for ordinary automation RPCs, but cannot forge a rule chain.
             let parsedCommandEnvelope = Self.automationCommandEnvelope(from: commandAuthorization.command)
             let commandEnvelope = (pid.map {
-                isAcceptedDescendant($0, acceptedStartTime: peerProcessStartTime)
+                isAcceptedDescendant(
+                    $0, acceptedStartTime: peerProcessStartTime, peerHasSameUID: peerHasSameUID
+                )
             } == true)
                 ? parsedCommandEnvelope
                 : nil

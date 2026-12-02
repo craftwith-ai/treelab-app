@@ -22,6 +22,7 @@ import Testing
             300,
             acceptedStartTime: Self.time(10),
             currentStartTime: { _ in Self.time(10) },
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
@@ -31,6 +32,7 @@ import Testing
             300,
             acceptedStartTime: Self.time(10),
             currentStartTime: { _ in Self.time(11) },
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
@@ -41,6 +43,7 @@ import Testing
             300,
             acceptedStartTime: Self.time(10),
             currentStartTime: reads.next,
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
@@ -50,24 +53,40 @@ import Testing
             300,
             acceptedStartTime: Self.time(10),
             currentStartTime: { _ in nil },
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
 
     /// `sudo cmux` run in one of the app's terminals: a root peer's launch time is unreadable to
     /// the app at accept and later alike, and its ancestry still decides.
-    @Test func aPeerUnreadableAtBothReadsKeepsItsAncestryVerdict() {
+    @Test func aPeerOfAnotherUserUnreadableAtBothReadsKeepsItsAncestryVerdict() {
         #expect(SocketAcceptedPeer.isDescendant(
             300,
             acceptedStartTime: nil,
             currentStartTime: { _ in nil },
+            peerHasSameUID: false,
             isDescendant: { _ in true }
         ))
         #expect(!SocketAcceptedPeer.isDescendant(
             300,
             acceptedStartTime: nil,
             currentStartTime: { _ in nil },
+            peerHasSameUID: false,
             isDescendant: { _ in false }
+        ))
+    }
+
+    /// A live peer of the app's user always has a readable launch time: unreadable at accept means
+    /// it was already gone, and a root process that later takes its PID (the `login` of one of the
+    /// app's terminals, unreadable as well) must not pass as that peer.
+    @Test func aSameUserPeerUnreadableAtAcceptIsRefused() {
+        #expect(!SocketAcceptedPeer.isDescendant(
+            300,
+            acceptedStartTime: nil,
+            currentStartTime: { _ in nil },
+            peerHasSameUID: true,
+            isDescendant: { _ in true }
         ))
     }
 
@@ -76,6 +95,7 @@ import Testing
             300,
             acceptedStartTime: nil,
             currentStartTime: { _ in Self.time(10) },
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
@@ -85,6 +105,7 @@ import Testing
             300,
             acceptedStartTime: Self.time(10),
             currentStartTime: { _ in Self.time(10) },
+            peerHasSameUID: true,
             isDescendant: { _ in false }
         ))
     }
@@ -97,6 +118,7 @@ import Testing
             getpid(),
             acceptedStartTime: accepted,
             currentStartTime: { transport.processStartTime(of: $0) },
+            peerHasSameUID: true,
             isDescendant: { _ in true }
         ))
     }
