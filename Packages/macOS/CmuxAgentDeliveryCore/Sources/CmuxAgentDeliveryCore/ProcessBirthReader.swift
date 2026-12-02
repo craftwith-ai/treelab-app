@@ -34,7 +34,7 @@ public enum ProcessBirthReader {
     }
 
     /// libproc's record of one process, found by PID without a walk; this user's processes only.
-    static func directRecordBirth(_ pid: Int32) -> ProcessBirth? {
+    public static func directRecordBirth(_ pid: Int32) -> ProcessBirth? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,

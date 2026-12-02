@@ -10,13 +10,14 @@ public enum ProcessIdentityMemoRead<Value: Sendable>: Sendable {
 
 /// Remembers one read per exact process identity so an unchanged process is not read again.
 ///
-/// The key carries the PID and its birth time, so a reused PID is another key. The executable
-/// path is checked on every lookup: `exec` keeps PID and birth time but replaces the image,
-/// and a changed path means the remembered value is stale. An unknown path is never trusted,
+/// The key carries the PID and its birth time, so a reused PID is another key. The process's
+/// image (``ProcessImage``: its executable path, or its executable's UUID when the kernel names
+/// no path) is checked on every lookup: `exec` keeps PID and birth time but replaces the image,
+/// and a changed image means the remembered value is stale. An unknown image is never trusted,
 /// and a transient read is never kept. ``retain(only:)`` bounds the memory to live processes.
 public final class ProcessIdentityMemo<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     private struct Entry: Sendable {
-        let executablePath: String
+        let image: ProcessImage
         let value: Value
     }
 
@@ -31,15 +32,17 @@ public final class ProcessIdentityMemo<Key: Hashable & Sendable, Value: Sendable
 
     /// Returns the remembered value for an unchanged process, otherwise reads it once.
     ///
-    /// `read` runs outside the lock, so concurrent censuses never wait on each other's system calls.
+    /// `image` is read before `read` runs, so an `exec` between them leaves the new data under the
+    /// old image, read again by the next lookup. `read` runs outside the lock, so concurrent
+    /// censuses never wait on each other's system calls.
     public func value(
         for key: Key,
-        executablePath: String?,
+        image: ProcessImage?,
         read: () -> ProcessIdentityMemoRead<Value>
     ) -> Value {
-        if let executablePath,
+        if let image,
            let remembered = state.withLock({ $0.entries[key] }),
-           remembered.executablePath == executablePath {
+           remembered.image == image {
             return remembered.value
         }
         let result = read()
@@ -47,8 +50,8 @@ public final class ProcessIdentityMemo<Key: Hashable & Sendable, Value: Sendable
             state.readCount += 1
             switch result {
             case .lasting(let value):
-                if let executablePath {
-                    state.entries[key] = Entry(executablePath: executablePath, value: value)
+                if let image {
+                    state.entries[key] = Entry(image: image, value: value)
                 } else {
                     state.entries.removeValue(forKey: key)
                 }
@@ -60,6 +63,15 @@ public final class ProcessIdentityMemo<Key: Hashable & Sendable, Value: Sendable
         case .lasting(let value), .transient(let value):
             return value
         }
+    }
+
+    /// The same memory for a process named by its executable path only.
+    public func value(
+        for key: Key,
+        executablePath: String?,
+        read: () -> ProcessIdentityMemoRead<Value>
+    ) -> Value {
+        value(for: key, image: executablePath.map(ProcessImage.path), read: read)
     }
 
     /// Forgets every process that is not in the live set (exited processes, reused PIDs).

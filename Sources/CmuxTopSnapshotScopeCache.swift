@@ -49,27 +49,32 @@ extension CmuxTopProcessSnapshot {
         }
     }
 
+    /// - Parameter tellingRefusalFromRace: `false` when the caller treats both alike: a failed read
+    ///   then answers `.raced` without the identity check that would tell them apart.
     static func cmuxScopeRead(
         for pid: Int,
-        expectedCacheKey: CmuxTopProcessScopeCacheKey
+        expectedCacheKey: CmuxTopProcessScopeCacheKey,
+        tellingRefusalFromRace: Bool = true
     ) -> CmuxTopProcessScopeRead {
         guard pid > 0, pid <= Int(Int32.max) else { return .raced }
+        func failed() -> CmuxTopProcessScopeRead {
+            guard tellingRefusalFromRace else { return .raced }
+            return processMatchesKey(pid, expectedCacheKey) ? .denied : .raced
+        }
 
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, Int32(pid)]
         var size: size_t = 0
         guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0,
               size > MemoryLayout<Int32>.size else {
             // Sizing failed: denial if still alive, else exit race.
-            return processMatchesKey(pid, expectedCacheKey) ? .denied : .raced
+            return failed()
         }
 
         var buffer = [UInt8](repeating: 0, count: size)
         let success = buffer.withUnsafeMutableBytes { rawBuffer in
             sysctl(&mib, u_int(mib.count), rawBuffer.baseAddress, &size, nil, 0) == 0
         }
-        guard success else {
-            return processMatchesKey(pid, expectedCacheKey) ? .denied : .raced
-        }
+        guard success else { return failed() }
         guard processMatchesKey(pid, expectedCacheKey) else {
             return .raced
         }

@@ -35,6 +35,54 @@ struct MuseAgentResumeTests {
         #expect(!MuseExecutableName("muse").isVersionedBinary)
     }
 
+    @Test("Reads the versioned binary name from the text alone, whatever the working directory")
+    func versionedBinaryNameIgnoresTheWorkingDirectory() {
+        // An empty value names no executable. A file URL would resolve it to the
+        // working directory, which may itself be named like a versioned binary.
+        #expect(!MuseExecutableName("").isVersionedBinary)
+        #expect(MuseExecutableName("").resumeExecutable == "")
+    }
+
+    /// Every process name is checked against this on each pass, so it reads the
+    /// last path component from the text; the answers stay those of
+    /// `URL(fileURLWithPath:).lastPathComponent`.
+    @Test(
+        "Recognizes a versioned binary by its last path component",
+        arguments: [
+            ("muse-bin-1.4.6-R6000.1", true),
+            ("muse-bin-1.4.6-R", true),
+            ("/Users/example/.local/bin/muse-bin-1.4.6-R6000.1", true),
+            ("bin/muse-bin-1.4.6", true),
+            ("./muse-bin-1.4.6", true),
+            ("../muse-bin-1.4.6", true),
+            ("/opt/muse/muse-bin-1.4.6/", true),
+            ("/opt/muse/muse-bin-1.4.6//", true),
+            ("//opt//muse-bin-1.4.6", true),
+            ("MUSE-BIN-1.4.6", true),
+            ("/opt/Muse-Bin-2", true),
+            ("muse-bin-x", true),
+            ("muse-bin-", false),
+            ("MUSE-BIN-", false),
+            ("/opt/muse/muse-bin-", false),
+            ("muse-bin-/", false),
+            ("muse-bin", false),
+            ("muse", false),
+            ("/opt/muse-bin-1.4.6/muse", false),
+            ("/opt/muse-bin-1.4.6/..", false),
+            ("/opt/muse-bin-1.4.6/.", false),
+            ("xmuse-bin-1", false),
+            (" muse-bin-1", false),
+            ("", false),
+            ("/", false),
+            ("//", false),
+            (".", false),
+            ("..", false),
+        ]
+    )
+    func versionedBinaryByLastPathComponent(value: String, isVersioned: Bool) {
+        #expect(MuseExecutableName(value).isVersionedBinary == isVersioned)
+    }
+
     @Test("Replaces a prior session reference and drops one-shot launch state")
     func sanitizesCapturedLaunchArguments() {
         #expect(

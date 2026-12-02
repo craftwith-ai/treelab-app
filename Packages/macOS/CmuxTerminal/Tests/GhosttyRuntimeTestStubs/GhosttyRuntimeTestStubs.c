@@ -28,6 +28,8 @@ static uint32_t cmux_test_renderer_realized_call_count = 0;
 static uint32_t cmux_test_renderer_rebuild_call_count = 0;
 static bool cmux_test_renderer_realized_result = true;
 static bool cmux_test_renderer_occlusion_visible = true;
+/* Last focus sent to the tracked surface: -1 none, 0 unfocused, 1 focused. */
+static int32_t cmux_test_surface_focus_last = -1;
 static bool cmux_test_renderer_release_was_occluded = false;
 static void* cmux_test_last_updated_surface = NULL;
 static void* cmux_test_font_surface = NULL;
@@ -331,6 +333,7 @@ void cmux_test_ghostty_renderer_realized_begin(void* surface) {
     cmux_test_renderer_realized_call_count = 0;
     cmux_test_renderer_rebuild_call_count = 0;
     cmux_test_renderer_realized_result = true;
+    cmux_test_surface_focus_last = -1;
     cmux_test_renderer_occlusion_visible = true;
     cmux_test_renderer_release_was_occluded = false;
 }
@@ -340,8 +343,13 @@ void cmux_test_ghostty_renderer_realized_reset(void) {
     cmux_test_renderer_realized_call_count = 0;
     cmux_test_renderer_rebuild_call_count = 0;
     cmux_test_renderer_realized_result = true;
+    cmux_test_surface_focus_last = -1;
     cmux_test_renderer_occlusion_visible = true;
     cmux_test_renderer_release_was_occluded = false;
+}
+
+int32_t cmux_test_ghostty_surface_focus_last(void) {
+    return cmux_test_surface_focus_last;
 }
 
 bool cmux_test_ghostty_renderer_occlusion_visible(void) {
@@ -774,7 +782,10 @@ ghostty_string_s ghostty_surface_render_grid_json_v2(
 }
 void ghostty_surface_set_content_scale(void) {}
 void ghostty_surface_set_display_id(void) {}
-void ghostty_surface_set_focus(void) {}
+void ghostty_surface_set_focus(void *surface, bool focused) {
+    if (surface != cmux_test_renderer_realized_target) return;
+    cmux_test_surface_focus_last = focused ? 1 : 0;
+}
 void ghostty_surface_set_occlusion(void *surface, bool visible) {
     if (surface != cmux_test_renderer_realized_target) return;
     cmux_test_renderer_occlusion_visible = visible;

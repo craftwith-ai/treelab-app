@@ -119,7 +119,7 @@ extension SocketTransport {
         guard writeAll(Data((command + "\n").utf8), to: fd) else { return nil }
 
         var buffer = [UInt8](repeating: 0, count: 4096)
-        var responseData = Data()
+        var line = ProbeResponseLine()
 
         while true {
             let count = read(fd, &buffer, buffer.count)
@@ -136,13 +136,9 @@ extension SocketTransport {
             if count == 0 {
                 break
             }
-            responseData.append(contentsOf: buffer[0..<count])
-            if let newlineIndex = responseData.firstIndex(of: 0x0A) {
+            if let firstLine = line.append(buffer[0..<count]) {
                 guard
-                    let response = String(
-                        data: responseData[..<newlineIndex],
-                        encoding: .utf8
-                    )
+                    let response = String(data: firstLine, encoding: .utf8)
                 else {
                     return nil
                 }
@@ -153,7 +149,7 @@ extension SocketTransport {
             }
         }
 
-        guard let response = String(data: responseData, encoding: .utf8)
+        guard let response = String(data: line.bytes, encoding: .utf8)
         else {
             return nil
         }

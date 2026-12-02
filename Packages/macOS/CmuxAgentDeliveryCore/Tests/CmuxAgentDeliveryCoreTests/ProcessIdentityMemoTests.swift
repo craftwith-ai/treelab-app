@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CmuxAgentDeliveryCore
 
@@ -61,6 +62,61 @@ struct ProcessIdentityMemoTests {
         let process = Identity(pid: 800, birth: 30)
         _ = memo.value(for: process, executablePath: nil, read: reader.read)
         _ = memo.value(for: process, executablePath: nil, read: reader.read)
+        #expect(reader.reads == 2)
+        #expect(memo.count == 0)
+    }
+
+    // A program whose file was deleted or replaced since it started has no path: the kernel still
+    // names its image by the Mach-O UUID of its main executable, which another image changes.
+    static let nodeA = ProcessImage.executableUUID(UUID(uuidString: "181D6759-0000-4000-8000-000000000001")!)
+    static let nodeB = ProcessImage.executableUUID(UUID(uuidString: "02C588B2-0000-4000-8000-000000000002")!)
+
+    @Test func pathlessProcessIsRememberedByItsExecutableUUID() {
+        let memo = Memo()
+        let reader = Reader()
+        let node = Identity(pid: 810, birth: 31)
+        #expect(memo.value(for: node, image: Self.nodeA, read: reader.read) == "surface-a")
+        reader.next = .lasting("must not be read")
+        #expect(memo.value(for: node, image: Self.nodeA, read: reader.read) == "surface-a")
+        #expect(reader.reads == 1)
+        #expect(memo.count == 1)
+    }
+
+    @Test func pathlessExecIntoAnotherImageIsRead() {
+        let memo = Memo()
+        let reader = Reader()
+        let node = Identity(pid: 820, birth: 32)
+        _ = memo.value(for: node, image: Self.nodeA, read: reader.read)
+        reader.next = .lasting("surface-b")
+        #expect(memo.value(for: node, image: Self.nodeB, read: reader.read) == "surface-b")
+        #expect(memo.value(for: node, image: Self.nodeB, read: reader.read) == "surface-b")
+        #expect(reader.reads == 2)
+    }
+
+    @Test func imageNamedOtherwiseIsRead() {
+        let memo = Memo()
+        let reader = Reader()
+        let process = Identity(pid: 830, birth: 33)
+        // Named by UUID, then by a path (exec of a file that exists), then by UUID again:
+        // each change of how the kernel names the image is a possible exec, so a new read.
+        _ = memo.value(for: process, image: Self.nodeA, read: reader.read)
+        _ = memo.value(for: process, image: .path("/opt/node/bin/node"), read: reader.read)
+        _ = memo.value(for: process, image: Self.nodeA, read: reader.read)
+        #expect(reader.reads == 3)
+        // The path entry point is the same memory as a path image.
+        reader.next = .lasting("surface-z")
+        _ = memo.value(for: process, image: .path("/bin/zsh"), read: reader.read)
+        reader.next = .lasting("must not be read")
+        #expect(memo.value(for: process, executablePath: "/bin/zsh", read: reader.read) == "surface-z")
+        #expect(reader.reads == 4)
+    }
+
+    @Test func unknownImageIsAlwaysRead() {
+        let memo = Memo()
+        let reader = Reader()
+        let process = Identity(pid: 840, birth: 34)
+        _ = memo.value(for: process, image: nil, read: reader.read)
+        _ = memo.value(for: process, image: nil, read: reader.read)
         #expect(reader.reads == 2)
         #expect(memo.count == 0)
     }

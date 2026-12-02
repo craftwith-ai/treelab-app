@@ -92,8 +92,8 @@ public extension SocketTransport {
         return cred.cr_uid == getuid()
     }
 
-    /// Whether `pid` is `ancestorPid` or one of its descendants, walking the
-    /// process tree via `sysctl`.
+    /// Whether `pid` is `ancestorPid` or one of its descendants, walking up
+    /// each process's parent.
     ///
     /// Pairs with ``peerProcessID(of:)`` for the `cmuxOnly` ancestry check;
     /// see that symbol for a usage example.
@@ -103,6 +103,16 @@ public extension SocketTransport {
     /// - Returns: `true` when `pid`'s parent chain reaches `ancestorPid`
     ///   within 128 levels.
     func isProcessDescendant(_ pid: pid_t, of ancestorPid: pid_t) -> Bool {
+        Self.isProcessDescendant(pid, of: ancestorPid, parentOf: Self.parentProcessID(of:))
+    }
+
+    /// The ancestry walk over a parent lookup that returns `-1` for a missing
+    /// process, so tests can describe any process tree.
+    internal static func isProcessDescendant(
+        _ pid: pid_t,
+        of ancestorPid: pid_t,
+        parentOf parentProcessID: (pid_t) -> pid_t
+    ) -> Bool {
         var current = pid
         // Walk up to 128 levels to avoid infinite loops from kernel bugs
         for _ in 0..<128 {
@@ -112,7 +122,7 @@ public extension SocketTransport {
             if current <= 1 {
                 return false
             }
-            let parent = parentProcessID(of: current)
+            let parent = parentProcessID(current)
             if parent == current || parent < 0 {
                 return false
             }
@@ -121,12 +131,48 @@ public extension SocketTransport {
         return false
     }
 
-    /// The parent PID of `pid` via `sysctl`, or `-1` on failure.
-    private func parentProcessID(of pid: pid_t) -> pid_t {
+    /// The parent PID of `pid`, or `-1` when no process runs under it.
+    internal static func parentProcessID(of pid: pid_t) -> pid_t {
+        parentProcessID(
+            of: pid,
+            shortRecord: shortRecordParentProcessID,
+            processTable: processTableParentProcessID
+        )
+    }
+
+    /// The short record first: `sysctl(KERN_PROC_PID)` walks every process on
+    /// the Mac to answer for one (lot-03 repos-processeur); the walk remains
+    /// for a process whose short record cannot be read.
+    internal static func parentProcessID(
+        of pid: pid_t,
+        shortRecord: (pid_t) -> pid_t?,
+        processTable: (pid_t) -> pid_t
+    ) -> pid_t {
+        shortRecord(pid) ?? processTable(pid)
+    }
+
+    /// libproc's short record of one process, found by PID without a walk and
+    /// readable for every user's processes; `nil` when there is none.
+    internal static func shortRecordParentProcessID(_ pid: pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size,
+              info.pbsi_pid == UInt32(bitPattern: pid) else {
+            return nil
+        }
+        return pid_t(bitPattern: info.pbsi_ppid)
+    }
+
+    /// The parent PID of `pid` via `sysctl`, or `-1` when no process runs under it.
+    internal static func processTableParentProcessID(_ pid: pid_t) -> pid_t {
         var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.size
+        var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else {
+        // An absent PID still succeeds, with nothing written: not a parent of 0.
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0,
+              size >= MemoryLayout<kinfo_proc>.stride,
+              info.kp_proc.p_pid == pid else {
             return -1
         }
         return info.kp_eproc.e_ppid

@@ -1,4 +1,8 @@
 public import Foundation
+import os
+
+/// One debug line per read of the snapshot folder; nothing is formatted unless it is streamed.
+private let lanesReloadLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "LanesReload")
 
 /// Treelab's link to lab: declares the app as reader, reads the snapshot folder again when it
 /// changes, and asks lab for a targeted snapshot only when a watched document changes, a watched
@@ -27,6 +31,9 @@ public actor LanesService {
     private var registration: LanesProblem?
     private var plan: LaneWatchPlan?
     private var folderTask: Task<Void, Never>?
+    /// The read a change of the snapshot folders scheduled, until it starts.
+    private var scheduledRead: Task<Void, Never>?
+    private let burstWindow: Duration
     private var documentTask: Task<Void, Never>?
     private var entriesTask: Task<Void, Never>?
     private var processTask: Task<Void, Never>?
@@ -37,6 +44,8 @@ public actor LanesService {
     /// The last targeted refresh lab refused, shown until one succeeds.
     private var refreshProblem: LanesProblem?
     private var snapshotFolders: [String] = []
+    /// How many times the snapshot folder was read (tests check a burst of events is collapsed).
+    private(set) var folderReads = 0
 
     /// Creates the service.
     /// - Parameters:
@@ -49,6 +58,8 @@ public actor LanesService {
     ///     snapshot folders and `WATCH_ENTRIES=`.
     ///   - exits: the process-exit watcher.
     ///   - now: the clock for wake dates.
+    ///   - burstWindow: how long a change of the snapshot folders waits for the rest of its burst
+    ///     before the read.
     public init(
         reader: SnapshotFolderReader,
         runner: (any LabCommandRunning)?,
@@ -57,8 +68,10 @@ public actor LanesService {
         files: any FileEventWatching,
         entries: any FileEventWatching,
         exits: any ProcessExitWatching,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        burstWindow: Duration = .milliseconds(100)
     ) {
+        self.burstWindow = burstWindow
         self.reader = reader
         self.runner = runner
         self.unavailable = unavailable
@@ -104,8 +117,8 @@ public actor LanesService {
 
     /// Stops every watch.
     public func stop() {
-        for task in [folderTask, documentTask, entriesTask, processTask, wakeTask] { task?.cancel() }
-        folderTask = nil; documentTask = nil; entriesTask = nil; processTask = nil; wakeTask = nil
+        for task in [folderTask, scheduledRead, documentTask, entriesTask, processTask, wakeTask] { task?.cancel() }
+        folderTask = nil; scheduledRead = nil; documentTask = nil; entriesTask = nil; processTask = nil; wakeTask = nil
         plan = nil
         snapshotFolders = []
         started = false
@@ -113,6 +126,8 @@ public actor LanesService {
 
     /// Reads the folder again and publishes the result.
     public func reload() {
+        folderReads += 1
+        lanesReloadLogger.debug("LanesReload reads=\(self.folderReads) remembered=\(self.reader.rememberedPaths.count)")
         do {
             let result = try reader.read()
             state = LanesState(
@@ -257,9 +272,27 @@ public actor LanesService {
         folderTask?.cancel()
         let stream = entries.changes(under: existing)
         folderTask = Task { [weak self] in
-            for await _ in stream { await self?.reload() }
+            for await _ in stream { await self?.scheduleFolderRead() }
         }
         return true
+    }
+
+    /// lab writes a temporary file then renames it, often several lanes in a row, and the kernel
+    /// watcher reports each entry on its own: the changes of one burst share a single read. The
+    /// read starts once the window has passed, so it sees the last change of the burst; a change
+    /// that arrives during the read schedules another (lot-03 repos-processeur).
+    private func scheduleFolderRead() {
+        guard scheduledRead == nil else { return }
+        let window = burstWindow
+        scheduledRead = Task { [weak self] in
+            do { try await Task.sleep(for: window) } catch { return }
+            await self?.runScheduledRead()
+        }
+    }
+
+    private func runScheduledRead() {
+        scheduledRead = nil
+        reload()
     }
 
     private func documentsChanged(_ paths: [String]) async {
