@@ -19,16 +19,17 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     /// Reads a live process's birth timestamp, which distinguishes it from a
     /// later process that reused the same PID.
     ///
-    /// Uses `sysctl` rather than `proc_pidinfo`, which refuses any process
-    /// whose effective UID differs from ours — including the root `login` that
-    /// heads every terminal's process group. `sysctl` reports the same
-    /// timestamp for those, so an unreadable identity means the process is
-    /// gone rather than merely privileged.
+    /// Looks the process up directly with `proc_pidinfo` first, and walks the
+    /// process table with `sysctl` only when libproc refuses: it refuses any
+    /// process whose effective UID differs from ours — including the root
+    /// `login` that heads every terminal's process group. `sysctl` reports the
+    /// same timestamp for those, so an unreadable identity means the process
+    /// is gone rather than merely privileged.
     ///
     /// `sysctl` also still describes a process that exited but has not been
-    /// reaped, which `proc_pidinfo` refused. Zombies are rejected explicitly so
-    /// a readable identity keeps meaning the process is running — callers such
-    /// as session restore treat it as proof the agent is still alive.
+    /// reaped. Zombies are rejected explicitly so a readable identity keeps
+    /// meaning the process is running — callers such as session restore treat
+    /// it as proof the agent is still alive.
     public init?(pid: pid_t) {
         guard let snapshot = Self.processSnapshot(pid: pid) else { return nil }
         self = snapshot.identity
@@ -75,7 +76,9 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     }
 
     /// One read, shared so a second reader cannot drift into different
-    /// privilege or liveness behavior (red stub, lot-03 repos-processeur).
+    /// privilege or liveness behavior. The direct lookup answers this user's
+    /// processes; `sysctl(KERN_PROC_PID)` walks every process on the Mac to
+    /// answer for one, so it remains only for the others (lot-03 repos-processeur).
     static func kernelRecord(pid: pid_t) -> KernelRecord? {
         kernelRecord(pid: pid, directRecord: directKernelRecord, processTable: processTableKernelRecord)
     }
@@ -85,11 +88,26 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
         directRecord: (pid_t) -> KernelRecord?,
         processTable: (pid_t) -> KernelRecord?
     ) -> KernelRecord? {
-        processTable(pid)
+        guard pid > 0 else { return nil }
+        return directRecord(pid) ?? processTable(pid)
     }
 
+    /// libproc's detailed record, found by PID without a walk; `nil` for
+    /// another user's process, and for a zombie when libproc refuses it.
     static func directKernelRecord(_ pid: pid_t) -> KernelRecord? {
-        nil
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.pbi_pid == UInt32(bitPattern: pid) else {
+            return nil
+        }
+        return KernelRecord(
+            startSeconds: Int64(info.pbi_start_tvsec),
+            startMicroseconds: Int64(info.pbi_start_tvusec),
+            parentPID: pid_t(bitPattern: info.pbi_ppid),
+            hasExited: info.pbi_status == UInt32(SZOMB)
+        )
     }
 
     /// The process table entry, found by walking every process on the Mac.
