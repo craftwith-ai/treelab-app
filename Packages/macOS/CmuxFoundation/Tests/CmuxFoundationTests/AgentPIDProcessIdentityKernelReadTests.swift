@@ -93,6 +93,74 @@ struct AgentPIDProcessIdentityKernelReadTests {
         #expect(!AgentPIDProcessIdentity.hasExitedWithoutReaping(pid: 0))
     }
 
+    @Test func absentProcessIsAnsweredWithoutWalkingTheProcessTable() {
+        // Session indexes ask for every recorded PID, most from sessions long gone (lot-03).
+        var walks: [pid_t] = []
+        let live = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: false
+        )
+        let record = AgentPIDProcessIdentity.runningRecord(
+            pid: 4_242,
+            directRead: { _ in .absent },
+            processTable: { pid in
+                walks.append(pid)
+                return live
+            }
+        )
+        #expect(record == nil)
+        #expect(walks.isEmpty)
+    }
+
+    @Test func refusedProcessIsAnsweredByTheProcessTable() {
+        var walks: [pid_t] = []
+        let live = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: false
+        )
+        let exited = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: true
+        )
+        let running = AgentPIDProcessIdentity.runningRecord(
+            pid: 7,
+            directRead: { _ in .refused },
+            processTable: { pid in
+                walks.append(pid)
+                return live
+            }
+        )
+        let zombie = AgentPIDProcessIdentity.runningRecord(
+            pid: 8,
+            directRead: { _ in .refused },
+            processTable: { _ in exited }
+        )
+        #expect(running == live)
+        #expect(walks == [7])
+        #expect(zombie == nil)
+    }
+
+    @Test func directReadTellsAbsenceFromRefusal() throws {
+        // What the kernel answers on this Mac, checked by a C probe in lot-03: ESRCH for no
+        // process and for a zombie, EPERM for another user's process.
+        #expect(AgentPIDProcessIdentity.directRead(Int32.max) == .absent)
+        #expect(AgentPIDProcessIdentity.directRead(0) == .absent)
+        if geteuid() != 0 {
+            #expect(AgentPIDProcessIdentity.directRead(1) == .refused)
+        }
+        guard case .record(let own) = AgentPIDProcessIdentity.directRead(getpid()) else {
+            Issue.record("own process unreadable")
+            return
+        }
+        #expect(own.parentPID == getppid())
+
+        let child = try spawnTrue()
+        var info = siginfo_t()
+        #expect(waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == 0)
+        defer { _ = waitpid(child, nil, 0) }
+        #expect(AgentPIDProcessIdentity.directRead(child) == .absent)
+        // The zombie is still seen as exited: that question keeps the table walk.
+        #expect(AgentPIDProcessIdentity.hasExitedWithoutReaping(pid: child))
+        #expect(AgentPIDProcessIdentity.processSnapshot(pid: child) == nil)
+    }
+
     @Test func missingProcessHasNoRecord() {
         // No PID reaches Int32.max on macOS.
         #expect(AgentPIDProcessIdentity.directKernelRecord(Int32.max) == nil)

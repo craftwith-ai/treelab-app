@@ -46,7 +46,7 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     public static func processSnapshot(
         pid: pid_t
     ) -> (identity: AgentPIDProcessIdentity, parentPID: pid_t)? {
-        guard let entry = kernelRecord(pid: pid), !entry.hasExited else { return nil }
+        guard let entry = runningRecord(pid: pid) else { return nil }
         return (
             identity: AgentPIDProcessIdentity(
                 pid: pid,
@@ -92,22 +92,66 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
         return directRecord(pid) ?? processTable(pid)
     }
 
-    /// libproc's detailed record, found by PID without a walk; `nil` for
-    /// another user's process, and for a zombie when libproc refuses it.
-    static func directKernelRecord(_ pid: pid_t) -> KernelRecord? {
+    /// The record of a running process, `nil` for a zombie or no process.
+    ///
+    /// Session indexes ask this for every recorded PID, most of them from
+    /// sessions long gone (lot-03 repos-processeur).
+    static func runningRecord(pid: pid_t) -> KernelRecord? {
+        runningRecord(pid: pid, directRead: directRead, processTable: processTableKernelRecord)
+    }
+
+    static func runningRecord(
+        pid: pid_t,
+        directRead: (pid_t) -> DirectRead,
+        processTable: (pid_t) -> KernelRecord?
+    ) -> KernelRecord? {
         guard pid > 0 else { return nil }
+        let record: KernelRecord?
+        switch directRead(pid) {
+        case .record(let direct):
+            record = direct
+        case .absent, .refused:
+            record = processTable(pid)
+        }
+        guard let record, !record.hasExited else { return nil }
+        return record
+    }
+
+    /// What a direct lookup by PID learned.
+    enum DirectRead: Equatable {
+        /// This user's process, read without a walk.
+        case record(KernelRecord)
+        /// No running process under the PID: libproc answers `ESRCH` both
+        /// when there is none and for a zombie (lot-03 repos-processeur).
+        case absent
+        /// libproc refused: another user's process, which only the process
+        /// table describes.
+        case refused
+    }
+
+    /// libproc's detailed record, found by PID without a walk.
+    static func directRead(_ pid: pid_t) -> DirectRead {
+        guard pid > 0 else { return .absent }
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              info.pbi_pid == UInt32(bitPattern: pid) else {
-            return nil
+        errno = 0
+        let result = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
+        guard result == size, info.pbi_pid == UInt32(bitPattern: pid) else {
+            return errno == ESRCH ? .absent : .refused
         }
-        return KernelRecord(
+        return .record(KernelRecord(
             startSeconds: Int64(info.pbi_start_tvsec),
             startMicroseconds: Int64(info.pbi_start_tvusec),
             parentPID: pid_t(bitPattern: info.pbi_ppid),
             hasExited: info.pbi_status == UInt32(SZOMB)
-        )
+        ))
+    }
+
+    /// libproc's detailed record, found by PID without a walk; `nil` for
+    /// another user's process, for a zombie and for no process.
+    static func directKernelRecord(_ pid: pid_t) -> KernelRecord? {
+        guard case .record(let record) = directRead(pid) else { return nil }
+        return record
     }
 
     /// The process table entry, found by walking every process on the Mac.
