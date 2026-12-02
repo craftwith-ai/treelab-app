@@ -32,6 +32,31 @@ extension TerminalSurface {
         desiredFocusState = focused
     }
 
+    /// The focus Ghostty receives for a requested focus: the one rule of
+    /// Ghostty's own app, a surface is focused only while its window is key.
+    /// Ghostty runs a focused, visible surface's display link — a redraw on
+    /// every screen refresh — and its cursor-blink timer, so a terminal that
+    /// is first responder in a window that is not key (Treelab in the
+    /// background) must stay unfocused. Without a host window the request
+    /// passes unchanged; the window's key transitions re-sync it
+    /// (`syncRuntimeFocusToHostWindow`).
+    nonisolated public static func runtimeFocus(requested: Bool, hostWindowIsKey: Bool?) -> Bool {
+        requested && (hostWindowIsKey ?? true)
+    }
+
+    /// Re-sends the requested focus after the host window became or stopped
+    /// being key. `setFocus` cannot do it: its duplicate guard swallows a
+    /// request that did not change. Ghostty ignores an unchanged focus
+    /// (`Surface.focusCallback`), so a repeated sync emits no focus event.
+    @MainActor
+    public func syncRuntimeFocusToHostWindow() {
+        guard let surface else { return }
+        ghostty_surface_set_focus(
+            surface,
+            Self.runtimeFocus(requested: desiredFocusState, hostWindowIsKey: attachedView?.window?.isKeyWindow)
+        )
+    }
+
     /// Applies a focus state to the runtime surface (deduplicated).
     @MainActor
     public func setFocus(_ focused: Bool, force: Bool = false) {
@@ -45,7 +70,10 @@ extension TerminalSurface {
         // Track desired state even before the C surface exists (e.g. during
         // layout restoration). createSurface syncs the state once created.
         guard let surface = surface else { return }
-        ghostty_surface_set_focus(surface, focused)
+        ghostty_surface_set_focus(
+            surface,
+            Self.runtimeFocus(requested: focused, hostWindowIsKey: attachedView?.window?.isKeyWindow)
+        )
 
         // If we focus a surface while it is being rapidly reparented (closing splits, etc),
         // Ghostty's CVDisplayLink can end up started before the display id is valid, leaving

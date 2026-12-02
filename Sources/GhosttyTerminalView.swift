@@ -5472,6 +5472,8 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         // Key/main transitions do not always come with an occlusion change, and a
         // window on a virtual display may never report `.visible` at all; both
         // re-evaluate the same rule so an on-screen window is always presented.
+        // They also carry the window's key status to Ghostty's focus, which
+        // follows it as in Ghostty's own app (`TerminalSurface.runtimeFocus`).
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResignKeyNotification] {
             windowKeyObservers.append(NotificationCenter.default.addObserver(
                 forName: name,
@@ -5481,10 +5483,12 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                 guard let keyWindow = notification.object as? NSWindow else { return }
                 Task { @MainActor [weak self] in
                     self?.applyRendererWindowVisibility(for: keyWindow)
+                    self?.terminalSurface?.syncRuntimeFocusToHostWindow()
                 }
             })
         }
         applyRendererWindowVisibility(for: window)
+        terminalSurface?.syncRuntimeFocusToHostWindow()
 
         if let surface = terminalSurface?.surface,
            let displayID = window.screen?.displayID,
@@ -5818,7 +5822,11 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         guard let terminalSurface, window?.firstResponder === self, !suppressingReparentFocus,
               isVisibleInUI, hasUsableFocusGeometry, !isHiddenOrHasHiddenAncestor,
               AppDelegate.shared?.allowsTerminalKeyboardFocus(workspaceId: terminalSurface.tabId, panelId: terminalSurface.id, in: window) != false else { return false }
-        terminalSurface.setFocus(true); if forceNative, let surface { terminalSurface.recordExternalFocusState(true); ghostty_surface_set_focus(surface, true) }
+        terminalSurface.setFocus(true)
+        if forceNative, let surface {
+            terminalSurface.recordExternalFocusState(true)
+            ghostty_surface_set_focus(surface, TerminalSurface.runtimeFocus(requested: true, hostWindowIsKey: window?.isKeyWindow))
+        }
         return true
     }
     private func requestInputRecoveryAfterSurfaceMiss(reason: String) {
@@ -7074,7 +7082,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                     userInfo: userInfo
                 )
             }
-            ghostty_surface_set_focus(surface, true)
+            // First responder in a window that is not key (Treelab in the
+            // background): Ghostty stays unfocused, as in its own app, until
+            // the window's key transition re-syncs it (viewDidMoveToWindow).
+            ghostty_surface_set_focus(surface, TerminalSurface.runtimeFocus(requested: true, hostWindowIsKey: window?.isKeyWindow))
 
             // Ghostty only restarts its vsync display link on display-id changes while focused.
             // During rapid split close / SwiftUI reparenting, the view can reattach to a window

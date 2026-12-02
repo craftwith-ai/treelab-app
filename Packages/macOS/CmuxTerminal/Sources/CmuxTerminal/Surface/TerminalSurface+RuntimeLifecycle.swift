@@ -943,7 +943,10 @@ extension TerminalSurface {
         // Re-apply the desired focus state after creation so the live runtime
         // surface converges with any focus changes that happened while the
         // surface was being initialized.
-        ghostty_surface_set_focus(createdSurface, desiredFocusState)
+        ghostty_surface_set_focus(
+            createdSurface,
+            Self.runtimeFocus(requested: desiredFocusState, hostWindowIsKey: view.window?.isKeyWindow)
+        )
 
         flushPendingSocketInputIfNeeded()
         view.runtimeSurfaceDidBecomeReady()

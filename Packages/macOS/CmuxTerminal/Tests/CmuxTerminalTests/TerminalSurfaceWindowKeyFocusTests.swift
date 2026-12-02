@@ -57,6 +57,33 @@ struct TerminalSurfaceWindowKeyFocusTests {
         #expect(sentFocus() == .focused)
     }
 
+    /// `setFocus(true)` again after the window became key is swallowed by its
+    /// duplicate guard; the window's key transitions re-send the focus asked.
+    @Test func keyTransitionsOfTheHostWindowResyncTheFocusAsked() {
+        let window = KeyStatusWindow(key: false)
+        let fixture = PresentedSurfaceFixture(window: window)
+        defer { fixture.tearDown() }
+        fixture.surface.setFocus(true)
+        #expect(sentFocus() == .unfocused)
+
+        window.keyStatus = true
+        fixture.surface.syncRuntimeFocusToHostWindow()
+        #expect(sentFocus() == .focused)
+
+        window.keyStatus = false
+        fixture.surface.syncRuntimeFocusToHostWindow()
+        #expect(sentFocus() == .unfocused)
+    }
+
+    @Test func keyWindowSyncLeavesASurfaceThatWasNotAskedFocusUnfocused() {
+        let fixture = PresentedSurfaceFixture(window: KeyStatusWindow(key: true))
+        defer { fixture.tearDown() }
+
+        fixture.surface.syncRuntimeFocusToHostWindow()
+
+        #expect(sentFocus() == .unfocused)
+    }
+
     @Test func surfaceWithoutAWindowKeepsTheFocusAsked() {
         let fixture = PresentedSurfaceFixture(window: KeyStatusWindow(key: false))
         defer { fixture.tearDown() }
