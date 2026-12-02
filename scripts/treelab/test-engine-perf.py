@@ -334,7 +334,9 @@ def main():
         check("I reader stopped by text sent after the keys", sent[-1:] == ["q"], sent)
         probe_env = os.path.join(tmp, "probe-env.txt")
         env_text = open(probe_env).read() if os.path.exists(probe_env) else ""
-        check("I probe gets the scrubbed environment", bool(env_text) and "CMUX_" not in env_text, env_text[:300])
+        names = [line.split("=", 1)[0] for line in env_text.splitlines() if "=" in line]
+        check("I probe gets the scrubbed environment", bool(env_text) and "CMUX_" not in env_text,
+              [n for n in names if n.startswith("CMUX_")])    # names only: values may be secrets
     with tempfile.TemporaryDirectory() as tmp:
         run, sent = typing_run(ep, tmp, reader_ends=False)
         try:

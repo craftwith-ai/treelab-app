@@ -9,8 +9,10 @@ Usage:
                     answers ping (the later of the two); run 1 is the cold launch, kept apart from the median.
         memory      footprint of the engine and its helpers (not the programs run in its terminals), 120 s after the
                     launch with one window and one terminal, then 30 s after a local page opens in the built-in browser.
-        typing      50 keys posted to the engine in front: time until the terminal's program reads the key, and until
-                    the screen shows its answer (probe/perf-probe.swift, ScreenCaptureKit frame display times).
+        typing      50 spaces (the same character on every keyboard layout) posted to the engine in front: time until
+                    the terminal's program reads the key, and until the screen shows its answer (probe/perf-probe.swift,
+                    ScreenCaptureKit frame display times); the program is then stopped by text and must have ended.
+                    A key never seen counts as slower than any budget.
         throughput  64 MiB of text written through a visible terminal, 3 runs.
         tab         10 terminals opened through the socket: time until their first command runs.
         usage       6 minutes of scripted use (terminals, commands, a local page, typing): files the engine keeps open
@@ -152,6 +154,7 @@ def summarize(folder):
     warm = ready[1:]
     put("B1_N", len(warm))
     put("B1_MEDIAN_MS", fmt(median(warm)))
+    put("B1_SOCKET_CONNECT_ONLY", sum(1 for r in (launch or [])[1:] if len(r) >= 4 and r[3] == "connect"))
     judge("B1", "B1", median(warm))
 
     memory = read_env(os.path.join(folder, "memory.env"))
@@ -166,15 +169,18 @@ def summarize(folder):
     judge("B3", "B3", idle)
 
     typing = read_tsv(os.path.join(folder, "typing.tsv")) or []
+    typing_env = read_env(os.path.join(folder, "typing.env"))
     for kind in ("input", "pixel"):
         values = [float(r[1]) for r in typing if r[0] == kind]
         label = kind.upper()
+        lost = int(as_float(typing_env.get(f"B4_{label}_LOST")) or 0)
+        judged = values + [math.inf] * lost         # a key never seen is slower than any budget, never left out
         put(f"B4_{label}_N", len(values))
-        put(f"B4_{label}_MEDIAN_MS", fmt(median(values)))
-        put(f"B4_{label}_P95_MS", fmt(p95(values)))
-        judge(f"B4_{label}_MEDIAN", f"B4_{label}_MEDIAN", median(values))
-        judge(f"B4_{label}_P95", f"B4_{label}_P95", p95(values))
-    for key, value in read_env(os.path.join(folder, "typing.env")).items():
+        put(f"B4_{label}_MEDIAN_MS", fmt(median(judged)))
+        put(f"B4_{label}_P95_MS", fmt(p95(judged)))
+        judge(f"B4_{label}_MEDIAN", f"B4_{label}_MEDIAN", median(judged))
+        judge(f"B4_{label}_P95", f"B4_{label}_P95", p95(judged))
+    for key, value in typing_env.items():
         put(key, value)
 
     rates = [float(r[1]) / MIB / float(r[2]) for r in read_tsv(os.path.join(folder, "throughput.tsv")) or []
@@ -205,7 +211,7 @@ def changed_files(since, roots, excludes, maxdepth=None):
         root = os.path.abspath(root)
         base_depth = root.rstrip(os.sep).count(os.sep)
         for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: unreadable.append(e.filename)):
-            if maxdepth is not None and dirpath.count(os.sep) - base_depth >= maxdepth:
+            if maxdepth is not None and dirpath.count(os.sep) - base_depth >= maxdepth - 1:   # as find -maxdepth
                 dirnames[:] = []
             dirnames[:] = [d for d in dirnames if not excluded(os.path.join(dirpath, d))]
             for name in filenames:
@@ -246,6 +252,23 @@ def ps_rows():
 def refuse(message):
     print(f"REFUSED: {message}", file=sys.stderr)
     sys.exit(2)
+
+
+def exit_on_signals():
+    """A stop signal (a caller's timeout, a closed terminal) leaves through the run's cleanup: engine stopped, saved
+    session put back; rc 128 + signal."""
+    def leave(signum, _frame):
+        raise SystemExit(128 + signum)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, leave)
+
+
+def memory_env(terminal, procs, browser, browser_procs, url):
+    """Footprints rounded up to 0.001 MiB: a value just over a budget is never written onto it."""
+    def up(mib):
+        return f"{math.ceil(mib * 1000) / 1000:.3f}"
+    return (f"MEM_TERMINAL_MIB={up(terminal)}\nMEM_TERMINAL_PROCS={procs}\n"
+            f"MEM_BROWSER_MIB={up(browser)}\nMEM_BROWSER_PROCS={browser_procs}\nMEM_PAGE={url}\n")
 
 
 def note(message):
@@ -333,7 +356,10 @@ class Run:
             pid = self.engine_pid()
             if pid is None:
                 return
-            os.kill(pid, sig)
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:                  # it ended between the look and the signal
+                return
             if self.wait(10, lambda: self.engine_pid() is None):
                 return
         note(f"engine {pid} still runs after SIGKILL")
@@ -377,8 +403,14 @@ class Run:
         self.restored = "yes" if self.session_sums() == self.before else "no"
 
     def cleanup(self):
-        for server in self.servers:
-            server.terminate()
+        for child in self.servers:                      # page servers and idle-net.sh
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
         self.stop_engine()
         if self.restored is None and os.path.isdir(BACKUP):
             self.restore_session()
@@ -388,7 +420,7 @@ class Run:
 
     # measures
     def launch(self, runs=6):
-        rows = ["run\twindow_ms\tsocket_ms"]
+        rows = ["run\twindow_ms\tsocket_ms\tsocket_kind"]
         for i in range(1, runs + 1):
             if i > 1:
                 self.stop_engine()
@@ -398,7 +430,7 @@ class Run:
             keys = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
             if r.returncode != 0 or "WINDOW_MS" not in keys:
                 raise RuntimeError(f"launch {i}: rc {r.returncode} {r.stdout.strip()} {r.stderr.strip()[:300]}")
-            rows.append(f"{i}\t{keys['WINDOW_MS']}\t{keys['SOCKET_MS']}")
+            rows.append(f"{i}\t{keys['WINDOW_MS']}\t{keys['SOCKET_MS']}\t{keys.get('SOCKET_KIND', '-')}")
             note(f"launch {i}: window {keys['WINDOW_MS']} ms, socket {keys['SOCKET_MS']} ms")
         self.pid = self.engine_pid()
         self.launched_at = time.monotonic()
@@ -458,9 +490,7 @@ class Run:
         self.rpc("browser.open_split", {"url": url, "workspace_id": self.workspace_id()})
         time.sleep(30)
         browser, browser_procs = self.footprint_mib()
-        write(os.path.join(self.out, "memory.env"),
-              f"MEM_TERMINAL_MIB={terminal:.1f}\nMEM_TERMINAL_PROCS={procs}\n"
-              f"MEM_BROWSER_MIB={browser:.1f}\nMEM_BROWSER_PROCS={browser_procs}\nMEM_PAGE={url}\n")
+        write(os.path.join(self.out, "memory.env"), memory_env(terminal, procs, browser, browser_procs, url))
         note(f"memory: {terminal:.1f} MiB with a terminal, {browser:.1f} MiB with a page")
 
     def focused_surface(self):
@@ -477,6 +507,9 @@ class Run:
     def type_into(self, surface, text):
         self.rpc("surface.send_text", {"surface_id": surface, "text": text})
 
+    def front(self):
+        subprocess.run(["/usr/bin/open", self.app], env=self.env)       # brings the engine to the front
+
     def typing(self, keys=50):
         self.ensure_engine()
         surface = self.focused_surface()
@@ -486,12 +519,17 @@ class Run:
         self.type_into(surface, f"python3 -I {reader} {arrivals}\n")
         if not self.wait(15, lambda: os.path.exists(arrivals) and "READY" in open(arrivals).read()):
             raise RuntimeError("the terminal program never started")
-        subprocess.run(["/usr/bin/open", self.app], env=self.env)       # brings the engine to the front
+        self.front()
         time.sleep(1.5)
-        r = subprocess.run([self.probe, "keys", str(self.pid), str(keys)], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([self.probe, "keys", str(self.pid), str(keys)], capture_output=True, text=True, timeout=120,
+                           env=self.env)
         write(os.path.join(self.out, "typing-probe.txt"), r.stdout + r.stderr)
+        self.type_into(surface, "q")                    # text, not a key: the same byte on every keyboard layout
+        ended = self.wait(5, lambda: "DONE" in open(arrivals).read())
         if r.returncode != 0:
             raise RuntimeError(f"keys probe rc {r.returncode}: {r.stderr.strip()[:300]}")
+        if not ended:
+            raise RuntimeError("the terminal reader did not end: the next measures would type into it")
         posts = [(int(p[1]), int(p[2])) for p in (l.split("\t") for l in r.stdout.splitlines()) if p[0] == "post"]
         frames = [(int(p[1]), int(p[2])) for p in (l.split("\t") for l in r.stdout.splitlines()) if p[0] == "frame"]
         with open(arrivals) as f:
@@ -548,6 +586,7 @@ class Run:
         net = subprocess.Popen(["bash", IDLE_NET, "--minutes", str(minutes), "--interval", "5", "--pid", str(self.pid),
                                 "--out", net_dir], stdout=open(os.path.join(self.out, "net.env"), "w"),
                                stderr=open(os.path.join(self.out, "net.log"), "w"), env=self.env)
+        self.servers.append(net)                        # ended by the cleanup if the run stops before it does
         workspace = self.workspace_id()
         surface = self.focused_surface()
         open_files, end = set(), time.monotonic() + minutes * 60
@@ -582,9 +621,10 @@ class Run:
                                  ("Developer", "Containers", "Group Containers", "Mail", "Photos", "Mobile Documents")]
         found, unreadable = changed_files(start, roots, excludes)
         top, _ = changed_files(start, [HOME_DIR], [], maxdepth=1)
-        write(os.path.join(self.out, "usage-files.txt"), "\n".join(found + top) + "\n")
+        files = sorted(set(found + top))
+        write(os.path.join(self.out, "usage-files.txt"), "\n".join(files) + "\n")
         write(os.path.join(self.out, "usage.env"), f"USAGE_START={start:.0f}\nUSAGE_MINUTES={minutes}\n"
-              f"USAGE_OPEN_FOR_WRITE={len(open_files)}\nUSAGE_FILES={len(found) + len(top)}\n"
+              f"USAGE_OPEN_FOR_WRITE={len(open_files)}\nUSAGE_FILES={len(files)}\n"
               f"USAGE_UNREADABLE={len(unreadable)}\n")
 
 
@@ -595,7 +635,7 @@ saved = termios.tcgetattr(fd)
 tty.setraw(fd)
 full = ("\x1b[H" + ("█" * 60 + "\r\n") * 20).encode()
 blank = b"\x1b[H\x1b[2J"
-os.write(1, b"\x1b[2J\x1b[H")
+os.write(1, b"\x1b[?25l\x1b[2J\x1b[H")          # cursor hidden: its blink is never taken for a key's answer
 out.write("READY\n")
 shown = False
 try:
@@ -609,7 +649,8 @@ try:
         os.write(1, full if shown else blank)
 finally:
     termios.tcsetattr(fd, termios.TCSADRAIN, saved)
-    os.write(1, b"\x1b[2J\x1b[H")
+    os.write(1, b"\x1b[2J\x1b[H\x1b[?25h")
+    out.write("DONE\n")
 '''
 
 WRITER = r'''import os, sys, time
@@ -666,9 +707,13 @@ def cmd_run(args):
         refuse(f"the probe did not compile: {r.stderr[-500:]}")
     write(os.path.join(run.out, "run.env"), f"APP={app}\nSTARTED={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
           f"MAC_PROCESSES={len(ps_rows())}\n")
+    exit_on_signals()
+    stops = {signal.SIGTERM, signal.SIGHUP}
+    signal.pthread_sigmask(signal.SIG_BLOCK, stops)     # the session moves whole: a stop waits for the try below
     run.save_session()
     status = 0
     try:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
         for measure in only:
             if screen_locked():
                 raise RuntimeError(f"the screen locked before {measure}")

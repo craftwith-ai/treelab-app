@@ -1,6 +1,7 @@
 // Times what a person waits for in a running Treelab engine, on the clock the kernel counts from boot
 // (CLOCK_UPTIME_RAW, the same as Python's time.CLOCK_UPTIME_RAW and as ScreenCaptureKit's frame display times).
 // Built and run by scripts/treelab/engine-perf.py; never launches anything but the app path it is given.
+// `launch` and `keys` refuse (rc 2, before doing anything) an app or a process whose bundle id is not sh.treelab.app.
 //
 // Usage: perf-probe stamp <file>
 //          Writes the clock in nanoseconds to <file> (through <file>.part, renamed): the first command of a new
@@ -11,8 +12,9 @@
 //          screen recording needed) and the socket named in <state dir>/last-socket-path answering ping.
 //          Prints PID=, WINDOW_MS=, SOCKET_MS= (from just before `open`), SOCKET_KIND=pong|connect; rc 1 on timeout.
 //        perf-probe keys <pid> <count>
-//          Captures the pid's largest on-screen window with ScreenCaptureKit, then posts <count> "a" keys to the pid,
-//          120 to 200 ms apart, and a final "q". Prints "post<TAB>i<TAB>ns" before each key, and "frame<TAB>i<TAB>ns"
+//          Captures the pid's largest on-screen window with ScreenCaptureKit, then posts <count> spaces to the pid
+//          (the same character on every keyboard layout), 120 to 200 ms apart; the caller stops the terminal's
+//          program with text. Prints "post<TAB>i<TAB>ns" before each key, and "frame<TAB>i<TAB>ns"
 //          with the display time of the first captured frame that differs from the one shown before that key
 //          (nothing for a key whose answer never showed within 500 ms). Needs the screen capture and accessibility
 //          permissions of the terminal that runs it.
@@ -36,6 +38,23 @@ func fail(_ message: String) -> Never {
 }
 
 func ms(_ from: UInt64, _ to: UInt64) -> String { String(format: "%.3f", Double(to &- from) / 1e6) }
+
+let treelabBundleID = "sh.treelab.app"
+
+func refuse(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("REFUSED: \(message)\n".utf8))
+    exit(2)
+}
+
+func requireTreelab(app: String) {
+    let found = Bundle(path: app)?.bundleIdentifier
+    guard found == treelabBundleID else { refuse("\(app) is not a Treelab (bundle id \(found ?? "none"))") }
+}
+
+func requireTreelab(pid: pid_t) {
+    let found = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+    guard found == treelabBundleID else { refuse("pid \(pid) is not a Treelab (bundle id \(found ?? "none"))") }
+}
 
 // MARK: stamp
 
@@ -112,6 +131,7 @@ func socketPath(stateDir: String) -> String {
 }
 
 func launch(app: String, stateDir: String, timeoutMs: UInt64) {
+    requireTreelab(app: app)
     let opener = Process()
     opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     opener.arguments = ["--env", "CMUX_SOCKET_MODE=automation", "-g", app]
@@ -193,7 +213,11 @@ func post(_ key: CGKeyCode, to pid: pid_t, source: CGEventSource?) {
     CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)?.postToPid(pid)
 }
 
+/// Space: the same character whatever the keyboard layout (the key code of "a" types "q" on AZERTY).
+let measuredKey: CGKeyCode = 49
+
 func keys(pid: pid_t, count: Int) async throws {
+    requireTreelab(pid: pid)
     let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     let windows = content.windows.filter {
         $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 100
@@ -219,7 +243,7 @@ func keys(pid: pid_t, count: Int) async throws {
         try await Task.sleep(nanoseconds: UInt64.random(in: 120_000_000...200_000_000))
         let before = watcher.latest().signature
         let postedAt = uptimeNs()
-        post(0, to: pid, source: source)            // "a"
+        post(measuredKey, to: pid, source: source)
         print("post\t\(index)\t\(postedAt)")
         while uptimeNs() < postedAt + 500_000_000 {
             let frame = watcher.latest()
@@ -230,7 +254,6 @@ func keys(pid: pid_t, count: Int) async throws {
             try await Task.sleep(nanoseconds: 500_000)
         }
     }
-    post(12, to: pid, source: source)               // "q" ends the terminal's reader
     try await stream.stopCapture()
 }
 
