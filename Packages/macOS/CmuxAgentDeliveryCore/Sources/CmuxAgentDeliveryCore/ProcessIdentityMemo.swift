@@ -62,6 +62,12 @@ public final class ProcessIdentityMemo<Key: Hashable & Sendable, Value: Sendable
         }
     }
 
+    /// Stub (red step): only a path image is remembered, as before.
+    public func value(for key: Key, image: ProcessImage?, read: () -> ProcessIdentityMemoRead<Value>) -> Value {
+        if case .path(let path) = image { return value(for: key, executablePath: path, read: read) }
+        return value(for: key, executablePath: nil, read: read)
+    }
+
     /// Forgets every process that is not in the live set (exited processes, reused PIDs).
     public func retain(only liveKeys: Set<Key>) {
         state.withLock { state in
