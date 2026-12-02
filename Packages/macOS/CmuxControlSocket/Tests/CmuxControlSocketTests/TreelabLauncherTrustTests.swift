@@ -234,14 +234,24 @@ struct TreelabLauncherTrustTests {
 
     // MARK: - Brand
 
-    @Test func treelabTrustsItsPrivateAppByTeamThenAdHoc() throws {
+    @Test func treelabTrustsItsPrivateAppOnlyWhenTheTeamSignedIt() throws {
         let app = try #require(AppBranding.treelab.trustedLauncherApp)
         #expect(app.signingRequirements == [
             #"anchor apple generic and identifier "dev.treelab.app" and certificate leaf[subject.OU] = "G7Z5T23RVC""#,
-            #"identifier "dev.treelab.app""#,
         ])
         let live = try #require(TreelabLauncherTrust.live(branding: .treelab))
         #expect(live.requirements == app.signingRequirements)
+    }
+
+    /// Any program of the user can sign itself ad hoc with the app's identifier: every requirement
+    /// the brand admits must demand Apple's anchor and the team, which an ad hoc signature never has.
+    @Test func noTreelabRequirementAdmitsAnAdHocSignature() throws {
+        let app = try #require(AppBranding.treelab.trustedLauncherApp)
+        #expect(!app.signingRequirements.isEmpty)
+        for text in app.signingRequirements {
+            #expect(text.hasPrefix("anchor apple generic and "))
+            #expect(text.hasSuffix(#" and certificate leaf[subject.OU] = "G7Z5T23RVC""#))
+        }
     }
 
     @Test func upstreamCmuxTrustsNoLauncherApp() {
