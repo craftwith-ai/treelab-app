@@ -8,15 +8,17 @@
 #   --app    the build to measure; idle-cpu.sh checks it is sh.treelab.app with its CLI.
 #   --out    a folder that must not exist yet: DIR/<case>/ holds each case's evidence, DIR/<case>.log its full output
 #            (stdout and stderr), DIR/summary.env the verdict.
-#   --cases  a subset to run again (the cases an earlier run found invalid); they run in the order above.
+#   --cases  a subset to run again (the cases an earlier run found invalid); they run in the order above. A subset is
+#            never green: the check is green only when one run finds the three cases within the budget.
 # Every CMUX_* variable is removed from the environment first: the user's cmux runs beside Treelab and must not steer
 # the measure.
 #
 # Prints one line per case: CASE=<case> RC=<rc> RESULT=<within|over|invalid|refused> ENGINE_CPU_PCT=<pct|none>
 # [ABORTED=<why>], then KEY=value lines, also written to DIR/summary.env: APP, OUT, BUDGET_PCT,
-# BUDGET_CASES=<case>:<pct>,…, BUDGET_RESULTS=<case>:<result>,…, BUDGET_NOT_RUN and BUDGET_RERUN when some, and
-# BUDGET_RESULT:
-#   within   every case within the budget                                              -> rc 0
+# BUDGET_CASES=<case>:<pct>,…, BUDGET_RESULTS=<case>:<result>,…, BUDGET_NOT_RUN, BUDGET_RERUN and BUDGET_NOT_ASKED
+# when some, and BUDGET_RESULT:
+#   within   the three cases run and within the budget                                 -> rc 0
+#   partial  every case run within the budget, but --cases left some out: not a green  -> rc 1
 #   over     at least one case over the budget, none invalid                           -> rc 1
 #   invalid  at least one case invalid: idle-cpu.sh said so, gave no RESULT, gave a RESULT its exit code contradicts
 #            or a verdict without its figure, or ended with an unexpected code (the run stops there). BUDGET_RERUN
@@ -110,15 +112,25 @@ for i in "${!RUN[@]}"; do
   esac
 done
 
+not_asked=()
+for c in $ALL_CASES; do
+  case "$wanted" in *" $c "*) ;; *) not_asked+=("$c") ;; esac
+done
+((${#not_asked[@]} == 0)) || [[ "$verdict" != within ]] || verdict=partial
+
 summary=("APP=$APP" "OUT=$OUT" "BUDGET_PCT=${budget_pct:-unknown}" "BUDGET_CASES=$(join "${figures[@]}")"
   "BUDGET_RESULTS=$(join "${results[@]}")")
 ((${#not_run[@]} == 0)) || summary+=("BUDGET_NOT_RUN=${not_run[*]}")
 ((${#rerun[@]} == 0)) || summary+=("BUDGET_RERUN=${rerun[*]}")
+((${#not_asked[@]} == 0)) || summary+=("BUDGET_NOT_ASKED=${not_asked[*]}")
 summary+=("BUDGET_RESULT=$verdict")
 printf '%s\n' "${summary[@]}" | tee "$OUT/summary.env"
 
 case "$verdict" in
   within) exit 0 ;;
+  partial)
+    note "within on the cases run only (${not_asked[*]} not asked): green needs the three cases within on one run"
+    exit 1 ;;
   over) note "over the budget on this build: see BUDGET_CASES and $OUT/<case>/causes-detail.tsv"; exit 1 ;;
   invalid)
     note "rerun on the same build: scripts/treelab/idle-budget.sh --app $APP --out <new folder> --cases \"${rerun[*]}\""
