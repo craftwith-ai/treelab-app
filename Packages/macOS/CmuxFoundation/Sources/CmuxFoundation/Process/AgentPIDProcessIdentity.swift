@@ -45,7 +45,7 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     public static func processSnapshot(
         pid: pid_t
     ) -> (identity: AgentPIDProcessIdentity, parentPID: pid_t)? {
-        guard let entry = processTableEntry(pid: pid), !entry.hasExited else { return nil }
+        guard let entry = kernelRecord(pid: pid), !entry.hasExited else { return nil }
         return (
             identity: AgentPIDProcessIdentity(
                 pid: pid,
@@ -63,14 +63,37 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
     /// code and can own no resources, so callers weighing whether a PID might
     /// still hold something read it as gone.
     public static func hasExitedWithoutReaping(pid: pid_t) -> Bool {
-        processTableEntry(pid: pid)?.hasExited ?? false
+        kernelRecord(pid: pid)?.hasExited ?? false
     }
 
-    /// One read of the process table, shared so a second reader cannot drift
-    /// into different privilege or liveness behavior.
-    private static func processTableEntry(
-        pid: pid_t
-    ) -> (startSeconds: Int64, startMicroseconds: Int64, parentPID: pid_t, hasExited: Bool)? {
+    /// What the kernel keeps of one process: birth, parent and liveness.
+    struct KernelRecord: Equatable {
+        let startSeconds: Int64
+        let startMicroseconds: Int64
+        let parentPID: pid_t
+        let hasExited: Bool
+    }
+
+    /// One read, shared so a second reader cannot drift into different
+    /// privilege or liveness behavior (red stub, lot-03 repos-processeur).
+    static func kernelRecord(pid: pid_t) -> KernelRecord? {
+        kernelRecord(pid: pid, directRecord: directKernelRecord, processTable: processTableKernelRecord)
+    }
+
+    static func kernelRecord(
+        pid: pid_t,
+        directRecord: (pid_t) -> KernelRecord?,
+        processTable: (pid_t) -> KernelRecord?
+    ) -> KernelRecord? {
+        processTable(pid)
+    }
+
+    static func directKernelRecord(_ pid: pid_t) -> KernelRecord? {
+        nil
+    }
+
+    /// The process table entry, found by walking every process on the Mac.
+    static func processTableKernelRecord(_ pid: pid_t) -> KernelRecord? {
         guard pid > 0 else { return nil }
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         var info = kinfo_proc()
@@ -81,11 +104,11 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
             return nil
         }
         let started = info.kp_proc.p_un.__p_starttime
-        return (
-            Int64(started.tv_sec),
-            Int64(started.tv_usec),
-            pid_t(info.kp_eproc.e_ppid),
-            info.kp_proc.p_stat == Int8(SZOMB)
+        return KernelRecord(
+            startSeconds: Int64(started.tv_sec),
+            startMicroseconds: Int64(started.tv_usec),
+            parentPID: pid_t(info.kp_eproc.e_ppid),
+            hasExited: info.kp_proc.p_stat == Int8(SZOMB)
         )
     }
 }
