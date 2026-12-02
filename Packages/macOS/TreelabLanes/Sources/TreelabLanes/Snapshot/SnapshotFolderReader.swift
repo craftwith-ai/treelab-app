@@ -45,7 +45,7 @@ public struct SnapshotFolderReader: Sendable {
         var met: Set<String> = []
         let versionText: String
         do {
-            versionText = try remembered(folder.appendingPathComponent("version"), within: folder, &met) { $0 }
+            versionText = try remembered(folder.appendingPathComponent("version", isDirectory: false), within: folder, &met) { $0 }
         } catch let refusal as SnapshotFileRefusal {
             if refusal == .missing { throw LanesProblem.unknownLabVersion("") }
             throw LanesProblem.refusedFile(path: "version", reason: refusal)
@@ -54,15 +54,15 @@ public struct SnapshotFolderReader: Sendable {
         var projects: [ProjectRecord] = []
         var lanes: [LaneRecord] = []
         var refused: [String: SnapshotFileRefusal] = [:]
-        let projectsFolder = folder.appendingPathComponent("projects")
+        let projectsFolder = folder.appendingPathComponent("projects", isDirectory: true)
         for name in entries(of: projectsFolder) {
-            let projectFolder = projectsFolder.appendingPathComponent(name)
-            if let project = readBlock(projectFolder.appendingPathComponent("project"), &refused, &met).flatMap(ProjectRecord.init(block:)),
+            let projectFolder = projectsFolder.appendingPathComponent(name, isDirectory: true)
+            if let project = readBlock(projectFolder.appendingPathComponent("project", isDirectory: false), &refused, &met).flatMap(ProjectRecord.init(block:)),
                project.project == name {
                 projects.append(project)
-                let lanesFolder = projectFolder.appendingPathComponent("lanes")
+                let lanesFolder = projectFolder.appendingPathComponent("lanes", isDirectory: true)
                 for laneName in entries(of: lanesFolder) {
-                    guard var lane = readBlock(lanesFolder.appendingPathComponent(laneName), &refused, &met).flatMap(LaneRecord.init(block:)),
+                    guard var lane = readBlock(lanesFolder.appendingPathComponent(laneName, isDirectory: false), &refused, &met).flatMap(LaneRecord.init(block:)),
                           lane.project == name, lane.lane == laneName else { continue }
                     enrich(&lane, root: project.root, &met)
                     lanes.append(lane)
@@ -110,18 +110,21 @@ public struct SnapshotFolderReader: Sendable {
     }
 
     /// Reads `permanent=` from the lane's `.lab/meta` and the date of its `.lab/waits-for`,
-    /// only when they sit in the lane's own folder under the project's root.
+    /// only when they sit in the lane's own folder under the project's root. The paths are built
+    /// and compared on text: a file URL made from a path without saying whether it is a folder
+    /// asks the disk, several times per lane on every read (lot-03 repos-processeur).
     private func enrich(_ lane: inout LaneRecord, root: String, _ met: inout Set<String>) {
         guard root.hasPrefix("/") else { return }
-        let labFolder = URL(fileURLWithPath: root).appendingPathComponent(".worktrees/\(lane.lane)/.lab")
-        if let meta = lane.metaPath, URL(fileURLWithPath: meta).standardizedFileURL == labFolder.appendingPathComponent("meta").standardizedFileURL,
-           let permanent = try? remembered(URL(fileURLWithPath: meta), within: labFolder, &met, parse: {
+        let labPath = SnapshotFileGate.lexical(root + "/.worktrees/" + lane.lane + "/.lab")
+        let labFolder = URL(fileURLWithPath: labPath, isDirectory: true)
+        if let meta = lane.metaPath, meta.hasPrefix("/"), SnapshotFileGate.lexical(meta) == labPath + "/meta",
+           let permanent = try? remembered(URL(fileURLWithPath: meta, isDirectory: false), within: labFolder, &met, parse: {
                $0.split(separator: "\n").contains("permanent=yes")
            }) {
             lane.permanent = permanent
         }
-        if let waits = lane.waitsForPath, URL(fileURLWithPath: waits).standardizedFileURL == labFolder.appendingPathComponent("waits-for").standardizedFileURL {
-            lane.waitingSince = waitingDate(URL(fileURLWithPath: waits), within: labFolder, &met)
+        if let waits = lane.waitsForPath, waits.hasPrefix("/"), SnapshotFileGate.lexical(waits) == labPath + "/waits-for" {
+            lane.waitingSince = waitingDate(URL(fileURLWithPath: waits, isDirectory: false), within: labFolder, &met)
         }
     }
 

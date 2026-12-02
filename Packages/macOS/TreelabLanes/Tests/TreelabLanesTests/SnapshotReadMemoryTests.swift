@@ -98,6 +98,20 @@ struct SnapshotReadMemoryTests {
         #expect(throws: LanesProblem.refusedFile(path: "version", reason: .writableByOthers)) { try reader.read() }
     }
 
+    @Test("a path already in lexical form is given back as is, any other is resolved as before")
+    func lexicalShortcutAgreesWithTheResolution() {
+        for path in ["/a", "/a/b", "/r/.worktrees/web/.lab/meta", "/a/...", "/a/..b/c", "/a/b."] {
+            #expect(SnapshotFileGate.isLexical(path), "\(path)")
+            #expect(SnapshotFileGate.lexical(path) == path)
+        }
+        let resolved = ["/": "/", "a/b": "/a/b", "/a/": "/a", "//a": "/a", "/a//b": "/a/b", "/a/./b": "/a/b",
+                        "/a/../b": "/b", "/a/b/..": "/a", "/a/.": "/a", "/..": "/", "/a/b/../../..": "/"]
+        for (path, expected) in resolved {
+            #expect(!SnapshotFileGate.isLexical(path), "\(path)")
+            #expect(SnapshotFileGate.lexical(path) == expected, "\(path)")
+        }
+    }
+
     @Test("a burst of folder events gives a handful of reads, and the last change is shown")
     func burstOfEventsIsCollapsed() async throws {
         let tmp = try TemporaryFolder()

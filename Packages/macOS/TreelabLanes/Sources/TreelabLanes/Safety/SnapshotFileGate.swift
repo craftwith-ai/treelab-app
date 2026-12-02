@@ -143,10 +143,14 @@ public struct SnapshotFileGate: Sendable {
         let folderPath = lexical(folder.path)
         let filePath = lexical(file.path)
         let prefix = folderPath.hasSuffix("/") ? folderPath : folderPath + "/"
-        return filePath.hasPrefix(prefix) && filePath.count > prefix.count ? filePath : nil
+        return filePath.hasPrefix(prefix) && filePath.utf8.count > prefix.utf8.count ? filePath : nil
     }
 
-    private static func lexical(_ path: String) -> String {
+    /// `path` absolute, with `.` and `..` resolved on text alone and no empty component.
+    static func lexical(_ path: String) -> String {
+        // Every read of the folder checks each file's path: one already in that form is returned
+        // as it is, without splitting and joining it again (lot-03 repos-processeur).
+        if isLexical(path) { return path }
         var parts: [Substring] = []
         for part in path.split(separator: "/") {
             if part == "." { continue }
@@ -154,6 +158,27 @@ public struct SnapshotFileGate: Sendable {
             parts.append(part)
         }
         return "/" + parts.joined(separator: "/")
+    }
+
+    /// Whether ``lexical(_:)`` would give `path` back unchanged: it starts with `/`, does not end
+    /// with one, and no component is empty, `.` or `..`.
+    static func isLexical(_ path: String) -> Bool {
+        let slash = UInt8(ascii: "/"), dot = UInt8(ascii: ".")
+        var bytes = path.utf8.makeIterator()
+        guard bytes.next() == slash else { return false }
+        var length = 0
+        var onlyDots = true
+        while let byte = bytes.next() {
+            if byte == slash {
+                if length == 0 || (onlyDots && length <= 2) { return false }
+                length = 0
+                onlyDots = true
+            } else {
+                length += 1
+                if byte != dot { onlyDots = false }
+            }
+        }
+        return length > 0 && !(onlyDots && length <= 2)
     }
 
     private func checkFolder(_ path: String) throws {
