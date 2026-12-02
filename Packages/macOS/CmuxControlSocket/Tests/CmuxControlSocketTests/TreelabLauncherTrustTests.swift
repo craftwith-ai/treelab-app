@@ -332,6 +332,43 @@ struct TreelabLauncherTrustTests {
         ))
     }
 
+    /// What any program of the user can make: a copy of a binary signed ad hoc with the app's
+    /// identifier. The Security framework, not the requirement text, decides that it meets none of
+    /// the requirements the brand admits, while it does meet a bare identifier requirement.
+    @Test func anAdHocCopyWithTheAppIdentifierMeetsNoTreelabRequirement() throws {
+        let app = try #require(AppBranding.treelab.trustedLauncherApp)
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("adhoc-\(UUID().uuidString)")
+        try files.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? files.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent("standin")
+        try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: copy)
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--force", "--sign", "-", "--identifier", app.signingIdentifier, copy.path]
+        codesign.standardOutput = FileHandle.nullDevice
+        codesign.standardError = FileHandle.nullDevice
+        try codesign.run()
+        codesign.waitUntilExit()
+        try #require(codesign.terminationStatus == 0)
+        var staticCode: SecStaticCode?
+        try #require(SecStaticCodeCreateWithPath(copy as CFURL, SecCSFlags(), &staticCode) == errSecSuccess)
+        let code = try #require(staticCode)
+        #expect(Self.staticCode(code, satisfies: #"identifier "\#(app.signingIdentifier)""#))
+        for text in app.signingRequirements {
+            #expect(!Self.staticCode(code, satisfies: text), "an ad hoc signature meets \(text)")
+        }
+    }
+
+    private static func staticCode(_ code: SecStaticCode, satisfies text: String) -> Bool {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(text as CFString, SecCSFlags(), &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, SecCSFlags(), requirement) == errSecSuccess
+    }
+
     private static func signingIdentifier(of processID: pid_t) -> String? {
         let attributes = [kSecGuestAttributePid: NSNumber(value: processID)] as CFDictionary
         var code: SecCode?
