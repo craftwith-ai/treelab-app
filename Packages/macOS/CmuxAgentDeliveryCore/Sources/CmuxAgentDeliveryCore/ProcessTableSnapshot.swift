@@ -111,13 +111,6 @@ public struct ProcessTableSnapshot: Sendable {
     public func entry(_ pid: Int32) -> ProcessTableEntry? { entries[pid] }
 
     public func birth(of pid: Int32) -> ProcessBirth? { entries[pid]?.birth }
-
-    /// Whether `pid` was, when the table was read, the process born at `birth`. Read after a
-    /// process's data, a match proves the data came from that process: a PID and birth time
-    /// never name two processes.
-    public func isSame(pid: Int32, birth: ProcessBirth) -> Bool {
-        pid > 0 && entries[pid]?.birth == birth
-    }
 }
 
 /// Reads the process table at most once, on first need, for one census pass.
@@ -150,5 +143,16 @@ public final class ProcessTableLookup {
         }
         if let snapshot { return snapshot.entry(pid) }
         return readOne(pid)
+    }
+
+    /// Of these processes, read while the system hid their record from a direct lookup, those
+    /// still the same process: same PID and birth in the table read now, after their data, which
+    /// proves the data came from them (a PID and birth time never name two processes). A PID
+    /// reused or gone during the census is left out, as a failed identity check would.
+    public func confirmed(_ keys: [CmuxTopProcessScopeCacheKey]) -> Set<CmuxTopProcessScopeCacheKey> {
+        Set(keys.filter { key in
+            guard key.pid > 0, let pid = Int32(exactly: key.pid), let birth = entry(pid)?.birth else { return false }
+            return birth == ProcessBirth(seconds: key.startSeconds, microseconds: key.startMicroseconds)
+        })
     }
 }

@@ -78,13 +78,7 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
     /// Read after the hidden processes' data: a PID and birth time still in the table prove the
     /// data came from that process. An unreadable table falls back to a walk per process.
     func confirmHidden(_ keys: [CmuxTopProcessScopeCacheKey]) -> Set<CmuxTopProcessScopeCacheKey> {
-        guard !keys.isEmpty else { return [] }
-        let table = ProcessTableLookup()
-        return Set(keys.filter { key in
-            guard key.pid > 0, key.pid <= Int(Int32.max),
-                  let birth = table.entry(Int32(key.pid))?.birth else { return false }
-            return birth.seconds == key.startSeconds && birth.microseconds == key.startMicroseconds
-        })
+        keys.isEmpty ? [] : ProcessTableLookup().confirmed(keys)
     }
     func processHasExited(pid: Int) -> Bool {
         guard pid > 0, pid <= Int(Int32.max) else { return false }
