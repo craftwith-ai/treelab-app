@@ -1,3 +1,4 @@
+import CmuxCore
 import Foundation
 
 extension CmuxTopProcessSampler {
@@ -35,7 +36,14 @@ extension CmuxTopProcessSampler {
             let name = missing.contains(.details)
                 ? reader.processName(pid: pid, fallback: process.name) : process.name
             let path = missing.contains(.details) ? reader.processPath(pid: pid) : process.path
-            let scope = missing.contains(.scope) ? reader.scope(for: pid, key: key) : nil
+            // The scope memory trusts a remembered scope only while the executable is unchanged:
+            // the path is read in this pass, before the scope, so an exec since then is seen.
+            let scope: CmuxTopProcessScope? = if missing.contains(.scope) {
+                reader.scope(
+                    for: pid, key: key,
+                    executablePath: missing.contains(.details) ? path : reader.processPath(pid: pid)
+                )
+            } else { nil }
             guard !readsIdentitySensitiveData || reader.matches(pid: pid, key: key) else {
                 if !reader.processHasExited(pid: pid) { missingCount += 1 }
                 continue
@@ -52,6 +60,9 @@ extension CmuxTopProcessSampler {
                 residentBytes: resources.residentBytes, residentMemorySource: resources.residentMemorySource,
                 virtualBytes: resources.virtualBytes, threadCount: resources.threadCount
             ))
+        }
+        if missing.contains(.scope) {
+            reader.retainScopes(for: Set(capture.listing.processes.map { CmuxTopProcessSnapshot.scopeCacheKey(from: $0) }))
         }
         let combined = capture.fields.union(missing)
         let snapshot = CmuxTopProcessSnapshot(

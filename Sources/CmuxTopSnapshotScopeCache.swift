@@ -11,16 +11,19 @@ enum CmuxTopProcessScopeProbeResult: Equatable {
     case unavailable
 }
 
-extension CmuxTopProcessSnapshot {
-    static func scopeCacheKey(from kinfo: kinfo_proc) -> CmuxTopProcessScopeCacheKey {
-        let startTime = kinfo.kp_proc.p_un.__p_starttime
-        return CmuxTopProcessScopeCacheKey(
-            pid: Int(kinfo.kp_proc.p_pid),
-            startSeconds: Int(startTime.tv_sec),
-            startMicroseconds: Int(startTime.tv_usec)
-        )
-    }
+// The same probe, telling a completed read from a denied one. Only a completed read
+// describes the process for as long as it runs its executable; a denial may be
+// transient (exec in progress), so it is never remembered across censuses.
+enum CmuxTopProcessScopeRead: Equatable {
+    /// Arguments and environment were read from the still-identified process.
+    case read(CmuxTopProcessScope?)
+    /// The system refused the read while the process was still the identified one.
+    case denied
+    /// The process exited or its PID was reused during the read.
+    case raced
+}
 
+extension CmuxTopProcessSnapshot {
     static func scopeCacheKey(from bsdInfo: proc_bsdinfo) -> CmuxTopProcessScopeCacheKey {
         CmuxTopProcessScopeCacheKey(
             pid: Int(bsdInfo.pbi_pid),
@@ -38,14 +41,26 @@ extension CmuxTopProcessSnapshot {
         for pid: Int,
         expectedCacheKey: CmuxTopProcessScopeCacheKey
     ) -> CmuxTopProcessScopeProbeResult {
-        guard pid > 0, pid <= Int(Int32.max) else { return .unavailable }
+        switch cmuxScopeRead(for: pid, expectedCacheKey: expectedCacheKey) {
+        case .read(let scope): .resolved(scope)
+        // Denied while still alive: a readable listing with unavailable scope.
+        case .denied: .resolved(nil)
+        case .raced: .unavailable
+        }
+    }
+
+    static func cmuxScopeRead(
+        for pid: Int,
+        expectedCacheKey: CmuxTopProcessScopeCacheKey
+    ) -> CmuxTopProcessScopeRead {
+        guard pid > 0, pid <= Int(Int32.max) else { return .raced }
 
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, Int32(pid)]
         var size: size_t = 0
         guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0,
               size > MemoryLayout<Int32>.size else {
-            // Sizing failed: permanent denial if still alive, else exit race.
-            return processMatchesKey(pid, expectedCacheKey) ? .resolved(nil) : .unavailable
+            // Sizing failed: denial if still alive, else exit race.
+            return processMatchesKey(pid, expectedCacheKey) ? .denied : .raced
         }
 
         var buffer = [UInt8](repeating: 0, count: size)
@@ -53,22 +68,27 @@ extension CmuxTopProcessSnapshot {
             sysctl(&mib, u_int(mib.count), rawBuffer.baseAddress, &size, nil, 0) == 0
         }
         guard success else {
-            return processMatchesKey(pid, expectedCacheKey) ? .resolved(nil) : .unavailable
+            return processMatchesKey(pid, expectedCacheKey) ? .denied : .raced
         }
         guard processMatchesKey(pid, expectedCacheKey) else {
-            return .unavailable
+            return .raced
         }
 
-        return .resolved(cmuxScope(fromKernProcArgs: Array(buffer.prefix(Int(size)))))
+        return .read(cmuxScope(fromKernProcArgs: Array(buffer.prefix(Int(size)))))
     }
 
-    // True when `pid` is still the same process (same start time) as the key.
+    // True when `pid` is still the same process (same start time) as the key. A census asks this
+    // several times per process: this user's processes are looked up directly, and only another
+    // user's process costs a walk of the kernel's process table (`ProcessBirthReader`).
     static func processMatchesKey(
         _ pid: Int,
         _ expectedCacheKey: CmuxTopProcessScopeCacheKey
     ) -> Bool {
-        guard let process = kinfoProc(for: pid) else { return false }
-        return scopeCacheKey(from: process) == expectedCacheKey
+        guard pid > 0, pid <= Int(Int32.max),
+              let birth = ProcessBirthReader.birth(of: Int32(pid)) else { return false }
+        return CmuxTopProcessScopeCacheKey(
+            pid: pid, startSeconds: birth.seconds, startMicroseconds: birth.microseconds
+        ) == expectedCacheKey
     }
 
     static func cmuxScope(fromKernProcArgs bytes: [UInt8]) -> CmuxTopProcessScope? {
@@ -79,6 +99,11 @@ extension CmuxTopProcessSnapshot {
     }
 
     static func cmuxScope(arguments: [String], environment: [String: String]) -> CmuxTopProcessScope? {
+        // A process marked by another cmux-based app (the user's cmux beside Treelab) names
+        // that app's workspaces: it is not ours to attribute, nor to match against agent rules.
+        guard !CmuxProcessAppOwnership.belongsToAnotherApp(
+            environment: environment, ownBundleIdentifier: ownBundleIdentifier
+        ) else { return nil }
         if let environmentScope = cmuxScopeFromEnvironment(environment) {
             return environmentScope
         }
@@ -87,6 +112,9 @@ extension CmuxTopProcessSnapshot {
         }
         return nil
     }
+
+    /// The identifier this app writes as `CMUX_BUNDLE_ID` into its terminals.
+    private static let ownBundleIdentifier = Bundle.main.bundleIdentifier
 
     private static func cmuxScopeFromEnvironment(_ environment: [String: String]) -> CmuxTopProcessScope? {
         let workspaceID = uuidValue(in: environment, keys: ["CMUX_WORKSPACE_ID", "CMUX_TAB_ID"])
@@ -159,21 +187,6 @@ extension CmuxTopProcessSnapshot {
             return uuid
         }
         return nil
-    }
-
-    private static func kinfoProc(for pid: Int) -> kinfo_proc? {
-        guard pid > 0, pid <= Int(Int32.max) else { return nil }
-
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, Int32(pid)]
-        var process = kinfo_proc()
-        var length = MemoryLayout<kinfo_proc>.stride
-        let result = sysctl(&mib, u_int(mib.count), &process, &length, nil, 0)
-        guard result == 0,
-              length >= MemoryLayout<kinfo_proc>.stride,
-              process.kp_proc.p_pid == pid_t(pid) else {
-            return nil
-        }
-        return process
     }
 }
 

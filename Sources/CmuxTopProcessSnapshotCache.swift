@@ -1,12 +1,15 @@
+import CmuxCore
 import CmuxFoundation
 import Foundation
 
 extension CmuxTopProcessSnapshot {
     /// Builds the app-scoped process census authority at the composition root.
     static func makeProcessSnapshotService() -> ProcessSnapshotService<CmuxTopProcessCapture, CmuxTopProcessFields> {
-        ProcessSnapshotService(
-            capture: { try CmuxTopProcessSampler().capture() },
-            enrich: { try CmuxTopProcessSampler().enrich($0, fields: $1) }
+        // One scope memory per service: each census reads only processes it has not seen.
+        let reader = CmuxTopProcessReader(scopeMemo: CmuxTopProcessScopeMemo())
+        return ProcessSnapshotService(
+            capture: { try CmuxTopProcessSampler(reader: reader).capture() },
+            enrich: { try CmuxTopProcessSampler(reader: reader).enrich($0, fields: $1) }
         )
     }
 
