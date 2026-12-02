@@ -175,8 +175,7 @@ public struct AppBranding: Equatable, Sendable {
         // Treelab's private app (engine contract v1, access addendum of 2026-12-01).
         trustedLauncherApp: TrustedLauncherApp(
             signingIdentifier: "dev.treelab.app",
-            teamIdentifier: "G7Z5T23RVC",
-            acceptsAdHocSignature: true
+            teamIdentifier: "G7Z5T23RVC"
         ),
         helpSite: .treelab,
         // Beside its socket, never in the user's cmux folder (lane dossier-cmuxterm, 2026-12-01).

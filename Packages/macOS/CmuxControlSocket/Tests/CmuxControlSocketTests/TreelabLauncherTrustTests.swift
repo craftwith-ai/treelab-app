@@ -268,16 +268,6 @@ struct TreelabLauncherTrustTests {
         }
     }
 
-    @Test func withoutAdHocOnlyTheTeamRequirementRemains() {
-        let app = TrustedLauncherApp(
-            signingIdentifier: "dev.treelab.app",
-            teamIdentifier: "G7Z5T23RVC",
-            acceptsAdHocSignature: false
-        )
-        #expect(app.signingRequirements.count == 1)
-        #expect(app.signingRequirements.first?.contains("certificate leaf[subject.OU] = \"G7Z5T23RVC\"") == true)
-    }
-
     @Test func anIdentifierThatCouldAddAClauseYieldsNoRequirement() {
         for (identifier, team) in [
             (#"dev.treelab.app" or anchor apple"#, "G7Z5T23RVC"),
@@ -286,11 +276,7 @@ struct TreelabLauncherTrustTests {
             ("dev.treelab.app", ""),
             ("dév.treelab.app", "G7Z5T23RVC"),
         ] {
-            let app = TrustedLauncherApp(
-                signingIdentifier: identifier,
-                teamIdentifier: team,
-                acceptsAdHocSignature: true
-            )
+            let app = TrustedLauncherApp(signingIdentifier: identifier, teamIdentifier: team)
             #expect(app.signingRequirements.isEmpty)
         }
     }
