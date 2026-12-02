@@ -10,8 +10,11 @@ public enum SocketAcceptedPeer {
     ///
     /// The launch time is read again before and after the ancestry walk and must equal the one
     /// read at accept both times, so a PID reused before or during the walk is refused. A launch
-    /// time unreadable at accept and at both reads (a root peer, `sudo cmux` in one of the app's
-    /// terminals) leaves the verdict to the ancestry walk; one readable at a single read refuses.
+    /// time unreadable at accept and at both reads leaves the verdict to the ancestry walk only for
+    /// a peer of another user (a root peer, `sudo cmux` in one of the app's terminals); one readable
+    /// at a single read refuses. A live peer of the app's user always has a readable launch time,
+    /// so one unreadable at accept was already gone and is refused before any read: a root process
+    /// that later takes its PID (the `login` of one of the app's terminals) must not pass as it.
     ///
     /// - Parameters:
     ///   - peerProcessID: The PID read at accept.
@@ -26,6 +29,7 @@ public enum SocketAcceptedPeer {
         peerHasSameUID: Bool,
         isDescendant: (pid_t) -> Bool
     ) -> Bool {
+        if acceptedStartTime == nil && peerHasSameUID { return false }
         guard currentStartTime(peerProcessID) == acceptedStartTime,
               isDescendant(peerProcessID) else { return false }
         // The walk read the PID again: it must still be the process that connected.
