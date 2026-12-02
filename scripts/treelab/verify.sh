@@ -20,6 +20,8 @@
 #
 # The idle CPU measure's offline test (lane repos-processeur), so a change to idle-cpu.sh or its probes that
 # breaks the arithmetic, the cause ranking or a refusal turns this red without launching Treelab.
+# Then the offline test of idle-budget.sh, the delivery check that runs the three idle cases on one build, so a change
+# that lets an over, invalid or refused case pass as green turns this red (it runs a fake idle-cpu.sh, never Treelab).
 #
 # The entitlement and network-host guards and their tests (lane audit-moteur), so a merge that changes
 # the macOS entitlements Treelab signs with, or names a new host in the shipped code, turns this red
@@ -48,6 +50,7 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/check-exigence.sh"
   "bash scripts/treelab/test-check-exigence.sh"
   "bash scripts/treelab/test-idle-cpu.sh"
+  "bash scripts/treelab/test-idle-budget.sh"
   "python3 scripts/treelab/check-entitlements.py"
   "python3 scripts/treelab/test-check-entitlements.py"
   "python3 scripts/treelab/check-hosts.py"
