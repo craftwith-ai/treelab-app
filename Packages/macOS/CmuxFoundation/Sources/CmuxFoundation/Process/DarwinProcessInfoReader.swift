@@ -3,14 +3,20 @@ import Darwin
 /// Reads detailed topology, falling back to public kernel identity when libproc denies it.
 struct DarwinProcessInfoReader {
     func readBSDInfo(_ pid: pid_t) -> proc_bsdinfo? {
-        var info = proc_bsdinfo()
-        let size = MemoryLayout<proc_bsdinfo>.stride
-        if proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size)) == size { return info }
+        if let info = directBSDInfo(pid) { return info }
         // libproc denies detailed records for other users, even though the
         // public process topology is readable. Keep those parent edges so an
         // unrelated protected process does not disable descendant accounting.
         // Its memory remains unavailable unless the resource APIs can read it.
         return fallbackBSDInfo(pid)
+    }
+    /// libproc's detailed record, found by PID without walking the process table; `nil` for
+    /// another user's process, a zombie, or a PID that no longer exists.
+    func directBSDInfo(_ pid: pid_t) -> proc_bsdinfo? {
+        var info = proc_bsdinfo()
+        let size = MemoryLayout<proc_bsdinfo>.stride
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(size)) == size else { return nil }
+        return info
     }
     /// Whether no process with this PID exists anymore. A PID that exited
     /// after it was listed holds nothing, so it is absent rather than unreadable.

@@ -42,12 +42,14 @@ struct KernelPortProcessTable: PortProcessTableReading {
     /// - Parameters:
     ///   - listProcesses: Captures one process listing. Defaults to
     ///     ``DarwinProcessEnumerator``, which reads every process the caller
-    ///     can see, including other users' through its public `sysctl` fallback.
+    ///     can see, including other users' from one read of the process table
+    ///     per listing rather than one table walk each (lot-03 repos-processeur).
     ///   - terminalDevice: Resolves a canonical terminal name such as `ttys001`
     ///     to its device number. Defaults to a `stat` of `/dev/<name>`.
     init(
         listProcesses: @escaping @Sendable () -> DarwinProcessListing = {
-            DarwinProcessEnumerator().capture()
+            let table = ProcessTableLookup()
+            return DarwinProcessEnumerator(hiddenRecord: { table.entry($0)?.bsdInfo }).capture()
         },
         terminalDevice: @escaping @Sendable (String) -> PortTerminalDeviceLookup = {
             KernelPortProcessTable.resolveTerminalDevice(named: $0)

@@ -55,7 +55,10 @@ struct CmuxTopProcessSampler: Sendable {
         }
         let sampledAtNanoseconds = CmuxTopProcessSnapshot.cpuSampleClockNanoseconds()
         var currentCPUSamples: [CmuxTopProcessScopeCacheKey: CmuxTopProcessCPUSample] = [:]
-        var processRecords: [(info: CmuxTopProcessInfo, cpuSampleKey: CmuxTopProcessScopeCacheKey?)] = []
+        var processRecords: [(
+            info: CmuxTopProcessInfo, cpuSampleKey: CmuxTopProcessScopeCacheKey?,
+            awaitingConfirmation: CmuxTopProcessScopeCacheKey?
+        )] = []
         processRecords.reserveCapacity(sampledProcesses.count)
         for process in sampledProcesses {
             guard !Task.isCancelled else { break }
@@ -67,6 +70,15 @@ struct CmuxTopProcessSampler: Sendable {
                 continue
             }
             processRecords.append(processRecord)
+        }
+        // Processes only the process table can identify (other users, zombies): one table read,
+        // after every resource read, keeps those still the same process.
+        let awaiting = processRecords.compactMap(\.awaitingConfirmation)
+        if !awaiting.isEmpty {
+            let confirmed = reader.confirmHidden(awaiting)
+            processRecords.removeAll { record in
+                record.awaitingConfirmation.map { !confirmed.contains($0) } ?? false
+            }
         }
         guard includeResources else { return processRecords.map(\.info) }
         let cpuPercentages = CmuxTopProcessSnapshot.cpuPercentages(
@@ -87,7 +99,10 @@ struct CmuxTopProcessSampler: Sendable {
         from bsdInfo: proc_bsdinfo, includeResources: Bool,
         sampledAtNanoseconds: UInt64,
         currentCPUSamples: inout [CmuxTopProcessScopeCacheKey: CmuxTopProcessCPUSample]
-    ) -> (info: CmuxTopProcessInfo, cpuSampleKey: CmuxTopProcessScopeCacheKey?)? {
+    ) -> (
+        info: CmuxTopProcessInfo, cpuSampleKey: CmuxTopProcessScopeCacheKey?,
+        awaitingConfirmation: CmuxTopProcessScopeCacheKey?
+    )? {
         let pid = Int(bsdInfo.pbi_pid)
         guard pid > 0 else { return nil }
 
@@ -134,7 +149,8 @@ struct CmuxTopProcessSampler: Sendable {
             cpuSampleKey = nil
         }
 
-        guard !includeResources || reader.matches(pid: pid, key: cacheKey) else { return nil }
+        let identity: CmuxTopProcessIdentityCheck = includeResources ? reader.identity(pid: pid, key: cacheKey) : .same
+        guard identity != .different else { return nil }
         return (CmuxTopProcessInfo(
             pid: pid,
             processIdentity: AgentPIDProcessIdentity(
@@ -157,7 +173,7 @@ struct CmuxTopProcessSampler: Sendable {
             residentMemorySource: residentMemorySource,
             virtualBytes: CmuxTopProcessSnapshot.int64Clamped(taskInfo?.pti_virtual_size ?? 0),
             threadCount: Int(taskInfo?.pti_threadnum ?? 0)
-        ), cpuSampleKey)
+        ), cpuSampleKey, identity == .hidden ? cacheKey : nil)
     }
 
 }

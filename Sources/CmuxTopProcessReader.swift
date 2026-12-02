@@ -17,7 +17,12 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
 
     init(scopeMemo: CmuxTopProcessScopeMemo? = nil) { self.scopeMemo = scopeMemo }
 
-    func enumerate() -> DarwinProcessListing { DarwinProcessEnumerator().capture() }
+    /// Processes libproc hides (other users, zombies) come from one read of the process table
+    /// for this capture, not from one walk of the whole table each.
+    func enumerate() -> DarwinProcessListing {
+        let table = ProcessTableLookup()
+        return DarwinProcessEnumerator(hiddenRecord: { table.entry($0)?.bsdInfo }).capture()
+    }
     func taskInfo(for pid: Int) -> proc_taskinfo? { CmuxTopProcessSnapshot.taskInfo(for: pid) }
     func resourceUsage(for pid: Int) -> rusage_info_v4? { CmuxTopProcessSnapshot.resourceUsage(for: pid) }
     func processName(pid: Int, fallback: String) -> String {
@@ -40,7 +45,11 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
             // The kernel refuses another user's arguments: asking would only cost a process-table
             // walk to tell the refusal from a race. Not kept, so a change of user is seen next time.
             guard Int32(exactly: pid).map(ProcessArgumentsAccess.mayRead(pid:)) ?? true else { return .transient(nil) }
-            return switch CmuxTopProcessSnapshot.cmuxScopeRead(for: pid, expectedCacheKey: key) {
+            // A failed read is not kept whether it was a refusal or a race: telling them apart
+            // would only cost an identity check, a table walk for a hidden process.
+            return switch CmuxTopProcessSnapshot.cmuxScopeRead(
+                for: pid, expectedCacheKey: key, tellingRefusalFromRace: false
+            ) {
             case .read(let value): .lasting(value)
             case .denied, .raced: .transient(nil)
             }
@@ -58,6 +67,24 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
     }
     func matches(pid: Int, key: CmuxTopProcessScopeCacheKey) -> Bool {
         CmuxTopProcessSnapshot.processMatchesKey(pid, key)
+    }
+    func identity(pid: Int, key: CmuxTopProcessScopeCacheKey) -> CmuxTopProcessIdentityCheck {
+        guard pid > 0, pid <= Int(Int32.max) else { return .different }
+        guard let birth = ProcessBirthReader.directRecordBirth(Int32(pid)) else { return .hidden }
+        return CmuxTopProcessScopeCacheKey(
+            pid: pid, startSeconds: birth.seconds, startMicroseconds: birth.microseconds
+        ) == key ? .same : .different
+    }
+    /// Read after the hidden processes' data: a PID and birth time still in the table prove the
+    /// data came from that process. An unreadable table falls back to a walk per process.
+    func confirmHidden(_ keys: [CmuxTopProcessScopeCacheKey]) -> Set<CmuxTopProcessScopeCacheKey> {
+        guard !keys.isEmpty else { return [] }
+        let table = ProcessTableLookup()
+        return Set(keys.filter { key in
+            guard key.pid > 0, key.pid <= Int(Int32.max),
+                  let birth = table.entry(Int32(key.pid))?.birth else { return false }
+            return birth.seconds == key.startSeconds && birth.microseconds == key.startMicroseconds
+        })
     }
     func processHasExited(pid: Int) -> Bool {
         guard pid > 0, pid <= Int(Int32.max) else { return false }

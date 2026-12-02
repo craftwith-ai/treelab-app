@@ -16,6 +16,9 @@ extension CmuxTopProcessSampler {
         records.reserveCapacity(capture.snapshot.processesByPID.count)
         var missingCount = capture.snapshot.enumerationMissingProcessCount
         let readsIdentitySensitiveData = missing.contains(.details) || missing.contains(.scope)
+        // Records of processes whose identity only the process table can tell (other users,
+        // zombies): checked together after every read, by one table read instead of a walk each.
+        var awaitingConfirmation: [(index: Int, key: CmuxTopProcessScopeCacheKey)] = []
         for bsd in capture.listing.processes {
             try Task.checkCancellation()
             let pid = Int(bsd.pbi_pid)
@@ -29,7 +32,8 @@ extension CmuxTopProcessSampler {
                 continue
             }
             let key = CmuxTopProcessSnapshot.scopeCacheKey(from: bsd)
-            guard !readsIdentitySensitiveData || reader.matches(pid: pid, key: key) else {
+            // Before the reads, only to skip a process already gone: the check after them is the proof.
+            guard !readsIdentitySensitiveData || reader.identity(pid: pid, key: key) != .different else {
                 if !reader.processHasExited(pid: pid) { missingCount += 1 }
                 continue
             }
@@ -44,10 +48,13 @@ extension CmuxTopProcessSampler {
                     executablePath: missing.contains(.details) ? path : reader.processPath(pid: pid)
                 )
             } else { nil }
-            guard !readsIdentitySensitiveData || reader.matches(pid: pid, key: key) else {
+            let identityAfterReads: CmuxTopProcessIdentityCheck =
+                readsIdentitySensitiveData ? reader.identity(pid: pid, key: key) : .same
+            guard identityAfterReads != .different else {
                 if !reader.processHasExited(pid: pid) { missingCount += 1 }
                 continue
             }
+            if identityAfterReads == .hidden { awaitingConfirmation.append((records.count, key)) }
             records.append(CmuxTopProcessInfo(
                 pid: pid, processIdentity: process.processIdentity,
                 parentPID: process.parentPID, name: name, path: path,
@@ -60,6 +67,19 @@ extension CmuxTopProcessSampler {
                 residentBytes: resources.residentBytes, residentMemorySource: resources.residentMemorySource,
                 virtualBytes: resources.virtualBytes, threadCount: resources.threadCount
             ))
+        }
+        if !awaitingConfirmation.isEmpty {
+            // Same PID and birth after the reads: the data came from that process. Otherwise the
+            // PID was reused or the process exited during the census, exactly as a failed check.
+            let confirmed = reader.confirmHidden(awaitingConfirmation.map(\.key))
+            var dropped = Set<Int>()
+            for (index, key) in awaitingConfirmation where !confirmed.contains(key) {
+                dropped.insert(index)
+                if !reader.processHasExited(pid: key.pid) { missingCount += 1 }
+            }
+            if !dropped.isEmpty {
+                records = records.indices.filter { !dropped.contains($0) }.map { records[$0] }
+            }
         }
         if missing.contains(.scope) {
             reader.retainScopes(for: Set(capture.listing.processes.map { CmuxTopProcessSnapshot.scopeCacheKey(from: $0) }))

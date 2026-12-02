@@ -1,4 +1,4 @@
-import Darwin
+public import Darwin
 
 /// Owns the process-enumeration dependencies for one synchronous sampling operation.
 public struct DarwinProcessEnumerator {
@@ -12,6 +12,19 @@ public struct DarwinProcessEnumerator {
         self.init(
             listPIDs: proc_listallpids,
             readProcess: reader.readBSDInfo,
+            processHasExited: reader.processHasExited
+        )
+    }
+
+    /// Creates an enumerator that takes the records libproc hides (another user's processes,
+    /// zombies) from `hiddenRecord` instead of walking the kernel's process table once for each:
+    /// a caller that reads the whole table once per capture answers them all (lot-03 repos-processeur).
+    /// - Parameter hiddenRecord: the public topology record of a PID, `nil` when it has exited.
+    public init(hiddenRecord: @escaping (pid_t) -> proc_bsdinfo?) {
+        let reader = DarwinProcessInfoReader()
+        self.init(
+            listPIDs: proc_listallpids,
+            readProcess: { pid in reader.directBSDInfo(pid) ?? hiddenRecord(pid) },
             processHasExited: reader.processHasExited
         )
     }
