@@ -88,8 +88,12 @@ extension TerminalController {
         return Self.socketClientPreauthorizationLimits
     }
 
+    /// - Parameter codeRouterHandoffRoute: the classification of `command` the caller already made
+    ///   (`CodeRouterHandoffRoute(line: command)`, Treelab: one JSON decode per line); left out, it is
+    ///   computed here, same rule.
     nonisolated func authorizedSocketCommand(
         _ command: String,
+        codeRouterHandoffRoute: CodeRouterHandoffRoute?? = nil,
         peerProcessID: pid_t?,
         peerHasSameUID: Bool,
         peerAuditToken: SocketPeerAuditToken? = nil,
@@ -100,17 +104,15 @@ extension TerminalController {
         codeRouterPeerVerifier: CodeRouterSocketPeerVerifier = .production,
         isTrustedLauncherPeer: (pid_t) -> Bool = { _ in false }
     ) -> AuthorizedSocketCommand? {
-        let potentialCodeRouterHandshake =
-            Self.isCodeRouterHandoffCommand(command)
-                || Self.isCodeRouterHandoffBeginCommand(command)
-                || Self.isCodeRouterHandoffArmCommand(command)
+        let route: CodeRouterHandoffRoute? = codeRouterHandoffRoute ?? CodeRouterHandoffRoute(line: command)
+        let potentialCodeRouterHandshake = route != nil
         guard !potentialCodeRouterHandshake
                 || command == command.trimmingCharacters(
                     in: .whitespacesAndNewlines
                 ) else {
             return nil
         }
-        if Self.isCodeRouterHandoffCommand(command) {
+        if route == .complete {
             // Completion is valid only after this connection receives a fresh
             // server challenge. Password, ancestry, inherited capability,
             // automation, and allowAll do not mint this bearer authority.
@@ -152,7 +154,7 @@ extension TerminalController {
             )
         }
 
-        if Self.isCodeRouterHandoffBeginCommand(command) {
+        if route == .begin {
             guard pendingCodeRouterHandoffChallenge == nil,
                   peerHasSameUID,
                   command.utf8.count <= 4_096,
@@ -192,7 +194,7 @@ extension TerminalController {
 
         // Arm uses proof of possession of an inherited terminal capability.
         // No password or bearer capability is written to this socket.
-        if Self.isCodeRouterHandoffArmCommand(command) {
+        if route == .arm {
             let cmuxRealUserID = getuid()
             let cmuxEffectiveUserID = geteuid()
             guard cmuxRealUserID == cmuxEffectiveUserID,
@@ -258,42 +260,25 @@ extension TerminalController {
     }
 
     nonisolated static func isCodeRouterHandoffCommand(_ command: String) -> Bool {
-        let unwrapped = SocketClientCapabilityCommand(command)?.command ?? command
         // Use the same parser as the dispatcher. In particular, the parser
         // trims the method field; a quoted `" coderouter.handoff "` must not
         // bypass the strict authorization, secret-event suppression, or final
         // response-write gate. The preauthorization reader caps raw lines at
         // 4 MiB, so this parse remains bounded before the method-specific cap.
-        guard let request = ControlRequestParser().lenientRequest(fromLine: unwrapped) else {
-            return false
-        }
-        return request.method == "coderouter.handoff.complete"
+        // Treelab: the rule lives in CodeRouterHandoffRoute (envelope unwrapped, lenient parse).
+        CodeRouterHandoffRoute(line: command) == .complete
     }
 
     nonisolated static func isCodeRouterHandoffBeginCommand(
         _ command: String
     ) -> Bool {
-        let unwrapped = SocketClientCapabilityCommand(command)?.command
-            ?? command
-        guard let request = ControlRequestParser().lenientRequest(
-            fromLine: unwrapped
-        ) else {
-            return false
-        }
-        return request.method == "coderouter.handoff.begin"
+        CodeRouterHandoffRoute(line: command) == .begin
     }
 
     nonisolated static func isCodeRouterHandoffArmCommand(
         _ command: String
     ) -> Bool {
-        let unwrapped = SocketClientCapabilityCommand(command)?.command
-            ?? command
-        guard let request = ControlRequestParser().lenientRequest(
-            fromLine: unwrapped
-        ) else {
-            return false
-        }
-        return request.method == "coderouter.handoff.arm"
+        CodeRouterHandoffRoute(line: command) == .arm
     }
 
     nonisolated static func isValidCodeRouterProtocolRequest(

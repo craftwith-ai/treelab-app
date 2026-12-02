@@ -2521,13 +2521,13 @@ class TerminalController {
         }) {
             let receivedCommand = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !receivedCommand.isEmpty else { continue }
+            // Treelab: one classification of the line answers every handoff gate below (the three
+            // checks decoded the whole JSON line again at each gate; same rule, CodeRouterHandoffRoute).
+            let receivedHandoffRoute = CodeRouterHandoffRoute(line: receivedCommand)
             // Arm, begin, and complete use an exact JSON frame. Do not let
             // Foundation trimming turn a surrounding-whitespace frame into a
             // valid proof-bearing request.
-            let isCodeRouterHandshakeRoute =
-                Self.isCodeRouterHandoffCommand(receivedCommand)
-                    || Self.isCodeRouterHandoffBeginCommand(receivedCommand)
-                    || Self.isCodeRouterHandoffArmCommand(receivedCommand)
+            let isCodeRouterHandshakeRoute = receivedHandoffRoute != nil
             guard !isCodeRouterHandshakeRoute || line == receivedCommand else {
                 _ = await writer.writeAll(Data((Self.socketClientAccessDeniedResponse + "\n").utf8))
                 return
@@ -2539,10 +2539,7 @@ class TerminalController {
                 _ = await writer.writeAll(Data((Self.socketClientAccessDeniedResponse + "\n").utf8))
                 return
             }
-            let isCodeRouterPeerCommand =
-                Self.isCodeRouterHandoffCommand(receivedCommand)
-                    || Self.isCodeRouterHandoffBeginCommand(receivedCommand)
-                    || Self.isCodeRouterHandoffArmCommand(receivedCommand)
+            let isCodeRouterPeerCommand = receivedHandoffRoute != nil
             let currentPeerAuditToken = isCodeRouterPeerCommand
                 ? transport.peerAuditToken(of: socket)
                 : peerAuditToken
@@ -2559,9 +2556,10 @@ class TerminalController {
                         && peerProcessStartTime != nil
                         && currentPeerStartTime == peerProcessStartTime),
                   pendingCodeRouterHandoffChallenge == nil
-                    || Self.isCodeRouterHandoffCommand(receivedCommand),
+                    || receivedHandoffRoute == .complete,
                   let commandAuthorization = authorizedSocketCommand(
                 receivedCommand,
+                codeRouterHandoffRoute: receivedHandoffRoute,
                 peerProcessID: pid,
                 peerHasSameUID: peerHasSameUID,
                 peerAuditToken: peerAuditToken,
@@ -2606,7 +2604,8 @@ class TerminalController {
                 await preauthorizationLimiter.release()
             }
 
-            if Self.isCodeRouterHandoffBeginCommand(trimmed) {
+            let trimmedHandoffRoute = CodeRouterHandoffRoute(line: trimmed)
+            if trimmedHandoffRoute == .begin {
                 guard let authorization = commandAuthorization.codeRouterHandoffBeginAuthorization,
                       let challenge = Self.makeCodeRouterHandoffChallenge() else {
                     _ = await writer.writeAll(Data((Self.socketClientAccessDeniedResponse + "\n").utf8))
@@ -2624,7 +2623,7 @@ class TerminalController {
                 lineReader.allowCodeRouterHandoffCompletion(timeoutMilliseconds: 2_000)
                 continue
             }
-            if Self.isCodeRouterHandoffArmCommand(trimmed) {
+            if trimmedHandoffRoute == .arm {
                 let response = processCodeRouterHandoffArmCommand(
                     trimmed,
                     socket: socket,
@@ -2635,7 +2634,7 @@ class TerminalController {
                 _ = await writer.writeAll(Data((response + "\n").utf8))
                 return
             }
-            if Self.isCodeRouterHandoffCommand(trimmed) {
+            if trimmedHandoffRoute == .complete {
                 // Keep the signed mint and final atomic authorization/write
                 // together; ordinary traffic uses the asynchronous dispatcher.
                 let result = processSocketLine(
