@@ -7,18 +7,30 @@
      never arrived or never changed the screen is counted as lost, never as fast;
   C. summarize on a frozen run folder: KEY=value per measure with its budget and verdict, rc 0 when every measure is
      within its budget, rc 1 when one is over or missing; the first launch (cold) is kept apart from the median;
+     a key never seen counts as slower than any budget; a launch whose socket only accepted a connection is named;
+     a footprint is never rounded down onto its budget;
   D. files: a file changed after the start mark is listed, one changed before is not, an excluded folder is skipped,
-     a folder that cannot be read is named instead of failing;
+     a folder that cannot be read is named instead of failing; --maxdepth 1 lists the root's own files only;
   E. refusals (rc 2, nothing on stdout, nothing moved): no app, the user's cmux, another app, a Treelab without its
      bundled CLI, a session backup left by an interrupted run (in a throwaway home);
   F. running engines read from a frozen process list: a Treelab bundle counts, the user's cmux and other apps do not;
-  G. the screen probe compiles (swiftc -typecheck);
-  H. the rusage reader is loaded once, so a tree read mixing two calls of load_rusage() works (the usage measure).
+  G. the screen probe compiles and refuses, rc 2 before doing anything, keys to a process and a launch of an app that
+     are not a Treelab;
+  H. the rusage reader is loaded once, so a tree read mixing two calls of load_rusage() works (the usage measure);
+  I. typing: the probe posts only a key that types the same character on every keyboard layout (space); the driver
+     stops the terminal's reader with text sent to the terminal, stops the run when the reader did not end, and
+     gives the probe the scrubbed environment (no CMUX_*);
+  J. the terminal reader, run in a pseudo-terminal: hides the cursor, records each byte but the stop, writes DONE;
+  K. SIGTERM and SIGHUP leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
+  L. cleanup: a process gone between two looks does not break it; the helpers it started are ended and waited for.
 Usage: python3 scripts/treelab/test-engine-perf.py   (exit 0 = all pass)
 """
 import importlib.util
 import os
 import plistlib
+import pty
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -64,6 +76,74 @@ def make_app(root, name, bundle_id, with_cli=True):
             f.write("#!/bin/sh\nexit 0\n")
         os.chmod(cli, 0o755)
     return app
+
+
+def typing_run(ep, tmp, reader_ends):
+    """A Run whose engine calls are fakes: the terminal is a function that writes what the reader would write."""
+    run = ep.Run.__new__(ep.Run)
+    run.out, run.pid, run.servers = tmp, os.getpid(), []
+    run.app = os.path.join(tmp, "missing", "Treelab.app")
+    run.env = {"PATH": "/usr/bin:/bin", "HOME": tmp}
+    run.probe = os.path.join(tmp, "fake-probe")
+    with open(run.probe, "w") as f:
+        f.write(f"#!/bin/sh\n/usr/bin/env > {tmp}/probe-env.txt\nprintf 'post\\t0\\t1000\\npost\\t1\\t2000\\n'\n")
+    os.chmod(run.probe, 0o755)
+    sent = []
+    arrivals = os.path.join(tmp, "typing-arrivals.txt")
+
+    def type_into(surface, text):
+        sent.append(text)
+        if text.startswith("python3 -I"):
+            with open(arrivals, "w") as f:
+                f.write("READY\n")
+        elif text == "q" and reader_ends:
+            with open(arrivals, "a") as f:
+                f.write("DONE\n")
+
+    run.ensure_engine = lambda: None
+    run.focused_surface = lambda: "surface-1"
+    run.type_into = type_into
+    run.front = lambda: None
+    run.wait = lambda seconds, predicate, step=0.1: predicate()
+    return run, sent
+
+
+def run_reader(source, tmp, data_steps):
+    """Runs the reader in a pseudo-terminal; each step writes bytes, then waits for the arrivals file to hold a line
+    count. Returns (arrivals text, terminal output, exit code)."""
+    script, arrivals = os.path.join(tmp, "reader.py"), os.path.join(tmp, "arrivals.txt")
+    with open(script, "w") as f:
+        f.write(source)
+    master, slave = pty.openpty()
+    proc = subprocess.Popen([sys.executable, "-I", script, arrivals], stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    screen = b""
+
+    def pump(until, seconds=5):
+        nonlocal screen
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not until():
+            ready, _, _ = select.select([master], [], [], 0.05)
+            if ready:
+                try:
+                    screen += os.read(master, 65536)
+                except OSError:
+                    break
+
+    def lines():
+        return open(arrivals).read().splitlines() if os.path.exists(arrivals) else []
+
+    pump(lambda: "READY" in lines())
+    for data, count in data_steps:
+        os.write(master, data)
+        pump(lambda: len(lines()) >= count or proc.poll() is not None)
+    pump(lambda: proc.poll() is not None)
+    if proc.poll() is None:
+        proc.kill()
+    rc = proc.wait()
+    pump(lambda: False, seconds=0.2)
+    os.close(master)
+    return "\n".join(lines()), screen, rc
 
 
 def main():
@@ -155,6 +235,39 @@ def main():
         check("D excluded folder skipped", skipped not in out.stdout, out.stdout)
         check("D unreadable folder named", f"UNREADABLE={locked}" in out.stdout, out.stdout)
         check("D files rc 0", out.returncode == 0, out.stderr)
+        flat = os.path.join(tmp, "flat")
+        os.makedirs(os.path.join(flat, "sub"))
+        top_file, deep_file = os.path.join(flat, "top.txt"), os.path.join(flat, "sub", "deep.txt")
+        for path in (top_file, deep_file):
+            with open(path, "w") as f:
+                f.write("x")
+            os.utime(path, (mark + 5, mark + 5))
+        out = run_tool(["files", "--since", str(mark), "--root", flat, "--maxdepth", "1"], home)
+        check("D maxdepth 1 lists the root's own files", top_file in out.stdout, out.stdout)
+        check("D maxdepth 1 stays out of subfolders", deep_file not in out.stdout, out.stdout)
+
+        # C2. lost keys count as slow (46 keys at 20 ms + 4 never shown: p95 over; 1 key + 49 lost: median over);
+        # a warm launch whose socket only accepted a connection is named; a footprint just over 300 MiB stays over
+        run2 = os.path.join(tmp, "run2")
+        os.makedirs(run2)
+        with open(os.path.join(run2, "launch.tsv"), "w") as f:
+            f.write("run\twindow_ms\tsocket_ms\tsocket_kind\n1\t900\t500\tpong\n2\t700\t650\tconnect\n3\t800\t600\tpong\n")
+        with open(os.path.join(run2, "typing.tsv"), "w") as f:
+            f.write("kind\tms\ninput\t2\n" + "".join("pixel\t20\n" for _ in range(46)))
+        with open(os.path.join(run2, "typing.env"), "w") as f:
+            f.write("B4_KEYS=50\nB4_INPUT_LOST=49\nB4_PIXEL_LOST=4\n")
+        memory_env = getattr(ep, "memory_env", None)
+        check("C2 memory written by one function", memory_env is not None)
+        if memory_env:
+            with open(os.path.join(run2, "memory.env"), "w") as f:
+                f.write(memory_env(300.0004, 3, 400.0, 8, "http://127.0.0.1:1/"))
+        out = run_tool(["summarize", run2], home)
+        keys = dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+        check("C2 a lost input key counts as slow", keys.get("B4_INPUT_MEDIAN_VERDICT") == "over", keys)
+        check("C2 lost pixel keys count as slow", keys.get("B4_PIXEL_P95_VERDICT") == "over", keys)
+        check("C2 pixel median of the keys seen", keys.get("B4_PIXEL_MEDIAN_VERDICT") == "within", keys)
+        check("C2 socket that only accepted a connection named", keys.get("B1_SOCKET_CONNECT_ONLY") == "1", keys)
+        check("C2 footprint never rounded down onto its budget", keys.get("B2_VERDICT") == "over", keys)
 
         # E. refusals
         apps = os.path.join(tmp, "apps")
@@ -200,10 +313,100 @@ def main():
     except Exception as error:  # the crash of the usage measure
         check("H tree read across two loads", False, f"{type(error).__name__}: {error}")
 
-    # G. the screen probe compiles
+    # I. typing. The key code of "a" types "q" on an AZERTY layout (this Mac's): the reader then quit on the first key
+    # and the other keys went to the shell. Only space is the same character on every layout.
+    with open(PROBE) as f:
+        source = f.read()
+    posted = re.findall(r"(?<!func )\bpost\(([^,)]+),", source)
+    check("I probe posts only the measured key", bool(posted) and set(posted) == {"measuredKey"}, posted)
+    check("I measured key is space", re.search(r"let measuredKey: CGKeyCode = 49\b", source) is not None)
+    with tempfile.TemporaryDirectory() as tmp:
+        run, sent = typing_run(ep, tmp, reader_ends=True)
+        os.environ["CMUX_ENGINE_PERF_TEST"] = "1"
+        try:
+            run.typing(keys=2)
+            error = None
+        except Exception as caught:
+            error = caught
+        finally:
+            del os.environ["CMUX_ENGINE_PERF_TEST"]
+        check("I typing goes on when the reader ended", error is None, repr(error))
+        check("I reader stopped by text sent after the keys", sent[-1:] == ["q"], sent)
+        probe_env = os.path.join(tmp, "probe-env.txt")
+        env_text = open(probe_env).read() if os.path.exists(probe_env) else ""
+        check("I probe gets the scrubbed environment", bool(env_text) and "CMUX_" not in env_text, env_text[:300])
+    with tempfile.TemporaryDirectory() as tmp:
+        run, sent = typing_run(ep, tmp, reader_ends=False)
+        try:
+            run.typing(keys=2)
+            error = None
+        except RuntimeError as caught:
+            error = caught
+        check("I typing stops the run when the reader still runs", error is not None and "reader" in str(error),
+              repr(error))
+
+    # J. the terminal reader in a pseudo-terminal: two spaces are two arrivals, "q" ends it with DONE
+    with tempfile.TemporaryDirectory() as tmp:
+        text, screen, rc = run_reader(ep.READER, tmp, [(b"  ", 3), (b"q", 4)])
+        arrivals = [line for line in text.splitlines() if line.isdigit()]
+        check("J each space recorded", len(arrivals) == 2, text)
+        check("J reader says DONE when it ends", text.splitlines()[-1:] == ["DONE"], text)
+        check("J reader exits 0", rc == 0, rc)
+        check("J cursor hidden while measuring", b"\x1b[?25l" in screen, screen[:120])
+
+    # K. stop signals leave through the cleanup
+    code = ("import importlib.util, os, signal, sys, time\n"
+            f"spec = importlib.util.spec_from_file_location('ep', {TOOL!r})\n"
+            "ep = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(ep)\n"
+            "ep.exit_on_signals()\n"
+            "try:\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(5)\n"
+            "finally:\n    open(sys.argv[1], 'w').write('cleaned')\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, rc in (("TERM", 143), ("HUP", 129)):
+            marker = os.path.join(tmp, f"cleaned-{name}")
+            r = subprocess.run([sys.executable, "-I", "-c", code % name, marker], capture_output=True, text=True,
+                               timeout=30)
+            check(f"K SIG{name} goes through the cleanup", r.returncode == rc and os.path.exists(marker),
+                  (r.returncode, r.stderr[-300:]))
+
+    # L. cleanup
+    run = ep.Run.__new__(ep.Run)
+    run.engine_pid = lambda: 999999             # above macOS's highest pid (99999): never a real process
+    run.cli_call = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("no socket"))
+    run.wait = lambda seconds, predicate, step=0.1: False
+    try:
+        run.stop_engine()
+        error = None
+    except Exception as caught:
+        error = caught
+    check("L stop survives a process gone between two looks", error is None, repr(error))
+    with tempfile.TemporaryDirectory() as tmp:
+        run = ep.Run.__new__(ep.Run)
+        run.out, run.restored = tmp, "yes"       # "yes": the real saved session is never looked at
+        child = subprocess.Popen(["/bin/sleep", "30"])
+        run.servers = [child]
+        run.stop_engine = lambda: None
+        run.cleanup()
+        check("L helpers ended and waited for", child.returncode is not None, child.returncode)
+        if child.returncode is None:
+            child.kill()
+            child.wait()
+
+    # G. the screen probe compiles and refuses what is not a Treelab before doing anything
     if shutil.which("xcrun"):
-        r = subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-typecheck", PROBE], capture_output=True, text=True)
-        check("G probe typechecks", r.returncode == 0, r.stderr[-800:])
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "perf-probe")
+            r = subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-o", binary, PROBE], capture_output=True,
+                               text=True)
+            check("G probe compiles", r.returncode == 0, r.stderr[-800:])
+            if r.returncode == 0:
+                r = subprocess.run([binary, "keys", str(os.getpid()), "1"], capture_output=True, text=True, timeout=30)
+                check("G probe refuses keys to a process that is not a Treelab",
+                      r.returncode == 2 and "REFUSED" in r.stderr, (r.returncode, r.stderr[-300:]))
+                missing = os.path.join(tmp, "missing", "Other.app")
+                r = subprocess.run([binary, "launch", missing, tmp, "1000"], capture_output=True, text=True, timeout=30)
+                check("G probe refuses to launch an app that is not a Treelab",
+                      r.returncode == 2 and "REFUSED" in r.stderr, (r.returncode, r.stderr[-300:]))
     else:
         check("G xcrun present", False)
 
