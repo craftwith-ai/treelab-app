@@ -29,7 +29,7 @@ extension LanesModel {
     ///   - readerPID: Treelab's process id.
     /// - Returns: a model, not started.
     public static func demo(folder: URL, readerPID: Int32) -> LanesModel {
-        let runner = DemoLabRunner(folder: folder)
+        let runner = DemoLabRunner()
         let service = LanesService(
             reader: SnapshotFolderReader(folder: folder.appendingPathComponent("app-snapshot")),
             runner: runner,

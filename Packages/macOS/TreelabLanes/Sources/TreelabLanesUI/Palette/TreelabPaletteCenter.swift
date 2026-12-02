@@ -2,8 +2,9 @@ import AppKit
 import Foundation
 public import Observation
 
-/// The palette Treelab draws with: Dorée, dark or light like the Mac. Every Treelab screen reads
-/// ``palette``; when the Mac switches between light and dark, they are redrawn at once.
+/// The palette Treelab draws with: Dorée, dark or light like the Mac. The lanes' indicators and
+/// banner read ``palette``; when the Mac switches between light and dark, they are redrawn at once
+/// (the app calls ``followMacAppearance()`` at launch).
 @MainActor
 @Observable
 public final class TreelabPaletteCenter {
