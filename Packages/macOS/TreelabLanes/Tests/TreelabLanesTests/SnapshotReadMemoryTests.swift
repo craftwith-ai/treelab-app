@@ -112,13 +112,15 @@ struct SnapshotReadMemoryTests {
         }
     }
 
-    @Test("a burst of folder events gives a handful of reads, and the last change is shown")
+    @Test("a burst of folder events inside the window gives one read, and the last change is shown")
     func burstOfEventsIsCollapsed() async throws {
         let tmp = try TemporaryFolder()
         let snap = try LanesServiceTests().fixture(tmp)
         let entries = ScriptedWatcher()
+        // A window far longer than the burst takes to emit: every event lands inside it.
         let service = LanesService(reader: SnapshotFolderReader(folder: snap), runner: RecordingLabRunner(), readerPID: 777,
-                                   files: ScriptedWatcher(), entries: entries, exits: ScriptedExits())
+                                   files: ScriptedWatcher(), entries: entries, exits: ScriptedExits(),
+                                   burstWindow: Self.burstWindow)
         await service.start()
         try await Task.sleep(for: .milliseconds(200))
         let before = await service.folderReads
@@ -127,15 +129,16 @@ struct SnapshotReadMemoryTests {
             try tmp.replaceLikeLab("snap/projects/demo/lanes/web", "PROJECT=demo\nLANE=web\nSESSION=\(session)\n")
             entries.emit(snap.appendingPathComponent("projects/demo/lanes").path)
         }
-        let seen = await eventually(5) {
+        let seen = await eventually(8) {
             var iterator = await service.states().makeAsyncIterator()
             return await iterator.next()?.snapshot.total.working == 1
         }
         #expect(seen)
         try await Task.sleep(for: .milliseconds(200))
         let reads = await service.folderReads - before
-        #expect(reads >= 1)
-        #expect(reads <= 5, "50 events gave \(reads) reads")
+        #expect(reads == 1, "50 events gave \(reads) reads")
         await service.stop()
     }
+
+    private static let burstWindow: Duration = .seconds(2)
 }

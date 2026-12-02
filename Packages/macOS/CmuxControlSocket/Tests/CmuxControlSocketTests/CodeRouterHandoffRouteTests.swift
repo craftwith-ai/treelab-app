@@ -27,8 +27,8 @@ struct CodeRouterHandoffRouteTests {
         #"{"id":"3","method":"coderouter.handoff.arm","params":{}}"#,
         // The parser trims the method: a padded method is still the handoff step.
         #"{"id":"4","method":" coderouter.handoff.complete ","params":{}}"#,
-        // JSON escapes decode to the same method.
-        #"{"id":"5","method":"coderouter.handoff.begin","params":{}}"#,
+        // JSON escapes decode to the same method (`\u002e` is a dot, `\u0062` a "b").
+        #"{"id":"5","method":"coderouter\u002ehandoff\u002e\u0062egin","params":{}}"#,
         // Surrounding whitespace on the line: the lenient parse trims it too.
         "  " + #"{"id":"6","method":"coderouter.handoff.arm","params":{}}"# + " ",
         // Capability envelope: the inner command is classified.
@@ -52,6 +52,8 @@ struct CodeRouterHandoffRouteTests {
         #expect(CodeRouterHandoffRoute(line: Self.lines[1]) == .begin)
         #expect(CodeRouterHandoffRoute(line: Self.lines[2]) == .arm)
         #expect(CodeRouterHandoffRoute(line: Self.lines[3]) == .complete)
+        #expect(Self.lines[4].contains(#"\u002e"#))
+        #expect(CodeRouterHandoffRoute(line: Self.lines[4]) == .begin)
         #expect(CodeRouterHandoffRoute(line: Self.lines[6]) == .begin)
         #expect(CodeRouterHandoffRoute(line: Self.lines[7]) == nil)
     }
