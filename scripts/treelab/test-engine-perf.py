@@ -320,6 +320,12 @@ def main():
     posted = re.findall(r"(?<!func )\bpost\(([^,)]+),", source)
     check("I probe posts only the measured key", bool(posted) and set(posted) == {"measuredKey"}, posted)
     check("I measured key is space", re.search(r"let measuredKey: CGKeyCode = 49\b", source) is not None)
+    # The probe is a command-line tool: ScreenCaptureKit aborts it when it creates the capture stream (assertion
+    # CGS_REQUIRE_INIT, seen 2026-12-02 in the first live typing run) unless it opened its window-server connection.
+    keys_body = source[source.find("func keys("):]
+    keys_body = keys_body[:keys_body.find("\n}\n")]
+    connect, stream = keys_body.find("CGMainDisplayID()"), keys_body.find("SCStream(")
+    check("I probe connects to the window server before its capture stream", 0 <= connect < stream, (connect, stream))
     with tempfile.TemporaryDirectory() as tmp:
         run, sent = typing_run(ep, tmp, reader_ends=True)
         os.environ["CMUX_ENGINE_PERF_TEST"] = "1"
