@@ -256,11 +256,17 @@ def uptime_ns():
     return time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
 
 
+_RUSAGE = None
+
+
 def load_rusage():
-    spec = importlib.util.spec_from_file_location("idle_rusage", RUSAGE_SRC)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """probe/idle-rusage.py, loaded once: its ctypes types must be those its functions were declared with."""
+    global _RUSAGE
+    if _RUSAGE is None:
+        spec = importlib.util.spec_from_file_location("idle_rusage", RUSAGE_SRC)
+        _RUSAGE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_RUSAGE)
+    return _RUSAGE
 
 
 class Run:
