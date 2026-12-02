@@ -119,7 +119,7 @@ ghostty_string_s ghostty_surface_render_grid_json_v2(
     bool anchor_active);
 void ghostty_surface_set_content_scale(void);
 void ghostty_surface_set_display_id(void);
-void ghostty_surface_set_focus(void);
+void ghostty_surface_set_focus(void *surface, bool focused);
 void ghostty_surface_set_occlusion(void *surface, bool visible);
 bool ghostty_surface_set_renderer_realized(void *surface, bool realized);
 bool ghostty_surface_rebuild_renderer(void *surface);
@@ -152,6 +152,8 @@ bool cmux_test_ghostty_renderer_realized_call_value(uint32_t index);
 void cmux_test_ghostty_renderer_realized_set_result(bool result);
 bool cmux_test_ghostty_renderer_release_was_occluded(void);
 bool cmux_test_ghostty_renderer_occlusion_visible(void);
+/* Last focus sent to the tracked surface: -1 none, 0 unfocused, 1 focused. */
+int32_t cmux_test_ghostty_surface_focus_last(void);
 bool cmux_test_ghostty_renderer_present(void *surface);
 bool cmux_test_ghostty_renderer_fail(void *surface, int status);
 bool cmux_test_ghostty_surface_was_updated(void *surface);
