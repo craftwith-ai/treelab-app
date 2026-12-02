@@ -39,6 +39,18 @@ public struct SnapshotFileGate: Sendable {
     /// - Returns: the content as UTF-8 text (invalid bytes replaced).
     /// - Throws: ``SnapshotFileRefusal`` naming the first failed check.
     public func read(_ file: URL, within folder: URL) throws -> String {
+        try readWithFingerprint(file, within: folder).text
+    }
+
+    /// Reads `file` after the checks, with the fingerprint of the very file read (taken on the
+    /// open descriptor before the read: a write during the read makes the next ``fingerprint(of:within:)``
+    /// differ, so a remembered read is never newer than its fingerprint says).
+    /// - Parameters:
+    ///   - file: the file to read.
+    ///   - folder: the folder it must stay inside.
+    /// - Returns: the content and its fingerprint.
+    /// - Throws: ``SnapshotFileRefusal`` naming the first failed check.
+    func readWithFingerprint(_ file: URL, within folder: URL) throws -> (text: String, fingerprint: SnapshotFileFingerprint) {
         guard let filePath = Self.inside(file, folder) else { throw SnapshotFileRefusal.outsideFolder }
         try checkFolder(Self.lexical(folder.path))
         openObserver?(filePath)
@@ -56,7 +68,7 @@ public struct SnapshotFileGate: Sendable {
             return Darwin.read(descriptor, base, buffer.count)
         }
         guard count >= 0 else { throw SnapshotFileRefusal.unreadable }
-        return String(decoding: data.prefix(count), as: UTF8.self)
+        return (String(decoding: data.prefix(count), as: UTF8.self), SnapshotFileFingerprint(info))
     }
 
     /// The modification date of `file` when it passes the same checks, without reading it.
@@ -65,6 +77,11 @@ public struct SnapshotFileGate: Sendable {
     ///   - folder: the folder it must stay inside.
     /// - Returns: its modification date, or `nil` when it is refused or missing.
     public func modificationDate(of file: URL, within folder: URL) -> Date? {
+        modificationDateWithFingerprint(of: file, within: folder)?.date
+    }
+
+    /// ``modificationDate(of:within:)`` with the fingerprint of the file checked.
+    func modificationDateWithFingerprint(of file: URL, within folder: URL) -> (date: Date, fingerprint: SnapshotFileFingerprint)? {
         guard let filePath = Self.inside(file, folder) else { return nil }
         openObserver?(filePath)
         guard let descriptor = try? Self.openInside(filePath, folder) else { return nil }
@@ -72,7 +89,20 @@ public struct SnapshotFileGate: Sendable {
         var info = stat()
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
               info.st_uid == ownerID, (info.st_mode & (S_IWGRP | S_IWOTH)) == 0 else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec))
+        return (Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)), SnapshotFileFingerprint(info))
+    }
+
+    /// The fingerprint of `file` as it stands now, without opening it: `nil` when it is outside
+    /// `folder`, missing, not a regular file (a link is not followed), or when `folder` fails its
+    /// checks. Equal to the fingerprint of an earlier accepted read, it proves the same file,
+    /// unchanged since: same device and inode (a link or another file put in its place differs),
+    /// same size, owner, mode and modification and change dates (any write, `chmod`, `chown` or
+    /// new link moves the change date).
+    func fingerprint(of file: URL, within folder: URL) -> SnapshotFileFingerprint? {
+        guard let filePath = Self.inside(file, folder), (try? checkFolder(Self.lexical(folder.path))) != nil else { return nil }
+        var info = stat()
+        guard lstat(filePath, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return nil }
+        return SnapshotFileFingerprint(info)
     }
 
     /// The file's path when it stays inside `folder`, compared on text alone (`.` and `..`
