@@ -10,14 +10,26 @@ public struct SnapshotFileGate: Sendable {
     public let ownerID: uid_t
     /// The largest file read, 256 KiB by default (lab's files are a few kilobytes).
     public let maxBytes: Int
+    /// Told the path of each file the gate is about to open (test seam; `nil` in the app).
+    let openObserver: (@Sendable (String) -> Void)?
 
     /// Creates a gate.
     /// - Parameters:
     ///   - ownerID: the expected owner, `geteuid()` by default; tests pass another one.
     ///   - maxBytes: the size ceiling.
     public init(ownerID: uid_t = geteuid(), maxBytes: Int = 256 * 1024) {
+        self.init(ownerID: ownerID, maxBytes: maxBytes, openObserver: nil)
+    }
+
+    /// Creates a gate that tells `openObserver` each file it is about to open (tests count opens).
+    /// - Parameters:
+    ///   - ownerID: the expected owner.
+    ///   - maxBytes: the size ceiling.
+    ///   - openObserver: called with the file's path before each open.
+    init(ownerID: uid_t = geteuid(), maxBytes: Int = 256 * 1024, openObserver: (@Sendable (String) -> Void)?) {
         self.ownerID = ownerID
         self.maxBytes = maxBytes
+        self.openObserver = openObserver
     }
 
     /// Reads `file` after the checks.
@@ -29,6 +41,7 @@ public struct SnapshotFileGate: Sendable {
     public func read(_ file: URL, within folder: URL) throws -> String {
         guard let filePath = Self.inside(file, folder) else { throw SnapshotFileRefusal.outsideFolder }
         try checkFolder(Self.lexical(folder.path))
+        openObserver?(filePath)
         let descriptor = try Self.openInside(filePath, folder)
         defer { close(descriptor) }
         var info = stat()
@@ -52,7 +65,9 @@ public struct SnapshotFileGate: Sendable {
     ///   - folder: the folder it must stay inside.
     /// - Returns: its modification date, or `nil` when it is refused or missing.
     public func modificationDate(of file: URL, within folder: URL) -> Date? {
-        guard let filePath = Self.inside(file, folder), let descriptor = try? Self.openInside(filePath, folder) else { return nil }
+        guard let filePath = Self.inside(file, folder) else { return nil }
+        openObserver?(filePath)
+        guard let descriptor = try? Self.openInside(filePath, folder) else { return nil }
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,

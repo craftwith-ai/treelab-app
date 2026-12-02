@@ -93,7 +93,7 @@ expect "F: the fake refuses CMUX_FOO (rc 2)" test "$fake_rc" == 2
 
 # --- A. three cases within ---------------------------------------------------------------------------------------
 budget a FAKE_PCT_hidden=1.10 FAKE_PCT_empty=1.20 FAKE_PCT_agents=1.30
-D="$(cd "$WORK/a.d" && pwd)"   # idle-budget.sh passes --out as an absolute path
+D="$(cd "$WORK/a.d" 2>/dev/null && pwd || echo "$WORK/a.d")"   # idle-budget.sh passes --out as an absolute path; absent: the checks below fail
 expect "A: rc 0" rc_is 0
 expect "A: BUDGET_RESULT=within" is BUDGET_RESULT within "$WORK/a.out"
 expect "A: cases run in the order hidden, empty, agents" test "$(ran a)" == "hidden empty agents"

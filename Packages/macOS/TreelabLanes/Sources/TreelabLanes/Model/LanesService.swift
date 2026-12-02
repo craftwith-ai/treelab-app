@@ -37,6 +37,8 @@ public actor LanesService {
     /// The last targeted refresh lab refused, shown until one succeeds.
     private var refreshProblem: LanesProblem?
     private var snapshotFolders: [String] = []
+    /// How many times the snapshot folder was read (tests check a burst of events is collapsed).
+    private(set) var folderReads = 0
 
     /// Creates the service.
     /// - Parameters:
@@ -113,6 +115,7 @@ public actor LanesService {
 
     /// Reads the folder again and publishes the result.
     public func reload() {
+        folderReads += 1
         do {
             let result = try reader.read()
             state = LanesState(

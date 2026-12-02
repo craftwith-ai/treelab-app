@@ -68,6 +68,9 @@ public struct SnapshotFolderReader: Sendable {
         return Result(labVersion: version, projects: projects, lanes: lanes, refused: refused)
     }
 
+    /// The files whose last accepted read is remembered (tests check the memory stays bounded).
+    var rememberedPaths: Set<String> { [] }
+
     private func entries(of folder: URL) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return names.filter { LabName($0) != nil }.sorted()
