@@ -3,7 +3,10 @@
 # sh.treelab.app, and a last-socket-path naming the user's cmux socket each exit 1 with a refusal before the bundled
 # CLI ever runs. Then the stand-in app's probe (probe/launcher-app.swift), built for real: it exits with its child's
 # code (127 when the program cannot start, 128+n when the child dies of signal n, 2 without arguments) and is the
-# parent of the program it runs, as the private app is the parent of the CLI.
+# parent of the program it runs, as the private app is the parent of the CLI. Then the team stand-in helper
+# (probe/team-standin.sh): bad usage and a keychain without the team's identity exit 2 before anything runs; through
+# its ad hoc test seam (no team identity needed), the command gets a stand-in signed with the app's identifier in a
+# private folder, its exit code is passed on and the folder is gone afterwards.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid), and
 # the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
 # Usage: scripts/treelab/test-app-access-check.sh   (exit 0 = all pass)
@@ -96,7 +99,7 @@ aim() { # <presence pids> <recorded pid> <engine.status pid> <expected rc> <mess
   echo "$3" >"$WORK/status-pid"
   rm -f "$WORK/engine-calls"
   local expected="$4" message="$5" label="$6" rc=0
-  PATH="$WORK/bin2:$PATH" TMPDIR="$WORK/tmp" APP_ACCESS_CHECK_PRESENCE="$WORK/presence" \
+  PATH="$WORK/bin2:$PATH" TMPDIR="$WORK/tmp" APP_ACCESS_CHECK_PRESENCE="$WORK/presence" TEAM_STANDIN_TEST_ADHOC=1 \
     bash "$SCRIPT" --app "$ENGINE_APP" "$7" >"$WORK/out" 2>&1 || rc=$?
   if [[ "$rc" == "$expected" ]]; then pass "$label: rc $rc"; else fail "$label: rc $rc, expected $expected ($(tail -2 "$WORK/out"))"; fi
   if grep -qE "$message" "$WORK/out"; then pass "$label: says '$message'"; else fail "$label: no '$message' ($(tail -2 "$WORK/out"))"; fi
@@ -138,5 +141,48 @@ else
     || fail "probe: the program's parent is $(cat "$WORK/ppid"), not the probe $probe_pid"
 fi
 
+# The team stand-in helper. Its stand-in is signed ad hoc here (TEAM_STANDIN_TEST_ADHOC=1): the engine refuses it.
+HELPER="$HERE/probe/team-standin.sh"
+helper() { # <expected rc> <expected message, regex or empty> <label> <arguments...>: output in $WORK/helper-out
+  local expected="$1" message="$2" label="$3" rc=0; shift 3
+  TMPDIR="$WORK/tmp" bash "$HELPER" "$@" >"$WORK/helper-out" 2>&1 || rc=$?
+  if [[ "$rc" == "$expected" ]]; then pass "$label: rc $rc"; else fail "$label: rc $rc, expected $expected ($(head -2 "$WORK/helper-out"))"; fi
+  if [[ -n "$message" ]]; then
+    if grep -qE "$message" "$WORK/helper-out"; then pass "$label: says '$message'"; else fail "$label: no '$message' ($(head -2 "$WORK/helper-out"))"; fi
+  fi
+}
+helper 2 "name the command" "helper without a command"
+helper 2 "outside \\[A-Za-z0-9.-\\]" "helper, identifier that could add a clause" --identifier 'dev.treelab.app" or anchor apple' -- /usr/bin/true
+helper 2 "unknown argument" "helper, unknown argument" --team X -- /usr/bin/true
+# No team identity: an empty keychain, then one whose only Apple Development identity is not the team's certificate.
+printf '     0 valid identities found\n' >"$WORK/no-identities"
+printf '  1) %s "Apple Development: Nobody (AAAAAAAAAA)"\n     1 valid identities found\n' \
+  "$(printf '0%.0s' {1..40})" >"$WORK/other-identity"
+for listing in no-identities other-identity; do
+  rm -f "$WORK/helper-ran"
+  TEAM_STANDIN_TEST_IDENTITIES="$WORK/$listing" helper 2 "no Apple Development identity of team G7Z5T23RVC" \
+    "helper, keychain with $listing" -- /usr/bin/touch "$WORK/helper-ran"
+  [[ ! -e "$WORK/helper-ran" ]] && pass "helper, keychain with $listing: the command never ran" \
+    || fail "helper, keychain with $listing: the command ran"
+done
+cat >"$WORK/standin-probe" <<'PROBE'
+#!/bin/bash
+folder="$(dirname "$TEAM_STANDIN_APP")"
+echo "$folder" >"$1/standin-folder"
+stat -f %Lp "$folder" >"$1/standin-mode"
+/usr/bin/codesign -dv "$TEAM_STANDIN_APP" 2>&1 | grep '^Identifier=' >"$1/standin-identifier"
+"$TEAM_STANDIN" /bin/sh -c 'exit 7'
+PROBE
+chmod +x "$WORK/standin-probe"
+TEAM_STANDIN_TEST_ADHOC=1 helper 7 "" "helper (ad hoc seam): the command's rc 7 passed on" -- "$WORK/standin-probe" "$WORK"
+[[ "$(cat "$WORK/standin-mode" 2>/dev/null)" == "700" ]] && pass "helper: the stand-in's folder is 0700" \
+  || fail "helper: the stand-in's folder is $(cat "$WORK/standin-mode" 2>/dev/null || echo missing), not 0700"
+[[ "$(cat "$WORK/standin-identifier" 2>/dev/null)" == "Identifier=dev.treelab.app" ]] \
+  && pass "helper: the stand-in is signed dev.treelab.app" \
+  || fail "helper: the stand-in is $(cat "$WORK/standin-identifier" 2>/dev/null || echo unsigned)"
+folder="$(cat "$WORK/standin-folder" 2>/dev/null || true)"
+[[ -n "$folder" && ! -e "$folder" ]] && pass "helper: the stand-in's folder is erased at exit" \
+  || fail "helper: the stand-in's folder '$folder' is still there"
+
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
-echo "PASS: app-access-check guards and stand-in probe"
+echo "PASS: app-access-check guards, stand-in probe and team stand-in helper"
