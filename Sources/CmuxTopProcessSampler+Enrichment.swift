@@ -12,13 +12,11 @@ extension CmuxTopProcessSampler {
                 from: capture.listing.processes, includeResources: true
             ).map { ($0.pid, $0) })
         } else { resourcesByPID = [:] }
-        var records: [CmuxTopProcessInfo] = []
-        records.reserveCapacity(capture.snapshot.processesByPID.count)
+        // Records of processes whose identity only the process table can tell (other users,
+        // zombies) await one table read, made after every read (CensusRecords, tested in its package).
+        var census = CensusRecords<CmuxTopProcessInfo>(capacity: capture.snapshot.processesByPID.count)
         var missingCount = capture.snapshot.enumerationMissingProcessCount
         let readsIdentitySensitiveData = missing.contains(.details) || missing.contains(.scope)
-        // Records of processes whose identity only the process table can tell (other users,
-        // zombies): checked together after every read, by one table read instead of a walk each.
-        var awaitingConfirmation: [(index: Int, key: CmuxTopProcessScopeCacheKey)] = []
         for bsd in capture.listing.processes {
             try Task.checkCancellation()
             let pid = Int(bsd.pbi_pid)
@@ -54,8 +52,7 @@ extension CmuxTopProcessSampler {
                 if !reader.processHasExited(pid: pid) { missingCount += 1 }
                 continue
             }
-            if identityAfterReads == .hidden { awaitingConfirmation.append((records.count, key)) }
-            records.append(CmuxTopProcessInfo(
+            census.append(CmuxTopProcessInfo(
                 pid: pid, processIdentity: process.processIdentity,
                 parentPID: process.parentPID, name: name, path: path,
                 ttyDevice: process.ttyDevice,
@@ -66,19 +63,14 @@ extension CmuxTopProcessSampler {
                 cpuPercent: resources.cpuPercent, memoryBytes: resources.memoryBytes, memorySource: resources.memorySource,
                 residentBytes: resources.residentBytes, residentMemorySource: resources.residentMemorySource,
                 virtualBytes: resources.virtualBytes, threadCount: resources.threadCount
-            ))
+            ), awaitingConfirmationOf: identityAfterReads == .hidden ? key : nil)
         }
-        if !awaitingConfirmation.isEmpty {
+        let awaitingKeys = census.awaitingKeys
+        if !awaitingKeys.isEmpty {
             // Same PID and birth after the reads: the data came from that process. Otherwise the
             // PID was reused or the process exited during the census, exactly as a failed check.
-            let confirmed = reader.confirmHidden(awaitingConfirmation.map(\.key))
-            var dropped = Set<Int>()
-            for (index, key) in awaitingConfirmation where !confirmed.contains(key) {
-                dropped.insert(index)
-                if !reader.processHasExited(pid: key.pid) { missingCount += 1 }
-            }
-            if !dropped.isEmpty {
-                records = records.indices.filter { !dropped.contains($0) }.map { records[$0] }
+            missingCount += census.settle(confirmed: reader.confirmHidden(awaitingKeys)) { pid in
+                reader.processHasExited(pid: pid)
             }
         }
         if missing.contains(.scope) {
@@ -86,7 +78,7 @@ extension CmuxTopProcessSampler {
         }
         let combined = capture.fields.union(missing)
         let snapshot = CmuxTopProcessSnapshot(
-            processes: records, sampledAt: capture.snapshot.sampledAt,
+            processes: census.records, sampledAt: capture.snapshot.sampledAt,
             includesProcessDetails: combined.contains(.details), includesCMUXScope: combined.contains(.scope),
             includesResources: combined.contains(.resources),
             enumerationIsComplete: capture.snapshot.enumerationIsComplete && missingCount == 0,
