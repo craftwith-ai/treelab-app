@@ -18,13 +18,15 @@ struct ProbeResponseLine {
     /// - Returns: The bytes before the first newline once it has arrived,
     ///   otherwise nil.
     mutating func append(_ block: ArraySlice<UInt8>) -> Data? {
-        bytes.append(contentsOf: block)
-        guard let newline = bytes.firstIndex(of: 0x0A) else {
-            searchedByteCount += bytes.count
+        // A newline can only be in the block just read: the bytes gathered
+        // before it were searched when they arrived.
+        guard let newline = block.firstIndex(of: 0x0A) else {
+            searchedByteCount += block.count
+            bytes.append(contentsOf: block)
             return nil
         }
-        searchedByteCount += newline - bytes.startIndex + 1
-        bytes = bytes[..<newline]
+        searchedByteCount += newline - block.startIndex + 1
+        bytes.append(contentsOf: block[..<newline])
         return bytes
     }
 }
