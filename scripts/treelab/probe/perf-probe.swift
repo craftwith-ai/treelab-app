@@ -218,6 +218,9 @@ let measuredKey: CGKeyCode = 49
 
 func keys(pid: pid_t, count: Int) async throws {
     requireTreelab(pid: pid)
+    // A command-line tool has no window-server connection yet: without this call, creating the capture stream
+    // aborts the probe (assertion CGS_REQUIRE_INIT).
+    _ = CGMainDisplayID()
     let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     let windows = content.windows.filter {
         $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width > 100
