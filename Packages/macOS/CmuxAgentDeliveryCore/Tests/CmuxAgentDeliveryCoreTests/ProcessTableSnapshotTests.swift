@@ -134,14 +134,41 @@ struct ProcessTableSnapshotTests {
         #expect(reads == 2)
     }
 
-    @Test func confirmKeepsOnlyProcessesStillTheSame() throws {
-        let table = try #require(ProcessTableSnapshot.read())
-        let own = try #require(table.birth(of: getpid()))
-        let reused = ProcessBirth(seconds: own.seconds - 1, microseconds: own.microseconds)
+    @Test func confirmedKeepsOnlyProcessesStillTheSameAfterTheirReads() throws {
+        let own = try #require(ProcessTableSnapshot.read()?.entry(getpid()))
+        var walks = 0
+        // The table read after the census's reads: the parent is no longer in it.
+        let lookup = ProcessTableLookup(
+            readTable: { ProcessTableSnapshot(entries: [own.pid: own]) },
+            readOne: { walks += 1; return ProcessTableSnapshot.walkingEntry($0) }
+        )
+        let same = Self.key(Int(own.pid), own.birth, secondsOffset: 0)
         // Same PID, another birth: the PID was reused during the census, the record is dropped.
-        #expect(table.isSame(pid: getpid(), birth: own))
-        #expect(!table.isSame(pid: getpid(), birth: reused))
-        #expect(!table.isSame(pid: 0, birth: own))
+        let reused = Self.key(Int(own.pid), own.birth, secondsOffset: -1)
+        // Absent from the table read after the data: the process exited during the census.
+        let exited = Self.key(Int(getppid()), own.birth, secondsOffset: 0)
+        let outOfRange = [Self.key(0, own.birth, secondsOffset: 0), Self.key(Int(Int32.max) + 1, own.birth, secondsOffset: 0)]
+        #expect(lookup.confirmed([same, reused, exited] + outOfRange) == [same])
+        #expect(lookup.tableReads == 1)
+        #expect(walks == 0)
+    }
+
+    @Test func confirmedFallsBackToAWalkPerProcessWhenTheTableIsUnreadable() throws {
+        let own = try #require(ProcessTableSnapshot.walkingEntry(getpid()))
+        var walks = 0
+        let lookup = ProcessTableLookup(
+            readTable: { nil },
+            readOne: { walks += 1; return ProcessTableSnapshot.walkingEntry($0) }
+        )
+        let same = Self.key(Int(own.pid), own.birth, secondsOffset: 0)
+        let reused = Self.key(Int(own.pid), own.birth, secondsOffset: -1)
+        #expect(lookup.confirmed([same, reused]) == [same])
+        #expect(walks == 2)
+        #expect(lookup.confirmed([]).isEmpty)
+    }
+
+    private static func key(_ pid: Int, _ birth: ProcessBirth, secondsOffset: Int) -> CmuxTopProcessScopeCacheKey {
+        CmuxTopProcessScopeCacheKey(pid: pid, startSeconds: birth.seconds + secondsOffset, startMicroseconds: birth.microseconds)
     }
 
     private static func name<T>(_ tuple: T) -> String {
