@@ -25,8 +25,6 @@ import CmuxSwiftRender
 import CmuxSwiftRenderUI
 import CmuxUpdater
 import CmuxUpdaterUI
-import TreelabLanes
-import TreelabLanesUI
 import ImageIO
 import Observation
 import CmuxProductAnalytics
@@ -12061,13 +12059,6 @@ struct VerticalTabsSidebar: View, Equatable {
                     onSendFeedback: onSendFeedback
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            // Treelab: the account (it opens Treelab's settings window), above the footer.
-            if isPresented, let appDelegate = AppDelegate.shared {
-                AccountBarEntry(center: appDelegate.treelabAccount)
-                    .padding(.bottom, 34)
             }
         }
         .accessibilityIdentifier("Sidebar")

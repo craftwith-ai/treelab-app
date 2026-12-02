@@ -136,6 +136,41 @@ for expected in "ginkgo:19 20 21 22 23 " "confidentialite:1 2 3 4 5 6 7 8 9 10 1
 done
 rm "$R/Sources/GinkgoSettings.swift"
 
+# The terminal kept after the six screens go (lot 04): the lanes' banner, status dots and row indicators, their Dorée
+# palette and the lanes' text keys count under no screen, so the six zeros never ask to remove them; the last
+# screens' own names (the welcome, the account entry, Privacy's keys) still count, each under its own screen.
+cat >"$R/Sources/KeptTerminal.swift" <<'SWIFT'
+struct LaneBanner: View {}
+let dots = StatusIndicators(lane: lane)
+let row = TreelabRowIndicatorsView(snapshot: snapshot)
+let glyph = StatusGlyph.waiting
+let gold = DoreePalette.dark
+let waiting = "treelab.lanes.status.waiting"
+let count = "treelab.lanes.count.working"
+let off = "treelab.lanes.status.offCounter"
+SWIFT
+cat >"$R/Sources/LastScreens.swift" <<'SWIFT'
+TreelabWelcomeView(center: center)
+AccountBarEntry(center: center)
+let title = "treelab.privacy.title"
+SWIFT
+kept_in() { # kept_in <screen>: the KeptTerminal.swift lines that --show <screen> names
+  run --show "$1"; sed -n 's#^Sources/KeptTerminal.swift:\([0-9]*\):.*#\1#p' "$WORK/out" | tr '\n' ' '
+}
+for screen in apparence file ginkgo accueil compte confidentialite; do
+  got="$(kept_in "$screen")"
+  if [[ -z "$got" ]]; then pass "the kept terminal counts under no $screen"; else fail "$screen counts kept lines: $got"; fi
+done
+for expected in "accueil:1" "compte:2" "confidentialite:3"; do
+  screen="${expected%%:*}"; run --show "$screen"
+  if grep -q "^Sources/LastScreens.swift:${expected#*:}: " "$WORK/out"; then
+    pass "the last screens' own name still counts under $screen"
+  else
+    fail "$screen misses Sources/LastScreens.swift:${expected#*:}: $(cat "$WORK/out")"
+  fi
+done
+rm "$R/Sources/KeptTerminal.swift" "$R/Sources/LastScreens.swift"
+
 run --zero apparence
 if [[ "$rc" == "1" ]]; then pass "--zero exits 1 while references remain"; else fail "--zero apparence exited $rc"; fi
 if grep -q "^ZERO=no apparence" "$WORK/out"; then pass "--zero names what is left"; else fail "no ZERO=no line: $(cat "$WORK/out")"; fi

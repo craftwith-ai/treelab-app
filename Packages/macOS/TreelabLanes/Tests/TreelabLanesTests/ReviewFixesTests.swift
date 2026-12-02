@@ -41,7 +41,7 @@ struct ReviewFixesServiceTests {
         let current = tmp.url.appendingPathComponent("current")
         try FileManager.default.createSymbolicLink(atPath: current.path, withDestinationPath: tmp.url.appendingPathComponent("releases/one").path)
         let runner = ProcessLabCommandRunner(locator: LabExecutableLocator(candidates: [current.appendingPathComponent("lab")]))
-        let command = LabCommand.ginkgoStatus
+        let command = LabCommand.snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l"))
         #expect(try await runner.run(command).standardOutput == "one\n")
         try FileManager.default.removeItem(at: current)
         try FileManager.default.createSymbolicLink(atPath: current.path, withDestinationPath: tmp.url.appendingPathComponent("releases/two").path)
@@ -152,7 +152,6 @@ struct RealLabFindingsTests {
         let runner = ProcessLabCommandRunner(executable: URL(fileURLWithPath: "/usr/bin/true"))
         #expect(runner.wait(for: .snapshot(readerPID: 1, project: nil, lane: nil)) >= .seconds(600))
         #expect(runner.wait(for: .snapshot(readerPID: 1, project: LabName("p"), lane: LabName("l"))) == .seconds(120))
-        #expect(runner.wait(for: .ginkgoStatus) == .seconds(120))
     }
 
     // The app showed 0 everywhere for the 93 s of that first snapshot: the files lab already

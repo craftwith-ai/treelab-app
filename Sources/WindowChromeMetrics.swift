@@ -1,4 +1,3 @@
-import TreelabLanesUI
 import CmuxFoundation
 import CoreGraphics
 
@@ -98,8 +97,7 @@ enum SidebarWorkspaceListMetrics {
     /// which left the first row partly transparent at rest; over a light
     /// terminal-matched backdrop that washed out the selected row's top.
     static var topScrimHeight: CGFloat { firstRowTopOffset }
-    /// Treelab: the account entry sits above the footer, so the last row can scroll above it.
-    static let bottomScrimHeight: CGFloat = homeRowTopOffset + 20 + AccountBarEntry.height
+    static let bottomScrimHeight: CGFloat = homeRowTopOffset + 20
 
     static var trailingAccessoryRightEdgeOffset: CGFloat {
         rowOuterHorizontalPadding + rowContentHorizontalPadding

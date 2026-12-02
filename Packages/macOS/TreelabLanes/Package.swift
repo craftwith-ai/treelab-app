@@ -14,7 +14,6 @@ let package = Package(
     products: [
         .library(name: "TreelabLanes", targets: ["TreelabLanes"]),
         .library(name: "TreelabLanesUI", targets: ["TreelabLanesUI"]),
-        .library(name: "TreelabAccount", targets: ["TreelabAccount"]),
     ],
     targets: [
         .target(
@@ -25,20 +24,9 @@ let package = Package(
                 .enableUpcomingFeature("InternalImportsByDefault"),
             ]
         ),
-        // The account and settings brain (account contract v1): reads `lab app account` and
-        // `lab app ginkgo`, acts through lab's commands. No interface, no network, no timer.
-        .target(
-            name: "TreelabAccount",
-            dependencies: ["TreelabLanes"],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-                .enableUpcomingFeature("ExistentialAny"),
-                .enableUpcomingFeature("InternalImportsByDefault"),
-            ]
-        ),
         .target(
             name: "TreelabLanesUI",
-            dependencies: ["TreelabLanes", "TreelabAccount"],
+            dependencies: ["TreelabLanes"],
             resources: [
                 .process("Resources"),
             ],
@@ -50,16 +38,8 @@ let package = Package(
         ),
         .testTarget(
             name: "TreelabLanesUITests",
-            dependencies: ["TreelabLanesUI", "TreelabLanes", "TreelabAccount"],
+            dependencies: ["TreelabLanesUI", "TreelabLanes"],
             exclude: ["Fixtures"],
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-                .enableUpcomingFeature("ExistentialAny"),
-            ]
-        ),
-        .testTarget(
-            name: "TreelabAccountTests",
-            dependencies: ["TreelabAccount", "TreelabLanes"],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .enableUpcomingFeature("ExistentialAny"),
