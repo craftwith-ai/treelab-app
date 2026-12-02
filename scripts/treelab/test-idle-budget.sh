@@ -9,7 +9,7 @@
 #      without its figure, an unexpected exit code (the run stops there): rc 1, BUDGET_RESULT=invalid, the case(s) to
 #      rerun named; invalid beats over;
 #   D. a refusal (rc 2) on the 2nd case: rc 2, BUDGET_RESULT=refused, the 3rd case not run;
-#   E. --cases runs a subset in the order above; an unknown, repeated or empty case list, a missing --app or --out,
+#   E. --cases runs a subset in the order above, never green (a subset within says partial, rc 1); an unknown, repeated or empty case list, a missing --app or --out,
 #      an existing --out and an unknown argument are refused (rc 2) before any case runs;
 #   F. no CMUX_* variable reaches idle-cpu.sh (the fake refuses when it sees one; checked first on the fake itself).
 # Usage: scripts/treelab/test-idle-budget.sh   (exit 0 = all pass)
@@ -163,9 +163,17 @@ expect "D: summary.env says refused" has_line "BUDGET_RESULT=refused" "$WORK/d.d
 
 # --- E. --cases and usage ------------------------------------------------------------------------------------------
 budget e1 -- --app "$APP" --out "$WORK/e1.d" --cases "agents hidden"
-expect "E: --cases: rc 0" rc_is 0
+expect "E: --cases: a subset within is not a green: rc 1" rc_is 1
+expect "E: --cases: a subset within says partial" is BUDGET_RESULT partial "$WORK/e1.out"
+expect "E: --cases: never BUDGET_RESULT=within for a subset" sh -c "! grep -q '^BUDGET_RESULT=within' '$WORK/e1.out'"
+expect "E: --cases: the case not asked is named" is BUDGET_NOT_ASKED empty "$WORK/e1.out"
 expect "E: --cases runs the subset in the order hidden, empty, agents" test "$(ran e1)" == "hidden agents"
 expect "E: --cases: BUDGET_CASES has the subset only" is BUDGET_CASES "hidden:1.50,agents:1.50" "$WORK/e1.out"
+budget e1b FAKE_PCT_agents=2.40 FAKE_RC_agents=1 FAKE_RESULT_agents=over -- --app "$APP" --out "$WORK/e1b.d" --cases "agents"
+expect "E: --cases: a subset over stays over (rc 1)" is BUDGET_RESULT over "$WORK/e1b.out"
+budget e1c -- --app "$APP" --out "$WORK/e1c.d" --cases "agents empty hidden"
+expect "E: --cases naming the three cases: rc 0" rc_is 0
+expect "E: --cases naming the three cases: within" is BUDGET_RESULT within "$WORK/e1c.out"
 
 refused() { # <name>: rc 2, no case run, no BUDGET_RESULT=within
   rc_is 2 && [[ ! -s "$WORK/$1.calls" ]] && ! grep -q '^BUDGET_RESULT=within' "$WORK/$1.out"
