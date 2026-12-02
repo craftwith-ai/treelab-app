@@ -36,12 +36,14 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
         return value
     }
     /// Reads a process's arguments once while it stays the same: exec keeps the PID and its
-    /// birth time but replaces the executable, so the path read before the scope guards the
-    /// memory. Only a completed read is kept, absence included; a denied read or an exit/reuse
+    /// birth time but replaces the executable, so the image read before the scope guards the
+    /// memory: the path read in this pass, or the executable's UUID for a program whose file is
+    /// gone. Only a completed read is kept, absence included; a denied read or an exit/reuse
     /// race is read again by the next census, so a transient failure never hides a scope.
     func scope(for pid: Int, key: CmuxTopProcessScopeCacheKey, executablePath: String?) -> CmuxTopProcessScope? {
         guard let scopeMemo else { return scope(for: pid, key: key) }
-        return scopeMemo.value(for: key, executablePath: executablePath) {
+        let image = Int32(exactly: pid).flatMap { ProcessImage.current(pid: $0, path: executablePath) }
+        return scopeMemo.value(for: key, image: image) {
             // The kernel refuses another user's arguments: asking would only cost a process-table
             // walk to tell the refusal from a race. Not kept, so a change of user is seen next time.
             guard Int32(exactly: pid).map(ProcessArgumentsAccess.mayRead(pid:)) ?? true else { return .transient(nil) }
