@@ -9,6 +9,7 @@
 #   of the app aimed at; here it is a throwaway `sleep`, which must survive. With a stand-in presence probe
 #   (HIDDEN_MODE_CHECK_PROBE) and a stand-in engine process inside the app: a running pid outside the app is refused,
 #   an app given through a symbolic link is accepted, and the kill checks the pid again (the engine changed meanwhile);
+#   the crash phase reads the session where Treelab saves it (Application Support/sh.treelab.app);
 # - agent: a workspace already open in the agent folder (Claude resumed by an earlier run) is closed before a new one
 #   is made, so a second run never types into the resumed Claude;
 # - stand-in: every phase drives the engine as the private app does, under the team's stand-in (probe/team-standin.sh
@@ -183,8 +184,10 @@ env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun clang -o "$APP/Contents/MacOS/Tre
   || { echo "FAIL: cannot build the stand-in engine" >&2; exit 1; }
 ln -s "$APP" "$WORK/Linked.app"
 BENCH_WORK="$WORK/tmp/treelab-hidden-mode-check" # the script's own folder under TMPDIR
-SESSION_DIR="$WORK/home/Library/Application Support/cmux"
-mkdir -p "$SESSION_DIR"
+# Treelab saves its session in its brand's folder (SessionSnapshotFileLocation with AppBranding: Application
+# Support/sh.treelab.app), never in upstream's Application Support/cmux, which this home also holds, empty.
+SESSION_DIR="$WORK/home/Library/Application Support/sh.treelab.app"
+mkdir -p "$SESSION_DIR" "$WORK/home/Library/Application Support/cmux"
 run_staged() { # <phase> [app] -> like run_phase, with the stand-in probe and a throwaway TMPDIR
   rc=0
   PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" TEAM_STANDIN_UNDER=1 \
@@ -235,7 +238,7 @@ printf '{"windows":[{"dirs":["%s","%s"]}]}\n' "$BENCH_WORK/crash-a" "$BENCH_WORK
 run_staged crash
 if [[ "$rc" == "1" ]] && grep -q "ok: crash: two workspaces in their folders" "$WORK/out" \
   && grep -q "refusing to kill pid $ENGINE: not the running" "$WORK/out"; then
-  pass "crash: the kill checks the pid again and refuses one no longer running the engine"
+  pass "crash: the session saved in Application Support/sh.treelab.app is read; the kill checks the pid again"
 else
   fail "crash: the kill did not check the pid again (rc $rc, $(tail -1 "$WORK/out"))"
 fi
