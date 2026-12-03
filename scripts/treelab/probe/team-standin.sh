@@ -7,8 +7,9 @@
 # requirement (codesign --verify -R) before the command runs.
 # A team-signed stand-in opens the engine's socket to whoever runs it: it lives in a private folder (mktemp -d, 0700)
 # erased when this script exits, whatever the command's outcome (QUIT included), and is never kept, committed nor filed
-# as proof. A helper killed outright (SIGKILL) cannot erase it: its folder records the helper's pid (owner), and the
-# next helper sweeps this user's stand-in folders whose owner is gone.
+# as proof. A helper killed outright (SIGKILL) cannot erase it: its folder records the helper's pid and start time
+# (owner), and the next helper sweeps this user's stand-in folders whose owner is gone, once no program of the folder
+# runs any more.
 # The command gets TEAM_STANDIN (the stand-in's executable: it runs its arguments as its child, see launcher-app.swift)
 # and TEAM_STANDIN_APP (the bundle).
 #   --under       the command runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app:
@@ -91,13 +92,19 @@ PY
   fi
 fi
 
+started() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//; s/ *$//'; }
 for left in "${TMPDIR:-/tmp}"/team-standin.*; do
   [[ -d "$left" && ! -L "$left" && -O "$left" && -f "$left/owner" ]] || continue
-  owner="$(head -1 "$left/owner")"
-  if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
-    if [[ -d "$left/yield-open.app" ]]; then "$LSREGISTER" -u "$left/yield-open.app" >/dev/null 2>&1 || true; fi
-    rm -rf "$left"
-  fi
+  owner="" since=""
+  read -r owner since <"$left/owner" 2>/dev/null || true   # another helper may sweep it meanwhile
+  [[ "$owner" =~ ^[0-9]+$ ]] || continue
+  if kill -0 "$owner" 2>/dev/null && [[ "$(started "$owner")" == "$since" ]]; then continue; fi
+  # Its stand-in still runs: erased once it ends. No `ps | grep -q` here: under pipefail, grep leaving at the first
+  # match kills ps (SIGPIPE) and the test reads false; no list of processes, no sweep.
+  running="$(ps -axo comm=)" || continue
+  if [[ "$running" == *"$left/"* ]]; then continue; fi
+  if [[ -d "$left/yield-open.app" ]]; then "$LSREGISTER" -u "$left/yield-open.app" >/dev/null 2>&1 || true; fi
+  rm -rf "$left"
 done
 
 DIR="$(mktemp -d "${TMPDIR:-/tmp}/team-standin.XXXXXX")"
@@ -112,7 +119,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 131' QUIT
 [[ "$(stat -f %Lp "$DIR")" == "700" && "$(stat -f %u "$DIR")" == "$(id -u)" ]] || fail "$DIR is not a private folder"
-echo "$$" >"$DIR/owner"
+echo "$$ $(started $$)" >"$DIR/owner"
 
 # bundle <app> <name> <source>: the bundle <app> running <source> as <name>, signed with the identifier and checked
 # against the requirement.
@@ -153,19 +160,26 @@ fi
 # Under the stand-in. Started in the background so that a stop signal sent to this script runs its trap at once (a
 # foreground child would hold it back until the end) and goes on to the stand-in, which passes it to the command; the
 # command keeps this script's standard input (a background job would get /dev/null).
+# The traps that pass a stop on are set before the stand-in starts: one that arrives before its pid is known is passed
+# on as soon as it is.
+child="" stopped="" early=""
+forward() { # <signal>
+  stopped=yes
+  if [[ -n "$child" ]]; then kill "-$1" "$child" 2>/dev/null || true; else early="$1"; fi
+}
+# shellcheck disable=SC2064 # the signal's name is meant to expand now
+for stop in INT TERM HUP; do trap "forward $stop" "$stop"; done
+trap "forward TERM" QUIT
 TEAM_STANDIN_UNDER=1 "$TEAM_STANDIN" "$@" <&0 &
 child=$!
-stopped=""
-# shellcheck disable=SC2064 # the signal and the pid are meant to expand now
-for stop in INT TERM HUP; do trap "stopped=yes; kill -$stop $child 2>/dev/null || true" "$stop"; done
-# shellcheck disable=SC2064
-trap "stopped=yes; kill -TERM $child 2>/dev/null || true" QUIT
+if [[ -n "$early" ]]; then kill "-$early" "$child" 2>/dev/null || true; fi
 wait "$child" || rc=$?
 # A trapped signal ends the wait, not the stand-in: wait again for the stand-in's own code, which bash keeps until it
-# is read, even when the stand-in already ended (127 once read: the code already in rc is the stand-in's).
+# is read, even when the stand-in already ended. Once it was read, bash 4+ answers 127 with a message (not a child, in
+# the shell's language): the code already in rc is then the stand-in's; wait prints nothing when it gives a real code.
 while [[ -n "$stopped" ]]; do
   stopped="" again=0
-  wait "$child" || again=$?
-  [[ "$again" == 127 ]] || rc="$again"
+  wait "$child" 2>"$DIR/wait.err" || again=$?
+  if [[ "$again" != 127 || ! -s "$DIR/wait.err" ]]; then rc="$again"; fi
 done
 exit "$rc"

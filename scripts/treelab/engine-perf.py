@@ -277,12 +277,19 @@ def exit_on_signals():
 def measured(body, cleanup):
     """Runs body, then cleanup, whatever body's outcome, and returns body's result. Stop signals stay blocked from the
     end of body until this process exits: one that arrives then (a run that ended on its own, or a first stop already on
-    its way out through here) never cuts the cleanup, nor starts it again."""
+    its way out through here) never cuts the cleanup, nor starts it again. One that arrived just before the block is
+    handled by CPython inside the blocking call: it leaves after the cleanup, with its own code."""
     try:
         return body()
     finally:
-        signal.pthread_sigmask(signal.SIG_BLOCK, set(STOP_SIGNALS))
+        stop = None
+        try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, set(STOP_SIGNALS))
+        except SystemExit as handled:
+            stop = handled
         cleanup()
+        if stop is not None:
+            raise stop
 
 
 def run_under_standin(argv):

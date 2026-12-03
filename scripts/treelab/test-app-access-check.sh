@@ -326,9 +326,15 @@ echo 999999 >"$WORK/tmp/team-standin.gone/owner"   # above macOS's highest pid (
 echo "$$ Thu Jan  1 00:00:00 1970" >"$WORK/tmp/team-standin.reused/owner"
 echo "$$ $(LC_ALL=C ps -o lstart= -p $$ | sed 's/^ *//; s/ *$//')" >"$WORK/tmp/team-standin.alive/owner"
 echo 999999 >"$WORK/tmp/team-standin.running/owner"
+# A copy of a system binary loses its platform trust and is killed at launch: signed ad hoc again, it runs.
 cp /bin/sleep "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app"
+codesign -f -s - "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 2>/dev/null
 "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 60 &
 orphan=$!
+for _ in $(seq 1 50); do   # until it runs as the stand-in's executable, not yet as the forking shell
+  ps -o comm= -p "$orphan" 2>/dev/null | grep -qF "team-standin.running/" && break
+  sleep 0.1
+done
 TEAM_STANDIN_TEST_ADHOC=1 helper 0 "" "helper next to leftover stand-ins" -- /usr/bin/true
 [[ ! -e "$WORK/tmp/team-standin.gone" ]] && pass "helper: a stand-in left by a killed helper is swept" \
   || fail "helper: the stand-in of a gone helper is still there"
