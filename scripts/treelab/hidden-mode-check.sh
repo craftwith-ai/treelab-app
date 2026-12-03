@@ -45,9 +45,9 @@
 #                 Claude Code session started in a new background terminal (one short prompt to haiku),
 #                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
 #                 the restored terminal runs Claude again on the same session id, still hidden.
-#   all           hidden, reopen, open, close-window, always, stop, hidden-always, stop, normal, stop
-#                 (close-window gives the front back that open took, so that always can measure a focus theft; no close
-#                 button nor ⌘Q in between: done by hand).
+#   all           hidden, reopen, open, stop, hidden, always, stop, hidden-always, stop, normal, stop
+#                 (stop then hidden, the private app's own relaunch, give back the front that open took, so that always
+#                 can measure a focus theft; the session keeps its terminals; no close button nor ⌘Q: done by hand).
 #
 # Usage: scripts/treelab/hidden-mode-check.sh [--app path/to/Treelab.app] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
@@ -734,7 +734,7 @@ case "$PHASE" in
   normal) phase_normal ;;
   crash) phase_crash ;;
   agent) phase_agent ;;
-  all) phase_hidden; phase_reopen; phase_open; phase_close_window; phase_always; phase_stop; phase_hidden_always; phase_stop
-       phase_normal; phase_stop ;;
+  all) phase_hidden; phase_reopen; phase_open; phase_stop; phase_hidden; phase_always; phase_stop; phase_hidden_always
+       phase_stop; phase_normal; phase_stop ;;
 esac
 echo "PASS: $PHASE"
