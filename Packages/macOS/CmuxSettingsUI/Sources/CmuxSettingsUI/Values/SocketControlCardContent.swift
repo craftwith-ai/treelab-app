@@ -19,6 +19,8 @@ struct SocketControlCardContent: Equatable {
     let showsFrozenNote: Bool
     /// Whether the note naming the environment overrides appears.
     let showsOverridesNote: Bool
+    /// Whether the picker takes its label's width instead of the section's control column.
+    let sizesPickerToItsLabel: Bool
 
     /// Whether the socket password row appears.
     var showsPasswordRow: Bool { effectiveMode == .password }
@@ -47,5 +49,6 @@ struct SocketControlCardContent: Equatable {
         showsModesNote = !isFrozen
         showsFrozenNote = isFrozen && !isManaged
         showsOverridesNote = !isFrozen
+        sizesPickerToItsLabel = false
     }
 }

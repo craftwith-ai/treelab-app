@@ -48,6 +48,9 @@ struct TreelabSocketControlCardTests {
         #expect(!card.showsOverridesNote)
         #expect(!card.showsPasswordRow)
         #expect(!card.showsOpenAccessWarning)
+        // The one mode shown is the card's only content: its whole name stays readable in every
+        // language (French "Processus Treelab uniquement" is wider than the section's column).
+        #expect(card.sizesPickerToItsLabel)
     }
 
     /// A profile owns the mode: its note alone says why, never the frozen note (which would
@@ -69,6 +72,7 @@ struct TreelabSocketControlCardTests {
         #expect(!card.showsOverridesNote)
         #expect(!card.showsPasswordRow)
         #expect(!card.showsOpenAccessWarning)
+        #expect(card.sizesPickerToItsLabel)
     }
 
     @Test func upstreamKeepsItsFiveModesAndNotes() throws {
@@ -80,6 +84,7 @@ struct TreelabSocketControlCardTests {
         #expect(card.showsOverridesNote)
         #expect(!card.showsFrozenNote)
         #expect(!card.showsManagedNote)
+        #expect(!card.sizesPickerToItsLabel)
     }
 
     @Test func upstreamStillShowsThePasswordRowAndTheOpenAccessWarning() throws {
