@@ -253,7 +253,7 @@ public struct AutomationSection: View {
                 configurationReview: .json("automation.socketControlMode"),
                 String(localized: "settings.automation.socketMode", defaultValue: "Socket Control Mode"),
                 subtitle: String(localized: "settings.automation.socketMode.subtitle", defaultValue: "Choose which local processes can control cmux."),
-                controlWidth: Self.columnWidth
+                controlWidth: card.sizesPickerToItsLabel ? nil : Self.columnWidth
             ) {
                 Picker("", selection: Binding(
                     get: { effectiveMode },

@@ -49,6 +49,8 @@ struct SocketControlCardContent: Equatable {
         showsModesNote = !isFrozen
         showsFrozenNote = isFrozen && !isManaged
         showsOverridesNote = !isFrozen
-        sizesPickerToItsLabel = false
+        // Its one mode is then the card's only content: its whole name must stay readable, and
+        // some languages name it wider than the section's control column.
+        sizesPickerToItsLabel = isFrozen
     }
 }
