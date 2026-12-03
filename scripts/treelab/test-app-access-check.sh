@@ -258,6 +258,32 @@ stopped="$(cat "$WORK/stopped" 2>/dev/null || true)"
 stop_app="$(cat "$WORK/stopped.ready" 2>/dev/null || true)"
 [[ -n "$stop_app" && ! -e "$(dirname "$stop_app")" ]] && pass "helper --under, stopped: the folder is erased at exit" \
   || fail "helper --under, stopped: the folder of '$stop_app' is still there"
+# --under, interrupted: SIGINT sent to the helper goes on as SIGTERM, which the stand-in cannot ignore at any instant
+# (started in the background, it ignores SIGINT until its own handler is set, and a SIGINT sent meanwhile is lost); a
+# caller that ignores SIGTERM keeps it ignored down to the command, and SIGINT then goes on as such. The helper is
+# started with SIGINT handled by default, as from a terminal (a background job of this script would ignore it).
+cat >"$WORK/int-probe" <<'PROBE'
+#!/bin/bash
+trap 'echo TERM >"$1"; exit 9' TERM
+trap 'echo INT >"$1"; exit 9' INT
+echo ready >"$1.ready"
+for _ in $(seq 1 600); do sleep 0.1; done
+PROBE
+chmod +x "$WORK/int-probe"
+for caller in handles-term ignores-term; do
+  term=DEFAULT expected=TERM
+  [[ "$caller" == ignores-term ]] && term=IGNORE expected=INT
+  TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/tmp" perl -e "\$SIG{INT}='DEFAULT'; \$SIG{TERM}='$term'; exec @ARGV" \
+    bash "$HELPER" --under -- "$WORK/int-probe" "$WORK/int-$caller" >"$WORK/helper-out" 2>&1 &
+  helper_pid=$!
+  while kill -0 "$helper_pid" 2>/dev/null && [[ ! -s "$WORK/int-$caller.ready" ]]; do sleep 0.1; done
+  kill -INT "$helper_pid" 2>/dev/null || true
+  rc=0; wait "$helper_pid" || rc=$?
+  got="$(cat "$WORK/int-$caller" 2>/dev/null || true)"
+  [[ "$rc" == 9 && "$got" == "$expected" ]] \
+    && pass "helper --under: SIGINT to the helper reaches the command as SIG$expected (caller $caller), rc 9 passed on" \
+    || fail "helper --under: SIGINT, caller $caller: the command got '${got:-nothing}', expected $expected (rc $rc)"
+done
 # The command's own code is passed on after a stop even when it is 127 (bash 4+ answers 127 to a second wait on a code
 # already read: the helper tells the two apart).
 cat >"$WORK/exit127-probe" <<'PROBE'
@@ -329,7 +355,9 @@ echo 999999 >"$WORK/tmp/team-standin.running/owner"
 # A copy of a system binary loses its platform trust and is killed at launch: signed ad hoc again, it runs.
 cp /bin/sleep "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app"
 codesign -f -s - "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 2>/dev/null
-"$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 60 &
+# Started through the path macOS gives it: TMPDIR ends with "/", so the stand-in's path holds "//", which the next
+# helper (TMPDIR written without it) does not: the folder is known by its name.
+"$WORK/tmp//team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 60 &
 orphan=$!
 for _ in $(seq 1 50); do   # until it runs as the stand-in's executable, not yet as the forking shell
   ps -o comm= -p "$orphan" 2>/dev/null | grep -qF "team-standin.running/" && break
