@@ -234,14 +234,24 @@ struct TreelabLauncherTrustTests {
 
     // MARK: - Brand
 
-    @Test func treelabTrustsItsPrivateAppByTeamThenAdHoc() throws {
+    @Test func treelabTrustsItsPrivateAppOnlyWhenTheTeamSignedIt() throws {
         let app = try #require(AppBranding.treelab.trustedLauncherApp)
         #expect(app.signingRequirements == [
             #"anchor apple generic and identifier "dev.treelab.app" and certificate leaf[subject.OU] = "G7Z5T23RVC""#,
-            #"identifier "dev.treelab.app""#,
         ])
         let live = try #require(TreelabLauncherTrust.live(branding: .treelab))
         #expect(live.requirements == app.signingRequirements)
+    }
+
+    /// Any program of the user can sign itself ad hoc with the app's identifier: every requirement
+    /// the brand admits must demand Apple's anchor and the team, which an ad hoc signature never has.
+    @Test func noTreelabRequirementAdmitsAnAdHocSignature() throws {
+        let app = try #require(AppBranding.treelab.trustedLauncherApp)
+        #expect(!app.signingRequirements.isEmpty)
+        for text in app.signingRequirements {
+            #expect(text.hasPrefix("anchor apple generic and "))
+            #expect(text.hasSuffix(#" and certificate leaf[subject.OU] = "G7Z5T23RVC""#))
+        }
     }
 
     @Test func upstreamCmuxTrustsNoLauncherApp() {
@@ -258,16 +268,6 @@ struct TreelabLauncherTrustTests {
         }
     }
 
-    @Test func withoutAdHocOnlyTheTeamRequirementRemains() {
-        let app = TrustedLauncherApp(
-            signingIdentifier: "dev.treelab.app",
-            teamIdentifier: "G7Z5T23RVC",
-            acceptsAdHocSignature: false
-        )
-        #expect(app.signingRequirements.count == 1)
-        #expect(app.signingRequirements.first?.contains("certificate leaf[subject.OU] = \"G7Z5T23RVC\"") == true)
-    }
-
     @Test func anIdentifierThatCouldAddAClauseYieldsNoRequirement() {
         for (identifier, team) in [
             (#"dev.treelab.app" or anchor apple"#, "G7Z5T23RVC"),
@@ -276,11 +276,7 @@ struct TreelabLauncherTrustTests {
             ("dev.treelab.app", ""),
             ("dév.treelab.app", "G7Z5T23RVC"),
         ] {
-            let app = TrustedLauncherApp(
-                signingIdentifier: identifier,
-                teamIdentifier: team,
-                acceptsAdHocSignature: true
-            )
+            let app = TrustedLauncherApp(signingIdentifier: identifier, teamIdentifier: team)
             #expect(app.signingRequirements.isEmpty)
         }
     }
@@ -320,6 +316,43 @@ struct TreelabLauncherTrustTests {
         #expect(!TreelabLauncherTrust.liveSatisfies(
             processID: -1, signingIdentifier: identifier, requirements: [own]
         ))
+    }
+
+    /// What any program of the user can make: a copy of a binary signed ad hoc with the app's
+    /// identifier. The Security framework, not the requirement text, decides that it meets none of
+    /// the requirements the brand admits, while it does meet a bare identifier requirement.
+    @Test func anAdHocCopyWithTheAppIdentifierMeetsNoTreelabRequirement() throws {
+        let app = try #require(AppBranding.treelab.trustedLauncherApp)
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("adhoc-\(UUID().uuidString)")
+        try files.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
+        )
+        defer { try? files.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent("standin")
+        try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: copy)
+        let codesign = Process()
+        codesign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        codesign.arguments = ["--force", "--sign", "-", "--identifier", app.signingIdentifier, copy.path]
+        codesign.standardOutput = FileHandle.nullDevice
+        codesign.standardError = FileHandle.nullDevice
+        try codesign.run()
+        codesign.waitUntilExit()
+        try #require(codesign.terminationStatus == 0)
+        var staticCode: SecStaticCode?
+        try #require(SecStaticCodeCreateWithPath(copy as CFURL, SecCSFlags(), &staticCode) == errSecSuccess)
+        let code = try #require(staticCode)
+        #expect(Self.staticCode(code, satisfies: #"identifier "\#(app.signingIdentifier)""#))
+        for text in app.signingRequirements {
+            #expect(!Self.staticCode(code, satisfies: text), "an ad hoc signature meets \(text)")
+        }
+    }
+
+    private static func staticCode(_ code: SecStaticCode, satisfies text: String) -> Bool {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(text as CFString, SecCSFlags(), &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, SecCSFlags(), requirement) == errSecSuccess
     }
 
     private static func signingIdentifier(of processID: pid_t) -> String? {

@@ -1137,6 +1137,22 @@ class TerminalController {
         transport.isProcessDescendant(pid, of: myPid)
     }
 
+    /// Whether the peer accepted as `pid` is still that process (same launch time as at accept,
+    /// `acceptedStartTime`) and descends from this one: a reused PID inherits nothing.
+    nonisolated func isAcceptedDescendant(
+        _ pid: pid_t,
+        acceptedStartTime: SocketPeerProcessStartTime?,
+        peerHasSameUID: Bool
+    ) -> Bool {
+        SocketAcceptedPeer.isDescendant(
+            pid,
+            acceptedStartTime: acceptedStartTime,
+            currentStartTime: { transport.processStartTime(of: $0) },
+            peerHasSameUID: peerHasSameUID,
+            isDescendant: { isDescendant($0) }
+        )
+    }
+
     /// Inject the auth graph. Call once at the composition root, before the
     /// socket listener accepts auth commands.
     @MainActor
@@ -2592,7 +2608,11 @@ class TerminalController {
             // internal automation envelope. Same-UID clients are authorized
             // for ordinary automation RPCs, but cannot forge a rule chain.
             let parsedCommandEnvelope = Self.automationCommandEnvelope(from: commandAuthorization.command)
-            let commandEnvelope = (pid.map(isDescendant) == true)
+            let commandEnvelope = (pid.map {
+                isAcceptedDescendant(
+                    $0, acceptedStartTime: peerProcessStartTime, peerHasSameUID: peerHasSameUID
+                )
+            } == true)
                 ? parsedCommandEnvelope
                 : nil
             let trimmed = (parsedCommandEnvelope?.command ?? commandAuthorization.command)

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Checks the engine's access rule for Treelab's private app (access addendum of 2026-12-01, lane acces-app): in
-# cmuxOnly mode the engine admits, without a terminal token, the app signed dev.treelab.app and what it launches, and
-# refuses any other program. The private app is played by a stand-in (probe/launcher-app.swift) built into a .app
-# signed ad hoc `--identifier dev.treelab.app`; a copy signed dev.treelab.other plays an impostor.
+# cmuxOnly mode the engine admits, without a terminal token, the app signed dev.treelab.app by team G7Z5T23RVC and what
+# it launches, and refuses any other program. The private app is played by a stand-in (probe/launcher-app.swift) that
+# probe/team-standin.sh builds, signs with the team's Apple Development identity and erases when this script exits
+# (phases check, stop, red and all run under it); a copy signed ad hoc `--identifier dev.treelab.app` plays a program
+# that copies the app's identifier, and one signed ad hoc dev.treelab.other plays an impostor.
 #
 #   start   launch the engine hidden in cmuxOnly (open -g -j --env CMUX_SOCKET_MODE=cmuxOnly … --hidden), as the
 #           private app does (engine contract v1); refuses if a Treelab (sh.treelab.app) already runs. Records its pid.
 #   check   against the running engine: the CLI of an ordinary shell is refused (the engine's "Access denied" message,
-#           in any of its languages); the stand-in app
-#           gets ping -> PONG and rpc engine.status rc 0; stand-in -> bash (lab's role) -> CLI -> PONG; the impostor
-#           is refused; the ad hoc stand-in does not meet the durable requirement (codesign --verify -R); prints the
-#           median time of an admitted ping, of an impostor's refused ping and of a shell's refused ping (cost).
+#           in any of its languages); the stand-in app meets the team's requirement (codesign --verify -R) and
+#           gets ping -> PONG and rpc engine.status rc 0; stand-in -> bash (lab's role) -> CLI -> PONG; the ad hoc
+#           copy signed dev.treelab.app is refused although it meets a bare identifier requirement; the impostor is
+#           refused; prints the median time of an admitted ping, of an impostor's refused ping and of a shell's refused
+#           ping (cost).
 #   stop    rpc engine.stop sent by the stand-in app: rc 0, the process gone within 10 s.
 #   red     against an engine built without the rule (--app of a base build): start, then the stand-in app is
 #           refused like an ordinary shell, then the engine this phase started is terminated (nothing admits a stop).
@@ -18,7 +21,8 @@
 #
 # Usage: scripts/treelab/app-access-check.sh [--app path/to/Treelab.app] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
-# Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage.
+# Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage or when the keychain holds
+# no Apple Development identity of team G7Z5T23RVC (probe/team-standin.sh says so; nothing is run).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,7 +38,7 @@ PHASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     start|check|stop|red|all) PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -66,6 +70,13 @@ socket_path() {
 # Every phase talks to the engine: refuse a cmux socket before building or running anything.
 SOCKET="$(socket_path)" || exit 1
 
+# The phases that play the private app run again under probe/team-standin.sh, which signs the stand-in with the team's
+# identity, hands it over as TEAM_STANDIN and erases it when this script ends (rc 2 when the identity is missing).
+if [[ "$PHASE" != start && -z "${TEAM_STANDIN:-}" ]]; then
+  exec "$ROOT/scripts/treelab/probe/team-standin.sh" --identifier "$LAUNCHER_ID" -- \
+    /bin/bash "${BASH_SOURCE[0]}" --app "$APP" "$PHASE"
+fi
+
 # The engine answers a refused peer in the Mac's language: every translation of its access-denied message, read from
 # the engine under test (key socket.client.accessDenied of each Localizable.strings), plus upstream's English text.
 DENIED_TEXTS="$WORK/access-denied-texts"
@@ -95,7 +106,8 @@ else
 fi
 presence() { "$PRESENCE" "$BUNDLE_ID"; }
 
-# The stand-in app: one bundle per signing identifier, signed ad hoc with that identifier.
+# The ad hoc stand-ins: one bundle per signing identifier, signed ad hoc with that identifier (the team-signed one comes
+# from probe/team-standin.sh, never from here).
 LAUNCHER_SRC="$ROOT/scripts/treelab/probe/launcher-app.swift"
 LAUNCHER_HASH="$(shasum -a 256 "$LAUNCHER_SRC" | cut -c1-12)"
 LAUNCHER_BIN="$WORK/launcher-app-$LAUNCHER_HASH"
@@ -122,7 +134,8 @@ PLIST
   grep -qx "Identifier=$1" <<<"$(/usr/bin/codesign -dv "$app" 2>&1)" || fail "stand-in app is not signed $1"
   echo "$app"
 }
-STANDIN="$(standin_app "$LAUNCHER_ID")/Contents/MacOS/launcher-app"
+STANDIN="${TEAM_STANDIN:-}"
+ADHOC="$(standin_app "$LAUNCHER_ID")/Contents/MacOS/launcher-app"
 IMPOSTOR="$(standin_app "$IMPOSTOR_ID")/Contents/MacOS/launcher-app"
 
 # A command line in a scrubbed environment: nothing inherited from the user's cmux, the CLI aimed at Treelab's socket.
@@ -135,6 +148,8 @@ app_cli() { "$STANDIN" /usr/bin/env -i HOME="$HOME" USER="${USER:-$(id -un)}" PA
   TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" CMUX_SOCKET_PATH="$SOCKET" "$CLI" "$@" 2>&1; } # app -> CLI
 impostor_cli() { "$IMPOSTOR" /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" CMUX_SOCKET_PATH="$SOCKET" \
   "$CLI" "$@" 2>&1; }                                            # impostor app -> CLI
+adhoc_cli() { "$ADHOC" /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" CMUX_SOCKET_PATH="$SOCKET" \
+  "$CLI" "$@" 2>&1; }                                            # ad hoc copy of the app's identifier -> CLI
 # app -> bash (lab's role) -> CLI: the CLI runs as a background job, so bash stays its parent (no exec of the last command).
 lab_cli() { "$STANDIN" /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" CMUX_SOCKET_PATH="$SOCKET" CLI="$CLI" \
   /bin/bash -c '"$CLI" "$@" & wait $!' lab "$@" 2>&1; }
@@ -190,24 +205,30 @@ phase_check() {
   answer="$(shell_cli ping || true)"
   denied "$answer" || fail "an ordinary shell was not refused (answer: $answer): is the engine in cmuxOnly?"
   ok "ordinary shell -> CLI ping: refused ($answer)"
+  /usr/bin/codesign --verify --strict -R="$DURABLE_REQUIREMENT" "$(dirname "$(dirname "$(dirname "$STANDIN")")")" \
+    >/dev/null 2>&1 || fail "the stand-in app does not meet the team's requirement: $DURABLE_REQUIREMENT"
+  ok "stand-in app signed by team G7Z5T23RVC (meets $DURABLE_REQUIREMENT)"
   answer="$(app_cli ping)" || fail "stand-in app -> CLI ping failed: $answer"
   [[ "$answer" == "PONG" ]] || fail "stand-in app -> CLI ping: expected PONG, got $answer"
-  ok "stand-in app ($LAUNCHER_ID, ad hoc) -> CLI ping: PONG"
+  ok "stand-in app ($LAUNCHER_ID, team-signed) -> CLI ping: PONG"
   answer="$(app_cli rpc engine.status)" || fail "stand-in app -> rpc engine.status failed: $answer"
   [[ "$answer" == *'"pid"'* ]] || fail "stand-in app -> rpc engine.status: no status ($answer)"
   ok "stand-in app -> CLI rpc engine.status: rc 0"
   answer="$(lab_cli ping)" || fail "stand-in app -> bash -> CLI ping failed: $answer"
   [[ "$answer" == "PONG" ]] || fail "stand-in app -> bash -> CLI ping: expected PONG, got $answer"
   ok "stand-in app -> bash (lab's role) -> CLI ping: PONG"
+  # The ad hoc copy is what any program of the user can make: it carries the app's identifier, not the team's signature.
+  /usr/bin/codesign --verify -R="identifier \"$LAUNCHER_ID\"" "$(standin_app "$LAUNCHER_ID")" >/dev/null 2>&1 \
+    || fail "the ad hoc copy does not carry the identifier $LAUNCHER_ID: its refusal below would prove nothing"
+  if /usr/bin/codesign --verify -R="$DURABLE_REQUIREMENT" "$(standin_app "$LAUNCHER_ID")" >/dev/null 2>&1; then
+    fail "the ad hoc copy meets the team's requirement"
+  fi
+  answer="$(adhoc_cli ping || true)"
+  denied "$answer" || fail "the ad hoc copy signed $LAUNCHER_ID was not refused (answer: $answer)"
+  ok "ad hoc copy ($LAUNCHER_ID, meets the bare identifier requirement only) -> CLI ping: refused"
   answer="$(impostor_cli ping || true)"
   denied "$answer" || fail "the impostor ($IMPOSTOR_ID) was not refused (answer: $answer)"
   ok "impostor ($IMPOSTOR_ID, ad hoc) -> CLI ping: refused"
-  if /usr/bin/codesign --verify -R="$DURABLE_REQUIREMENT" "$(standin_app "$LAUNCHER_ID")" >/dev/null 2>&1; then
-    fail "the ad hoc stand-in meets the durable requirement"
-  fi
-  /usr/bin/codesign --verify -R="identifier \"$LAUNCHER_ID\"" "$(standin_app "$LAUNCHER_ID")" >/dev/null 2>&1 \
-    || fail "the stand-in does not meet the ad hoc requirement either: the check above proves nothing"
-  ok "the ad hoc stand-in meets the ad hoc requirement only, not the durable one (Apple anchor + team G7Z5T23RVC)"
   local cost
   cost="$(python3 -I - "$STANDIN" "$IMPOSTOR" "$CLI" "$SOCKET" "$HOME" <<'PY'
 import os, statistics, subprocess, sys, time
