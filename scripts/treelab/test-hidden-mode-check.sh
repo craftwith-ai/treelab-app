@@ -307,12 +307,19 @@ else
 fi
 
 # all: open leaves the engine in front (the contract asks it), and always measures a focus theft only with the engine
-# not in front: close-window (a socket close, no click nor key) gives the front back between the two.
+# not in front: stop then hidden (the private app's own relaunch) come between the two. Never close-window there: it
+# closes the session's terminals, and the stop after always would save a session without them. Text-level check: the
+# behaviour is proven live (C2), an offline all would need a real open.
 all_line="$(sed -nE 's/^ *all\) *(.*)/\1/p' "$SCRIPT")"
-if [[ "$all_line" == *"phase_open; phase_close_window; phase_always;"* ]]; then
-  pass "all: close-window gives the front back between open and always"
+if [[ "$all_line" == *"phase_open; phase_stop; phase_hidden; phase_always;"* ]]; then
+  pass "all: calls stop then hidden between open and always"
 else
-  fail "all: always follows open with the engine still in front (${all_line:-no all line})"
+  fail "all: does not call stop then hidden between open and always (${all_line:-no all line})"
+fi
+if [[ "$all_line" == *phase_close_window* ]]; then
+  fail "all: calls close-window, which closes the saved session's terminals"
+else
+  pass "all: never calls close-window"
 fi
 
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
