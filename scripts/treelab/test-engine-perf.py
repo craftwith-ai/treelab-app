@@ -23,6 +23,10 @@
   J. the terminal reader, run in a pseudo-terminal: hides the cursor, records each byte but the stop, writes DONE;
   K. SIGTERM and SIGHUP leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
   L. cleanup: a process gone between two looks does not break it; the helpers it started are ended and waited for.
+  M. a run drives the engine as the private app does: it goes on under the team's stand-in (probe/team-standin.sh
+     --under), so without the team's identity it is refused (rc 2) before any other refusal, nothing moved; the only
+     socket mode the tool and its probe launch the engine with is cmuxOnly.
+Runs of the tool other than M's go as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test what follows it.
 Usage: python3 scripts/treelab/test-engine-perf.py   (exit 0 = all pass)
 """
 import importlib.util
@@ -58,9 +62,12 @@ def load_tool():
     return module
 
 
-def run_tool(args, home):
+def run_tool(args, home, under=True, extra=None):
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home, "ENGINE_PERF_TEST_HOME": home,
            "TMPDIR": os.environ.get("TMPDIR", "/tmp")}
+    if under:
+        env["TEAM_STANDIN_UNDER"] = "1"
+    env.update(extra or {})
     return subprocess.run([sys.executable, "-I", TOOL] + args, capture_output=True, text=True, env=env)
 
 
@@ -399,6 +406,33 @@ def main():
         if child.returncode is None:
             child.kill()
             child.wait()
+
+    # M. under the team's stand-in, in cmuxOnly only. No team identity (an empty keychain listing) and a session backup
+    # left by an interrupted run: refused for the identity first, so neither this tool nor one without the stand-in
+    # (stopped by the backup) ever launches anything.
+    with tempfile.TemporaryDirectory() as tmp:
+        home = os.path.join(tmp, "home")
+        backup = os.path.join(home, ".local", "state", "treelab", "engine-perf-session-backup")
+        os.makedirs(backup)
+        saved = os.path.join(backup, "session-sh.treelab.app.json")
+        with open(saved, "w") as f:
+            f.write("saved")
+        listing = os.path.join(tmp, "no-identities")
+        with open(listing, "w") as f:
+            f.write("     0 valid identities found\n")
+        app = make_app(tmp, "Treelab.app", "sh.treelab.app")
+        out_dir = os.path.join(tmp, "out")
+        r = run_tool(["run", "--app", app, "--out", out_dir], home, under=False,
+                     extra={"TEAM_STANDIN_TEST_IDENTITIES": listing, "TMPDIR": tmp})
+        check("M no team identity: rc 2, nothing on stdout", r.returncode == 2 and r.stdout == "",
+              (r.returncode, r.stdout[-300:]))
+        check("M says the team's identity is missing",
+              "no Apple Development identity of team G7Z5T23RVC" in r.stderr, r.stderr[-300:])
+        check("M checked before the session backup refusal", "interrupted run" not in r.stderr, r.stderr[-300:])
+        check("M backup untouched, no out folder", open(saved).read() == "saved" and not os.path.exists(out_dir))
+    with open(TOOL) as tool, open(PROBE) as probe:
+        modes = set(re.findall(r"CMUX_SOCKET_MODE=[A-Za-z]*", tool.read() + probe.read()))
+    check("M the engine is launched in cmuxOnly only", modes == {"CMUX_SOCKET_MODE=cmuxOnly"}, sorted(modes))
 
     # G. the screen probe compiles and refuses what is not a Treelab before doing anything
     if shutil.which("xcrun"):

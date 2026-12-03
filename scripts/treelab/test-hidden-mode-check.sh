@@ -11,6 +11,10 @@
 #   an app given through a symbolic link is accepted, and the kill checks the pid again (the engine changed meanwhile);
 # - agent: a workspace already open in the agent folder (Claude resumed by an earlier run) is closed before a new one
 #   is made, so a second run never types into the resumed Claude;
+# - stand-in: every phase drives the engine as the private app does, under the team's stand-in (probe/team-standin.sh
+#   --under): without the team's identity a phase is refused (rc 2) before anything runs (a script without the stand-in
+#   stops later, never at `open`); the only socket mode the engine is launched with is cmuxOnly.
+# The other checks run as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test what follows it.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid),
 # and the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
 # Usage: scripts/treelab/test-hidden-mode-check.sh   (exit 0 = all pass)
@@ -81,7 +85,7 @@ chmod +x "$APP/Contents/Resources/bin/cmux"
 
 run_phase() { # <phase> [app] -> rc in $rc, output in $WORK/out
   rc=0
-  PATH="$WORK/bin:$PATH" bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
+  PATH="$WORK/bin:$PATH" TEAM_STANDIN_UNDER=1 bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
 }
 
 # Bundle guard: an app that is not sh.treelab.app (the user's cmux id here) is refused before its CLI runs.
@@ -183,7 +187,7 @@ SESSION_DIR="$WORK/home/Library/Application Support/cmux"
 mkdir -p "$SESSION_DIR"
 run_staged() { # <phase> [app] -> like run_phase, with the stand-in probe and a throwaway TMPDIR
   rc=0
-  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" \
+  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" TEAM_STANDIN_UNDER=1 \
     bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
 }
 start_engine() { "$APP/Contents/MacOS/Treelab" & ENGINE=$!; VICTIM="$ENGINE"; echo "$ENGINE" >"$WORK/status-pid"; }
@@ -259,5 +263,34 @@ else
 fi
 stop_engine
 
+# Stand-in: no team identity (an empty keychain listing), not yet under the stand-in. A Treelab is said running.
+printf '     0 valid identities found\n' >"$WORK/no-identities"
+sleep 300 &
+VICTIM=$!
+presence_line "$VICTIM" accessory 0 >"$WORK/presence"
+echo "$VICTIM" >"$WORK/status-pid"
+# hidden stops at "already runs", stop at a CLI that refuses engine.stop: neither reaches `open` without the stand-in.
+for phase in hidden stop; do
+  rm -f "$WORK/cli-calls"
+  rc=0
+  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" \
+    TEAM_STANDIN_TEST_IDENTITIES="$WORK/no-identities" bash "$SCRIPT" --app "$APP" "$phase" >"$WORK/out" 2>&1 || rc=$?
+  if [[ "$rc" == "2" ]] && grep -q "no Apple Development identity of team G7Z5T23RVC" "$WORK/out"; then
+    pass "$phase: without the team's identity, refused (rc 2) before anything runs"
+  else
+    fail "$phase: not refused for the missing team identity (rc $rc, $(tail -1 "$WORK/out"))"
+  fi
+  if [[ ! -e "$WORK/cli-calls" ]]; then pass "$phase: no identity, the CLI never ran"; else fail "$phase: no identity, the CLI ran"; fi
+done
+if kill -0 "$VICTIM" 2>/dev/null; then pass "stand-in: the running process was left alone"; else fail "stand-in: $VICTIM was killed"; fi
+kill "$VICTIM" 2>/dev/null || true
+VICTIM=""
+modes="$(grep -oE 'CMUX_SOCKET_MODE=[A-Za-z]*' "$SCRIPT" | sort -u | tr '\n' ' ')"
+if [[ "$modes" == "CMUX_SOCKET_MODE=cmuxOnly " ]]; then
+  pass "the engine is launched in cmuxOnly only"
+else
+  fail "the engine is launched with socket modes other than cmuxOnly: ${modes:-none}"
+fi
+
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
-echo "PASS: hidden-mode-check bundle, socket and kill guards, session gate, agent workspace reset"
+echo "PASS: hidden-mode-check bundle, socket and kill guards, session gate, agent workspace reset, team stand-in"

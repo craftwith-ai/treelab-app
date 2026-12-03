@@ -6,7 +6,9 @@
 # parent of the program it runs, as the private app is the parent of the CLI. Then the team stand-in helper
 # (probe/team-standin.sh): bad usage and a keychain without the team's identity exit 2 before anything runs; through
 # its ad hoc test seam (no team identity needed), the command gets a stand-in signed with the app's identifier in a
-# private folder, its exit code is passed on and the folder is gone afterwards.
+# private folder, its exit code is passed on and the folder is gone afterwards; with --under the command runs as the
+# stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app; with --yield-open it also gets a yield-open
+# bundle (probe/yield-open.swift) signed the same way in the same folder, gone afterwards too.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid), and
 # the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
 # Usage: scripts/treelab/test-app-access-check.sh   (exit 0 = all pass)
@@ -183,6 +185,49 @@ TEAM_STANDIN_TEST_ADHOC=1 helper 7 "" "helper (ad hoc seam): the command's rc 7 
 folder="$(cat "$WORK/standin-folder" 2>/dev/null || true)"
 [[ -n "$folder" && ! -e "$folder" ]] && pass "helper: the stand-in's folder is erased at exit" \
   || fail "helper: the stand-in's folder '$folder' is still there"
+
+# --under: the command is the stand-in's child, told so by TEAM_STANDIN_UNDER; without it, it is not.
+cat >"$WORK/under-probe" <<'PROBE'
+#!/bin/bash
+echo "parent=$(ps -o comm= -p "$PPID") standin=$TEAM_STANDIN under=${TEAM_STANDIN_UNDER:-} yield=${TEAM_STANDIN_YIELD_APP:-}" >"$1"
+exit 5
+PROBE
+chmod +x "$WORK/under-probe"
+TEAM_STANDIN_TEST_ADHOC=1 helper 5 "" "helper --under: the command's rc 5 passed on" --under -- "$WORK/under-probe" "$WORK/under"
+under="$(cat "$WORK/under" 2>/dev/null || true)"
+standin="$(sed -nE 's/.* standin=([^ ]+) .*/\1/p' <<<"$under")"
+[[ -n "$standin" && "$under" == "parent=$standin "* && "$standin" == */Contents/MacOS/launcher-app ]] \
+  && pass "helper --under: the command's parent is the stand-in" || fail "helper --under: not the stand-in's child ($under)"
+[[ "$under" == *" under=1 "* ]] && pass "helper --under: TEAM_STANDIN_UNDER=1" || fail "helper --under: no TEAM_STANDIN_UNDER ($under)"
+[[ "$under" == *" yield=" ]] && pass "helper --under: no yield-open bundle unless asked" \
+  || fail "helper --under: a yield-open bundle without --yield-open ($under)"
+TEAM_STANDIN_TEST_ADHOC=1 helper 5 "" "helper without --under" -- "$WORK/under-probe" "$WORK/not-under"
+[[ "$(cat "$WORK/not-under" 2>/dev/null)" == *" under= "* ]] && pass "helper without --under: TEAM_STANDIN_UNDER unset" \
+  || fail "helper without --under: $(cat "$WORK/not-under" 2>/dev/null || echo 'no output')"
+
+# --yield-open: a second bundle, signed with the app's identifier, in the stand-in's private folder, erased with it.
+cat >"$WORK/yield-probe" <<'PROBE'
+#!/bin/bash
+app="$TEAM_STANDIN_YIELD_APP"
+{
+  echo "app=$app"
+  echo "same-folder=$([[ -n "$app" && "$(dirname "$app")" == "$(dirname "$TEAM_STANDIN_APP")" ]] && echo yes || echo no)"
+  echo "executable=$([[ -x "$app/Contents/MacOS/yield-open" ]] && echo yes || echo no)"
+  /usr/bin/codesign -dv "$app" 2>&1 | grep '^Identifier='
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+} >"$1"
+PROBE
+chmod +x "$WORK/yield-probe"
+TEAM_STANDIN_TEST_ADHOC=1 helper 0 "" "helper --yield-open" --under --yield-open -- "$WORK/yield-probe" "$WORK/yield"
+yield_app="$(sed -n 's/^app=//p' "$WORK/yield" 2>/dev/null || true)"
+grep -qx "same-folder=yes" "$WORK/yield" 2>/dev/null && pass "helper --yield-open: the bundle is in the stand-in's folder" \
+  || fail "helper --yield-open: bundle '$yield_app' not in the stand-in's folder"
+grep -qx "executable=yes" "$WORK/yield" 2>/dev/null && pass "helper --yield-open: the bundle runs yield-open" \
+  || fail "helper --yield-open: no yield-open executable in '$yield_app'"
+[[ "$(grep -c 'dev.treelab.app' "$WORK/yield" 2>/dev/null)" == "2" ]] \
+  && pass "helper --yield-open: signed and named dev.treelab.app" || fail "helper --yield-open: $(tr '\n' ' ' <"$WORK/yield" 2>/dev/null)"
+[[ -n "$yield_app" && ! -e "$yield_app" ]] && pass "helper --yield-open: the bundle is erased at exit" \
+  || fail "helper --yield-open: '$yield_app' is still there"
 
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
 echo "PASS: app-access-check guards, stand-in probe and team stand-in helper"

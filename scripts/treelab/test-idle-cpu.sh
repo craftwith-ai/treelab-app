@@ -19,7 +19,11 @@
 #      Treelab already running;
 #   F. idle-cpu.sh --agents-in: the Claude process working in the folder is found by its real path, another is not;
 #   G. idle-cpu.sh --restore, in a throwaway home: nothing to do without a backup, refused while a Treelab runs, puts
-#      the backup back into a missing session folder, never touches cmux's Application Support folder.
+#      the backup back into a missing session folder, never touches cmux's Application Support folder;
+#   H. a run drives the engine as the private app does: it goes on under the team's stand-in (probe/team-standin.sh
+#      --under), so without the team's identity it is refused (rc 2) before any other guard, nothing moved nor
+#      launched; the only socket mode it launches the engine with is cmuxOnly.
+# Sections E and G run as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test the guards that follow it.
 # Every idle-cpu.sh call runs with IDLE_CPU_TEST_HOME: no real session file is ever read or moved, and the session
 # backup an interrupted run leaves is looked for in that throwaway home only.
 # Usage: scripts/treelab/test-idle-cpu.sh   (exit 0 = all pass)
@@ -307,6 +311,7 @@ expect "D: a run stopped before its window is invalid and says why, rc 1" \
 
 # --- E. refusals ------------------------------------------------------------------------------------------------
 export IDLE_CPU_TEST_HOME="$WORK/e-home"
+export TEAM_STANDIN_UNDER=1   # the guards that follow the stand-in (section H tests the stand-in itself)
 E_BACKUP="$IDLE_CPU_TEST_HOME/.local/state/treelab/idle-cpu-session-backup"
 refused() { # <label> <expected text> <args…>
   local label="$1" text="$2"; shift 2
@@ -378,6 +383,31 @@ expect "G: the backup goes back into a session folder that no longer exists (rc 
 expect "G: the emptied backup is removed" test ! -e "$G_BACKUP"
 expect "G: nothing in cmux's Application Support folder is touched" \
   test "$(shasum -a 256 "$G_SUPPORT/cmux/session-$G_ID.json")" == "$cmux_sum"
+
+# --- H. the run goes on under the team's stand-in, and launches the engine in cmuxOnly only ----------------------
+# No team identity (an empty keychain listing): refused before the session backup guard the base would stop at, so
+# neither side ever reaches `open`. The fake app's CLI records its calls: it must never run.
+unset TEAM_STANDIN_UNDER
+H_HOME="$WORK/h-home"; H_BACKUP="$H_HOME/.local/state/treelab/idle-cpu-session-backup"
+mkdir -p "$H_BACKUP" "$WORK/h-tmp"; echo saved >"$H_BACKUP/session-sh.treelab.app.json"
+printf '     0 valid identities found\n' >"$WORK/h-no-identities"
+fake_app HTreelab sh.treelab.app
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$WORK/h-cli-calls" >"$WORK/HTreelab.app/Contents/Resources/bin/cmux"
+chmod +x "$WORK/HTreelab.app/Contents/Resources/bin/cmux"
+rc=0
+IDLE_CPU_TEST_HOME="$H_HOME" TEAM_STANDIN_TEST_IDENTITIES="$WORK/h-no-identities" TMPDIR="$WORK/h-tmp" \
+  "$SCRIPT" --case hidden --app "$WORK/HTreelab.app" --out "$WORK/h-out" >"$WORK/h.stdout" 2>"$WORK/h.stderr" || rc=$?
+expect "H no team identity: rc 2" test "$rc" -eq 2
+expect "H no team identity: says the team's identity is missing" \
+  grep -qF "no Apple Development identity of team G7Z5T23RVC" "$WORK/h.stderr"
+expect "H no team identity: checked before the session backup guard" bash -c "! grep -qF 'interrupted run' '$WORK/h.stderr'"
+expect "H no team identity: nothing on stdout, no evidence folder" \
+  bash -c "[[ ! -s '$WORK/h.stdout' && ! -e '$WORK/h-out' ]]"
+expect "H no team identity: the backup is left untouched" \
+  bash -c "[[ \"\$(cat '$H_BACKUP/session-sh.treelab.app.json')\" == saved ]]"
+expect "H no team identity: the CLI never ran" test ! -e "$WORK/h-cli-calls"
+modes="$(grep -oE 'CMUX_SOCKET_MODE=[A-Za-z]*' "$SCRIPT" | sort -u | tr '\n' ' ')"
+expect "H the engine is launched in cmuxOnly only (modes set: ${modes:-none})" test "$modes" == "CMUX_SOCKET_MODE=cmuxOnly "
 
 if ((failures)); then echo "test-idle-cpu: $failures failure(s)" >&2; exit 1; fi
 echo "test-idle-cpu: all passed"
