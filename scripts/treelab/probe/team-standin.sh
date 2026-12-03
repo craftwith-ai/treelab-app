@@ -15,8 +15,9 @@
 #   --under       the command runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app:
 #                 everything it starts descends from the stand-in, so the engine admits it in cmuxOnly. A stop signal
 #                 (INT, TERM, HUP) sent to this script goes on to the command through the stand-in, which waits for it:
-#                 the command's own cleanup still runs under the stand-in, and the folder is erased after it. QUIT
-#                 (^\) goes on as TERM: the stand-in, a script's background job, starts with QUIT ignored.
+#                 the command's own cleanup still runs under the stand-in, and the folder is erased after it.
+#                 INT goes on as TERM (as INT when this script's caller ignores TERM) and QUIT (^\) as TERM: the
+#                 stand-in, a script's background job, starts with INT and QUIT ignored.
 #   --yield-open  also probe/yield-open.swift built into a bundle with the same identifier, signed and checked the same
 #                 way, in the same folder (TEAM_STANDIN_YIELD_APP): opened by `open`, its parent is launchd, so only its
 #                 own signature admits it, as the private app that opens the terminal. Unregistered from LaunchServices
@@ -173,7 +174,8 @@ forward() { # <signal>: INT goes on as TERM, which the stand-in cannot ignore at
   if [[ -n "$child" ]]; then kill "-$stop" "$child" 2>/dev/null || true; else early="$stop"; fi
 }
 trap "forward TERM" TERM
-term_handled=""; [[ -n "$(trap -p TERM)" ]] && term_handled=yes   # empty when TERM was ignored on entry
+# Bash 3.2 prints nothing for a TERM ignored on entry, bash 4+ prints its empty action: only this trap counts.
+term_handled=""; [[ "$(trap -p TERM)" == *"forward TERM"* ]] && term_handled=yes
 # shellcheck disable=SC2064 # the signal's name is meant to expand now
 for stop in INT HUP; do trap "forward $stop" "$stop"; done
 trap "forward TERM" QUIT

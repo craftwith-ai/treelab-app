@@ -45,8 +45,9 @@
 #                 Claude Code session started in a new background terminal (one short prompt to haiku),
 #                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
 #                 the restored terminal runs Claude again on the same session id, still hidden.
-#   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
-#                 (no close/⌘Q in between: done by hand).
+#   all           hidden, reopen, open, close-window, always, stop, hidden-always, stop, normal, stop
+#                 (close-window gives the front back that open took, so that always can measure a focus theft; no close
+#                 button nor ⌘Q in between: done by hand).
 #
 # Usage: scripts/treelab/hidden-mode-check.sh [--app path/to/Treelab.app] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
@@ -72,7 +73,7 @@ ARGS=("$@")
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,57p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,58p' "$0"; exit 0 ;;
     hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|crash|agent|all)
       PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
@@ -733,7 +734,7 @@ case "$PHASE" in
   normal) phase_normal ;;
   crash) phase_crash ;;
   agent) phase_agent ;;
-  all) phase_hidden; phase_reopen; phase_open; phase_always; phase_stop; phase_hidden_always; phase_stop
+  all) phase_hidden; phase_reopen; phase_open; phase_close_window; phase_always; phase_stop; phase_hidden_always; phase_stop
        phase_normal; phase_stop ;;
 esac
 echo "PASS: $PHASE"
