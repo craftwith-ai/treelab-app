@@ -6,13 +6,16 @@
 # keychain's Apple Development identity of the team (the one whose certificate OU is G7Z5T23RVC), and it must meet that
 # requirement (codesign --verify -R) before the command runs.
 # A team-signed stand-in opens the engine's socket to whoever runs it: it lives in a private folder (mktemp -d, 0700)
-# erased when this script exits, whatever the command's outcome, and is never kept, committed nor filed as proof.
+# erased when this script exits, whatever the command's outcome (QUIT included), and is never kept, committed nor filed
+# as proof. A helper killed outright (SIGKILL) cannot erase it: its folder records the helper's pid (owner), and the
+# next helper sweeps this user's stand-in folders whose owner is gone.
 # The command gets TEAM_STANDIN (the stand-in's executable: it runs its arguments as its child, see launcher-app.swift)
 # and TEAM_STANDIN_APP (the bundle).
 #   --under       the command runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app:
 #                 everything it starts descends from the stand-in, so the engine admits it in cmuxOnly. A stop signal
 #                 (INT, TERM, HUP) sent to this script goes on to the command through the stand-in, which waits for it:
-#                 the command's own cleanup still runs under the stand-in, and the folder is erased after it.
+#                 the command's own cleanup still runs under the stand-in, and the folder is erased after it. QUIT
+#                 (^\) goes on as TERM: the stand-in, a script's background job, starts with QUIT ignored.
 #   --yield-open  also probe/yield-open.swift built into a bundle with the same identifier, signed and checked the same
 #                 way, in the same folder (TEAM_STANDIN_YIELD_APP): opened by `open`, its parent is launchd, so only its
 #                 own signature admits it, as the private app that opens the terminal. Unregistered from LaunchServices
@@ -88,6 +91,15 @@ PY
   fi
 fi
 
+for left in "${TMPDIR:-/tmp}"/team-standin.*; do
+  [[ -d "$left" && ! -L "$left" && -O "$left" && -f "$left/owner" ]] || continue
+  owner="$(head -1 "$left/owner")"
+  if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
+    if [[ -d "$left/yield-open.app" ]]; then "$LSREGISTER" -u "$left/yield-open.app" >/dev/null 2>&1 || true; fi
+    rm -rf "$left"
+  fi
+done
+
 DIR="$(mktemp -d "${TMPDIR:-/tmp}/team-standin.XXXXXX")"
 YIELD_APP=""
 erase() {
@@ -98,7 +110,9 @@ trap erase EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 131' QUIT
 [[ "$(stat -f %Lp "$DIR")" == "700" && "$(stat -f %u "$DIR")" == "$(id -u)" ]] || fail "$DIR is not a private folder"
+echo "$$" >"$DIR/owner"
 
 # bundle <app> <name> <source>: the bundle <app> running <source> as <name>, signed with the identifier and checked
 # against the requirement.
@@ -141,10 +155,17 @@ fi
 # command keeps this script's standard input (a background job would get /dev/null).
 TEAM_STANDIN_UNDER=1 "$TEAM_STANDIN" "$@" <&0 &
 child=$!
-for stop in INT TERM HUP; do trap "kill -$stop $child 2>/dev/null || true" "$stop"; done
+stopped=""
+# shellcheck disable=SC2064 # the signal and the pid are meant to expand now
+for stop in INT TERM HUP; do trap "stopped=yes; kill -$stop $child 2>/dev/null || true" "$stop"; done
+# shellcheck disable=SC2064
+trap "stopped=yes; kill -TERM $child 2>/dev/null || true" QUIT
 wait "$child" || rc=$?
-while kill -0 "$child" 2>/dev/null; do   # a trapped signal ended the wait, not the stand-in
-  rc=0; wait "$child" || rc=$?
-  [[ "$rc" != 127 ]] || break
+# A trapped signal ends the wait, not the stand-in: wait again for the stand-in's own code, which bash keeps until it
+# is read, even when the stand-in already ended (127 once read: the code already in rc is the stand-in's).
+while [[ -n "$stopped" ]]; do
+  stopped="" again=0
+  wait "$child" || again=$?
+  [[ "$again" == 127 ]] || rc="$again"
 done
 exit "$rc"

@@ -274,6 +274,17 @@ def exit_on_signals():
         signal.signal(sig, leave)
 
 
+def measured(body, cleanup):
+    """Runs body, then cleanup, whatever body's outcome, and returns body's result. Stop signals stay blocked from the
+    end of body until this process exits: one that arrives then (a run that ended on its own, or a first stop already on
+    its way out through here) never cuts the cleanup, nor starts it again."""
+    try:
+        return body()
+    finally:
+        signal.pthread_sigmask(signal.SIG_BLOCK, set(STOP_SIGNALS))
+        cleanup()
+
+
 def run_under_standin(argv):
     """A run drives the engine as the private app does: unless it already does (TEAM_STANDIN_UNDER=1), this process
     becomes probe/team-standin.sh --under, which runs this tool again as the team-signed stand-in's child. Without the
@@ -531,7 +542,8 @@ class Run:
         self.rpc("surface.send_text", {"surface_id": surface, "text": text})
 
     def front(self):
-        subprocess.run(["/usr/bin/open", self.app], env=self.env)       # brings the engine to the front
+        # Brings the engine to the front; launches it, in cmuxOnly, if it died meanwhile (`open` passes no environment).
+        subprocess.run(["/usr/bin/open", "--env", "CMUX_SOCKET_MODE=cmuxOnly", self.app], env=self.env)
 
     def typing(self, keys=50):
         self.ensure_engine()
@@ -732,23 +744,24 @@ def cmd_run(args):
           f"MAC_PROCESSES={len(ps_rows())}\n")
     exit_on_signals()
     stops = set(STOP_SIGNALS)
-    signal.pthread_sigmask(signal.SIG_BLOCK, stops)     # the session moves whole: a stop waits for the try below
+    signal.pthread_sigmask(signal.SIG_BLOCK, stops)     # the session moves whole: a stop waits for the measures
     run.save_session()
-    status = 0
-    try:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
-        for measure in only:
-            if screen_locked():
-                raise RuntimeError(f"the screen locked before {measure}")
-            note(f"--- {measure}")
-            getattr(run, measure)()
-    except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-        note(f"ABORTED: {error}")
-        with open(os.path.join(run.out, "run.env"), "a") as f:
-            f.write(f"ABORTED={error}\n")
-        status = 1
-    finally:
-        run.cleanup()
+
+    def measures():
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
+            for measure in only:
+                if screen_locked():
+                    raise RuntimeError(f"the screen locked before {measure}")
+                note(f"--- {measure}")
+                getattr(run, measure)()
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
+            note(f"ABORTED: {error}")
+            with open(os.path.join(run.out, "run.env"), "a") as f:
+                f.write(f"ABORTED={error}\n")
+            return 1
+        return 0
+    status = measured(measures, run.cleanup)
     lines, _ = summarize(run.out)
     print("\n".join(lines))
     print(f"OUT={run.out}")

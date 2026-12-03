@@ -284,6 +284,7 @@ end_agents() {
 }
 
 cleanup() { # stops what this run started and puts the saved session back; safe to run twice
+  trap "" INT TERM HUP # a stop that arrives now (the run ended or aborts, or one ^C arrives twice) never cuts it
   stop_engine || true
   end_agents || true
   if [[ -z "$RESTORED" ]]; then

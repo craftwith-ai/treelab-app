@@ -5,7 +5,8 @@
 // CLI and lab have the real app.
 // A stop signal (SIGINT, SIGTERM, SIGHUP) sent to the stand-in goes on to the child, and the stand-in keeps waiting: the
 // child's own cleanup runs while its parent is still there. The child starts with these signals unblocked and handled
-// by default, even when the stand-in was started with them ignored (a background job of a script).
+// by default, SIGINT even when the stand-in was started with it ignored (a background job of a script); a SIGTERM or
+// SIGHUP its caller ignores (nohup, a job meant to outlive its terminal) stays ignored, here and in the child.
 // Usage: launcher-app <program> [arguments...]   (PATH lookup; rc 127 when the program cannot start, 128+n when the
 // child is killed by signal n, 2 on bad usage)
 import Darwin
@@ -16,7 +17,13 @@ guard arguments.count >= 2 else {
     exit(2)
 }
 
-let stopSignals: [Int32] = [SIGINT, SIGTERM, SIGHUP]
+// SIGINT always; SIGTERM and SIGHUP unless the caller ignores them.
+let stopSignals: [Int32] = [SIGINT, SIGTERM, SIGHUP].filter { stop in
+    var inherited = sigaction()
+    sigaction(stop, nil, &inherited)
+    let ignored = unsafeBitCast(inherited.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self)
+    return stop == SIGINT || !ignored
+}
 var child: pid_t = 0
 
 // Blocked until the child exists: a signal that arrives meanwhile waits, then goes on to it.
