@@ -31,6 +31,7 @@ Runs of the tool other than M's go as if under the stand-in already (TEAM_STANDI
 Usage: python3 scripts/treelab/test-engine-perf.py   (exit 0 = all pass)
 """
 import importlib.util
+import inspect
 import os
 import plistlib
 import pty
@@ -406,6 +407,19 @@ def main():
                                timeout=30)
             check(f"K SIG{name} during the cleanup of a run that ended does not cut it",
                   r.returncode == 7 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+        # A stop that arrives just as the measures end is handled by CPython inside the call that blocks the stop
+        # signals: the cleanup still runs, then the run leaves with that stop's code.
+        late = ended.replace("def cleanup():\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(0.2)\n",
+                             "real = signal.pthread_sigmask\n"
+                             "def handled_now(how, mask):\n    previous = real(how, mask)\n"
+                             "    if how == signal.SIG_BLOCK:\n        raise SystemExit(143)\n    return previous\n"
+                             "ep.signal.pthread_sigmask = handled_now\n"
+                             "def cleanup():\n")
+        marker = os.path.join(tmp, "ended-late")
+        r = subprocess.run([sys.executable, "-I", "-c", late, marker], capture_output=True, text=True, timeout=30)
+        check("K a stop handled as the cleanup starts does not skip it",
+              r.returncode == 143 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+    check("K a run goes through measured (its cleanup cannot be cut)", "measured(" in inspect.getsource(ep.cmd_run))
 
     # L. cleanup
     run = ep.Run.__new__(ep.Run)

@@ -258,6 +258,23 @@ stopped="$(cat "$WORK/stopped" 2>/dev/null || true)"
 stop_app="$(cat "$WORK/stopped.ready" 2>/dev/null || true)"
 [[ -n "$stop_app" && ! -e "$(dirname "$stop_app")" ]] && pass "helper --under, stopped: the folder is erased at exit" \
   || fail "helper --under, stopped: the folder of '$stop_app' is still there"
+# The command's own code is passed on after a stop even when it is 127 (bash 4+ answers 127 to a second wait on a code
+# already read: the helper tells the two apart).
+cat >"$WORK/exit127-probe" <<'PROBE'
+#!/bin/bash
+trap 'exit 127' TERM
+echo ready >"$1.ready"
+for _ in $(seq 1 600); do sleep 0.1; done
+PROBE
+chmod +x "$WORK/exit127-probe"
+TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/tmp" bash "$HELPER" --under -- "$WORK/exit127-probe" "$WORK/e127" \
+  >"$WORK/helper-out" 2>&1 &
+helper_pid=$!
+while kill -0 "$helper_pid" 2>/dev/null && [[ ! -s "$WORK/e127.ready" ]]; do sleep 0.1; done
+kill -TERM "$helper_pid" 2>/dev/null || true
+rc=0; wait "$helper_pid" || rc=$?
+[[ "$rc" == 127 ]] && pass "helper --under: after SIGTERM, the command's own rc 127 is passed on" \
+  || fail "helper --under: the command's rc 127 after SIGTERM became rc $rc"
 
 # SIGQUIT (^\) stops like SIGTERM, through the command's cleanup, and never leaves the team-signed stand-in behind:
 # under the stand-in it reaches the command as SIGTERM; a command run directly ends first, then the helper exits 131.
@@ -298,17 +315,33 @@ quit_app="$(cat "$WORK/quit.ready" 2>/dev/null || true)"
   || fail "helper: SIGQUIT (rc $rc, $(cat "$WORK/quit" 2>/dev/null || echo 'command cut'), folder of '${quit_app:-?}')"
 
 # A stand-in whose helper was killed outright (SIGKILL: no trap runs) is swept by the next helper: a private folder of
-# this user whose recorded owner process is gone. A folder whose owner still runs, or that names none, is left alone.
-for name in gone alive unnamed; do mkdir -m 700 -p "$WORK/tmp/team-standin.$name/launcher-dev.treelab.app.app"; done
+# this user whose recorded owner process is gone. The owner is its pid and start time: a pid reused by another process
+# is not the owner. A folder whose owner still runs, one that names none, or one whose stand-in still runs (its helper
+# was killed, not the stand-in) is left alone.
+for name in gone reused alive unnamed running; do
+  mkdir -p "$WORK/tmp/team-standin.$name/launcher-dev.treelab.app.app/Contents/MacOS"
+  chmod 700 "$WORK/tmp/team-standin.$name"
+done
 echo 999999 >"$WORK/tmp/team-standin.gone/owner"   # above macOS's highest pid (99999): never a running process
-echo "$$" >"$WORK/tmp/team-standin.alive/owner"
+echo "$$ Thu Jan  1 00:00:00 1970" >"$WORK/tmp/team-standin.reused/owner"
+echo "$$ $(LC_ALL=C ps -o lstart= -p $$ | sed 's/^ *//; s/ *$//')" >"$WORK/tmp/team-standin.alive/owner"
+echo 999999 >"$WORK/tmp/team-standin.running/owner"
+cp /bin/sleep "$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app"
+"$WORK/tmp/team-standin.running/launcher-dev.treelab.app.app/Contents/MacOS/launcher-app" 60 &
+orphan=$!
 TEAM_STANDIN_TEST_ADHOC=1 helper 0 "" "helper next to leftover stand-ins" -- /usr/bin/true
 [[ ! -e "$WORK/tmp/team-standin.gone" ]] && pass "helper: a stand-in left by a killed helper is swept" \
   || fail "helper: the stand-in of a gone helper is still there"
+[[ ! -e "$WORK/tmp/team-standin.reused" ]] && pass "helper: a stand-in whose owner's pid now names another process is swept" \
+  || fail "helper: a stand-in whose owner's pid was reused is still there"
 [[ -d "$WORK/tmp/team-standin.alive" && -d "$WORK/tmp/team-standin.unnamed" ]] \
   && pass "helper: a running helper's folder, or one naming no owner, is left alone" \
   || fail "helper: swept a folder whose owner runs or that names none"
-rm -rf "$WORK/tmp/team-standin.alive" "$WORK/tmp/team-standin.unnamed"
+[[ -d "$WORK/tmp/team-standin.running" ]] && pass "helper: a stand-in that still runs is left alone, its helper gone" \
+  || fail "helper: swept the folder of a stand-in that still runs"
+kill "$orphan" 2>/dev/null || true
+wait "$orphan" 2>/dev/null || true
+rm -rf "$WORK/tmp/team-standin.alive" "$WORK/tmp/team-standin.unnamed" "$WORK/tmp/team-standin.running"
 
 # --yield-open: a second bundle, signed with the app's identifier, in the stand-in's private folder, erased with it.
 cat >"$WORK/yield-probe" <<'PROBE'
