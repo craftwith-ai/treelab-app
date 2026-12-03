@@ -158,6 +158,20 @@ else
       && pass "probe: SIG$signal goes on to the child, its rc 9 passed on" \
       || fail "probe: SIG$signal not passed on to the child (rc $rc, $(cat "$WORK/stopped" 2>/dev/null || echo 'child not stopped'))"
   done
+  # A caller that ignores SIGHUP or SIGTERM (nohup, a closed terminal's job) keeps them ignored for the probe and its
+  # child: the signal sent to both, as a closed terminal sends it to the whole job, stops neither.
+  for signal in HUP TERM; do
+    rm -f "$WORK/kept" "$WORK/keep-ready"
+    # shellcheck disable=SC2016 # expanded by the child
+    ( trap '' "$signal"; exec "$PROBE" /bin/bash -c ': >"$2"; sleep 1; echo finished >"$1"' _ "$WORK/kept" "$WORK/keep-ready" ) &
+    probe_pid=$!
+    for _ in $(seq 1 100); do [[ -e "$WORK/keep-ready" ]] && break; sleep 0.1; done
+    kill "-$signal" "$probe_pid" $(pgrep -P "$probe_pid") 2>/dev/null || true
+    rc=0; wait "$probe_pid" || rc=$?
+    [[ "$rc" == 0 && "$(cat "$WORK/kept" 2>/dev/null)" == finished ]] \
+      && pass "probe: SIG$signal ignored by the caller stays ignored for the probe and its child (rc 0, finished)" \
+      || fail "probe: SIG$signal ignored by the caller stopped the run (rc $rc, $(cat "$WORK/kept" 2>/dev/null || echo 'not finished'))"
+  done
 fi
 
 # The team stand-in helper. Its stand-in is signed ad hoc here (TEAM_STANDIN_TEST_ADHOC=1): the engine refuses it.
@@ -244,6 +258,57 @@ stopped="$(cat "$WORK/stopped" 2>/dev/null || true)"
 stop_app="$(cat "$WORK/stopped.ready" 2>/dev/null || true)"
 [[ -n "$stop_app" && ! -e "$(dirname "$stop_app")" ]] && pass "helper --under, stopped: the folder is erased at exit" \
   || fail "helper --under, stopped: the folder of '$stop_app' is still there"
+
+# SIGQUIT (^\) stops like SIGTERM, through the command's cleanup, and never leaves the team-signed stand-in behind:
+# under the stand-in it reaches the command as SIGTERM; a command run directly ends first, then the helper exits 131.
+# A background job of this script starts with SIGQUIT ignored, which bash can then not trap: the helper is started with
+# it handled by default, as a terminal's foreground job is (perl execs it with $SIG{QUIT} = "DEFAULT").
+# exec: the background job's pid stays the helper's (a function would run it in a subshell of another pid).
+with_quit() { exec /usr/bin/perl -e '$SIG{QUIT} = "DEFAULT"; exec @ARGV or die "exec: $!"' "$@"; }
+rm -f "$WORK/stopped" "$WORK/stopped.ready"
+TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/tmp" with_quit bash "$HELPER" --under -- "$WORK/stop-probe" "$WORK/stopped" \
+  >"$WORK/helper-out" 2>&1 &
+helper_pid=$!
+while kill -0 "$helper_pid" 2>/dev/null && [[ ! -s "$WORK/stopped.ready" ]]; do sleep 0.1; done
+kill -QUIT "$helper_pid" 2>/dev/null || true
+rc=0; wait "$helper_pid" || rc=$?
+stopped="$(cat "$WORK/stopped" 2>/dev/null || true)"
+[[ "$rc" == 9 && "$stopped" == "stopped parent="*"/Contents/MacOS/launcher-app folder=there" ]] \
+  && pass "helper --under: SIGQUIT to the helper reaches the command as SIGTERM, rc 9 passed on" \
+  || fail "helper --under: SIGQUIT not passed on (rc $rc, ${stopped:-command not stopped}, $(head -2 "$WORK/helper-out"))"
+stop_app="$(cat "$WORK/stopped.ready" 2>/dev/null || true)"
+[[ -n "$stop_app" && ! -e "$(dirname "$stop_app")" ]] && pass "helper --under, SIGQUIT: the folder is erased at exit" \
+  || fail "helper --under, SIGQUIT: the folder of '$stop_app' is still there"
+cat >"$WORK/quit-probe" <<'PROBE'
+#!/bin/bash
+echo "$TEAM_STANDIN_APP" >"$1.ready"
+sleep 1
+echo finished >"$1"
+PROBE
+chmod +x "$WORK/quit-probe"
+rm -f "$WORK/quit" "$WORK/quit.ready"
+TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/tmp" with_quit bash "$HELPER" -- "$WORK/quit-probe" "$WORK/quit" >"$WORK/helper-out" 2>&1 &
+helper_pid=$!
+while kill -0 "$helper_pid" 2>/dev/null && [[ ! -s "$WORK/quit.ready" ]]; do sleep 0.1; done
+kill -QUIT "$helper_pid" 2>/dev/null || true
+rc=0; wait "$helper_pid" || rc=$?
+quit_app="$(cat "$WORK/quit.ready" 2>/dev/null || true)"
+[[ "$rc" == 131 && "$(cat "$WORK/quit" 2>/dev/null)" == finished && -n "$quit_app" && ! -e "$(dirname "$quit_app")" ]] \
+  && pass "helper: SIGQUIT lets the command end, then the helper exits 131 and erases the folder" \
+  || fail "helper: SIGQUIT (rc $rc, $(cat "$WORK/quit" 2>/dev/null || echo 'command cut'), folder of '${quit_app:-?}')"
+
+# A stand-in whose helper was killed outright (SIGKILL: no trap runs) is swept by the next helper: a private folder of
+# this user whose recorded owner process is gone. A folder whose owner still runs, or that names none, is left alone.
+for name in gone alive unnamed; do mkdir -m 700 -p "$WORK/tmp/team-standin.$name/launcher-dev.treelab.app.app"; done
+echo 999999 >"$WORK/tmp/team-standin.gone/owner"   # above macOS's highest pid (99999): never a running process
+echo "$$" >"$WORK/tmp/team-standin.alive/owner"
+TEAM_STANDIN_TEST_ADHOC=1 helper 0 "" "helper next to leftover stand-ins" -- /usr/bin/true
+[[ ! -e "$WORK/tmp/team-standin.gone" ]] && pass "helper: a stand-in left by a killed helper is swept" \
+  || fail "helper: the stand-in of a gone helper is still there"
+[[ -d "$WORK/tmp/team-standin.alive" && -d "$WORK/tmp/team-standin.unnamed" ]] \
+  && pass "helper: a running helper's folder, or one naming no owner, is left alone" \
+  || fail "helper: swept a folder whose owner runs or that names none"
+rm -rf "$WORK/tmp/team-standin.alive" "$WORK/tmp/team-standin.unnamed"
 
 # --yield-open: a second bundle, signed with the app's identifier, in the stand-in's private folder, erased with it.
 cat >"$WORK/yield-probe" <<'PROBE'

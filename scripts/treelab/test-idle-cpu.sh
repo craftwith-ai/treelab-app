@@ -408,6 +408,21 @@ expect "H no team identity: the backup is left untouched" \
 expect "H no team identity: the CLI never ran" test ! -e "$WORK/h-cli-calls"
 modes="$(grep -oE 'CMUX_SOCKET_MODE=[A-Za-z]*' "$SCRIPT" | sort -u | tr '\n' ' ')"
 expect "H the engine is launched in cmuxOnly only (modes set: ${modes:-none})" test "$modes" == "CMUX_SOCKET_MODE=cmuxOnly "
+# The same run under a stand-in signed ad hoc (TEAM_STANDIN_TEST_ADHOC=1: the engine would refuse it): the tool runs
+# again under it with all its arguments, so it reaches the session backup guard, and still launches nothing.
+rm -f "$WORK/h-cli-calls"
+rc=0
+IDLE_CPU_TEST_HOME="$H_HOME" TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/h-tmp" \
+  "$SCRIPT" --case hidden --app "$WORK/HTreelab.app" --out "$WORK/h-out" >"$WORK/h.stdout" 2>"$WORK/h.stderr" || rc=$?
+expect "H under the stand-in, with its arguments: stops at the session backup guard (rc 2)" \
+  bash -c "[[ $rc == 2 ]] && grep -qF 'interrupted run' '$WORK/h.stderr'"
+expect "H under the stand-in: the CLI never ran, the backup is left untouched" \
+  bash -c "[[ ! -e '$WORK/h-cli-calls' && \"\$(cat '$H_BACKUP/session-sh.treelab.app.json')\" == saved ]]"
+# The cleanup puts the saved session back once: a stop signal that arrives while it runs (also when the run ends
+# normally or aborts, not only after an interruption) must not start it again over the restored files. No offline run
+# reaches the cleanup (it follows a real launch), so its first command is checked here and its work in the tower's run.
+expect "H the cleanup ignores stop signals before anything else" \
+  bash -c "awk '/^cleanup\\(\\) \\{/ { getline; print; exit }' '$SCRIPT' | grep -qE '^ *trap \"\" INT TERM HUP\$'"
 
 if ((failures)); then echo "test-idle-cpu: $failures failure(s)" >&2; exit 1; fi
 echo "test-idle-cpu: all passed"

@@ -391,6 +391,21 @@ def main():
                            timeout=30)
         check("K a stop signal sent again during the cleanup does not cut it",
               r.returncode == 143 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+        # A run that ends on its own goes through the same cleanup: a first stop signal that arrives while it runs does
+        # not cut it either (ep.measured: the run's measures, then its cleanup).
+        ended = ("import importlib.util, os, signal, sys, time\n"
+                 f"spec = importlib.util.spec_from_file_location('ep', {TOOL!r})\n"
+                 "ep = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(ep)\n"
+                 "ep.exit_on_signals()\n"
+                 "def cleanup():\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(0.2)\n"
+                 "    open(sys.argv[1], 'w').write('cleaned')\n"
+                 "sys.exit(ep.measured(lambda: 7, cleanup))\n")
+        for name in ("TERM", "INT", "HUP"):
+            marker = os.path.join(tmp, f"ended-{name}")
+            r = subprocess.run([sys.executable, "-I", "-c", ended % name, marker], capture_output=True, text=True,
+                               timeout=30)
+            check(f"K SIG{name} during the cleanup of a run that ended does not cut it",
+                  r.returncode == 7 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
 
     # L. cleanup
     run = ep.Run.__new__(ep.Run)
@@ -438,9 +453,23 @@ def main():
               "no Apple Development identity of team G7Z5T23RVC" in r.stderr, r.stderr[-300:])
         check("M checked before the session backup refusal", "interrupted run" not in r.stderr, r.stderr[-300:])
         check("M backup untouched, no out folder", open(saved).read() == "saved" and not os.path.exists(out_dir))
+        # Under a stand-in signed ad hoc (the engine would refuse it): the tool runs again under it with all its
+        # arguments, so it reaches the session backup refusal, and launches nothing.
+        r = run_tool(["run", "--app", app, "--out", out_dir], home, under=False,
+                     extra={"TEAM_STANDIN_TEST_ADHOC": "1", "TMPDIR": tmp})
+        check("M under the stand-in, with its arguments: stops at the session backup refusal (rc 2)",
+              r.returncode == 2 and "interrupted run" in r.stderr, (r.returncode, r.stderr[-300:]))
+        check("M under the stand-in: backup untouched, no out folder",
+              open(saved).read() == "saved" and not os.path.exists(out_dir))
     with open(TOOL) as tool, open(PROBE) as probe:
-        modes = set(re.findall(r"CMUX_SOCKET_MODE=[A-Za-z]*", tool.read() + probe.read()))
+        tool_text = tool.read()
+        modes = set(re.findall(r"CMUX_SOCKET_MODE=[A-Za-z]*", tool_text + probe.read()))
     check("M the engine is launched in cmuxOnly only", modes == {"CMUX_SOCKET_MODE=cmuxOnly"}, sorted(modes))
+    # `open` launches the engine when it is not running: every call of it sets cmuxOnly, even one meant to bring a
+    # running engine to the front (it may have died meanwhile).
+    opens = re.findall(r"\[\"/usr/bin/open\"[^\]]*\]", tool_text)
+    check("M every open of the engine sets cmuxOnly",
+          bool(opens) and all('"CMUX_SOCKET_MODE=cmuxOnly"' in call for call in opens), opens)
 
     # G. the screen probe compiles and refuses what is not a Treelab before doing anything
     if shutil.which("xcrun"):

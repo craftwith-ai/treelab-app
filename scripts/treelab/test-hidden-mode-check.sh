@@ -285,6 +285,16 @@ for phase in hidden stop; do
   fi
   if [[ ! -e "$WORK/cli-calls" ]]; then pass "$phase: no identity, the CLI never ran"; else fail "$phase: no identity, the CLI ran"; fi
 done
+# The same phase under a stand-in signed ad hoc (TEAM_STANDIN_TEST_ADHOC=1: the engine would refuse it): the bench runs
+# again under it with its arguments and the presence probe, so it reaches its "already runs" refusal.
+rc=0
+PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" TEAM_STANDIN_TEST_ADHOC=1 \
+  bash "$SCRIPT" --app "$APP" hidden >"$WORK/out" 2>&1 || rc=$?
+if [[ "$rc" == "1" ]] && grep -q "already runs" "$WORK/out"; then
+  pass "hidden under the stand-in, with its arguments: stops at a Treelab already running"
+else
+  fail "hidden under the stand-in: did not reach the running-engine refusal (rc $rc, $(tail -1 "$WORK/out"))"
+fi
 if kill -0 "$VICTIM" 2>/dev/null; then pass "stand-in: the running process was left alone"; else fail "stand-in: $VICTIM was killed"; fi
 kill "$VICTIM" 2>/dev/null || true
 VICTIM=""
