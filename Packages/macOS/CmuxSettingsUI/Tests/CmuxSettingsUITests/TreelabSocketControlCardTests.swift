@@ -50,18 +50,25 @@ struct TreelabSocketControlCardTests {
         #expect(!card.showsOpenAccessWarning)
     }
 
-    @Test func treelabUnderAProfileForcingOffOffersOnlyOff() throws {
+    /// A profile owns the mode: its note alone says why, never the frozen note (which would
+    /// claim that commands are accepted while the profile may turn the socket off).
+    @Test(arguments: [SocketControlMode.off, .cmuxOnly])
+    func treelabUnderAProfileOffersOnlyTheForcedMode(_ forced: SocketControlMode) throws {
         let card = try content(
             bundleIdentifier: "sh.treelab.app",
-            userMode: .cmuxOnly,
-            forcing: SocketControlMode.off.rawValue
+            userMode: .allowAll,
+            environment: ["CMUX_SOCKET_ENABLE": "1", "CMUX_SOCKET_MODE": "allowAll"],
+            forcing: forced.rawValue
         )
-        #expect(card.effectiveMode == .off)
-        #expect(card.choices == [.off])
+        #expect(card.effectiveMode == forced)
+        #expect(card.choices == [forced])
         #expect(!card.isPickerEnabled)
         #expect(card.showsManagedNote)
+        #expect(!card.showsFrozenNote)
         #expect(!card.showsModesNote)
         #expect(!card.showsOverridesNote)
+        #expect(!card.showsPasswordRow)
+        #expect(!card.showsOpenAccessWarning)
     }
 
     @Test func upstreamKeepsItsFiveModesAndNotes() throws {
