@@ -35,14 +35,17 @@ struct SocketControlCardContent: Equatable {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) {
         let isManaged = resolution.isManaged
-        effectiveMode = isManaged
+        let isFrozen = resolution.freezesMode
+        effectiveMode = isManaged || isFrozen
             ? resolution.mode
             : SocketControlSettings.effectiveMode(userMode: userMode, environment: environment)
-        choices = SocketControlMode.uiCases
-        isPickerEnabled = !isManaged
+        // A build that freezes its mode offers only the mode it applies (cmuxOnly, or what a
+        // profile forces): no other mode, password or open access to pick, no override to name.
+        choices = isFrozen ? [effectiveMode] : SocketControlMode.uiCases
+        isPickerEnabled = !isManaged && !isFrozen
         showsManagedNote = isManaged
-        showsModesNote = true
-        showsFrozenNote = false
-        showsOverridesNote = true
+        showsModesNote = !isFrozen
+        showsFrozenNote = isFrozen && !isManaged
+        showsOverridesNote = !isFrozen
     }
 }

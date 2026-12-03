@@ -293,6 +293,9 @@ public struct AutomationSection: View {
             if card.showsModesNote {
                 SettingsCardNote(String(localized: "settings.automation.socketMode.note", defaultValue: "“Off” turns control off. “cmux processes only” accepts only processes started in cmux terminals. “Automation mode” also accepts other apps running as this Mac user. “Password mode” requires a password. “Full open access” accepts any local process without a password and is unsafe."))
             }
+            if card.showsFrozenNote {
+                SettingsCardNote(String(localized: "settings.automation.socketMode.frozenNote", defaultValue: "This build always uses this mode: only processes started in cmux terminals, and the signed app that launched cmux, can send it commands. No environment variable, preference or cmux.json key widens it."))
+            }
             if isPassword {
                 SettingsCardDivider()
                 SettingsCardRow(

@@ -251,6 +251,21 @@ import Testing
         #expect(AppBranding.cmux.socketControlKeychainService == "com.cmuxterm.app.socket-control")
     }
 
+    // MARK: - Socket control mode
+
+    @Test func onlyTreelabFreezesItsSocketControlMode() {
+        #expect(AppBranding.treelab.freezesSocketControlMode)
+        #expect(!AppBranding.cmux.freezesSocketControlMode)
+        #expect(SocketControlSettings.freezesMode(bundleIdentifier: "sh.treelab.app"))
+        #expect(SocketControlSettings.freezesMode(bundleIdentifier: " sh.treelab.app.nightly "))
+        #expect(!SocketControlSettings.freezesMode(bundleIdentifier: "com.cmuxterm.app"))
+        #expect(!SocketControlSettings.freezesMode(bundleIdentifier: "com.cmuxterm.app.debug.my-tag"))
+        #expect(!SocketControlSettings.freezesMode(bundleIdentifier: "com.example.other"))
+        // No identifier: the running process's brand (cmux in this test host).
+        #expect(SocketControlSettings.freezesMode(bundleIdentifier: nil) == AppBranding.current.freezesSocketControlMode)
+        #expect(SocketControlSettings.freezesMode(bundleIdentifier: "") == AppBranding.current.freezesSocketControlMode)
+    }
+
     // MARK: - Names and folders read from the brand
 
     @Test func treelabRebrandsTranslatedNamesAndCmuxKeepsThem() {
