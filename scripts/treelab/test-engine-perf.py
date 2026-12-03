@@ -21,11 +21,17 @@
      stops the terminal's reader with text sent to the terminal, stops the run when the reader did not end, and
      gives the probe the scrubbed environment (no CMUX_*);
   J. the terminal reader, run in a pseudo-terminal: hides the cursor, records each byte but the stop, writes DONE;
-  K. SIGTERM and SIGHUP leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
+  K. SIGTERM, SIGHUP and SIGINT leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
+     a stop signal sent again during the cleanup (one ^C can arrive twice under the stand-in) does not cut it;
   L. cleanup: a process gone between two looks does not break it; the helpers it started are ended and waited for.
+  M. a run drives the engine as the private app does: it goes on under the team's stand-in (probe/team-standin.sh
+     --under), so without the team's identity it is refused (rc 2) before any other refusal, nothing moved; the only
+     socket mode the tool and its probe launch the engine with is cmuxOnly.
+Runs of the tool other than M's go as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test what follows it.
 Usage: python3 scripts/treelab/test-engine-perf.py   (exit 0 = all pass)
 """
 import importlib.util
+import inspect
 import os
 import plistlib
 import pty
@@ -58,9 +64,12 @@ def load_tool():
     return module
 
 
-def run_tool(args, home):
+def run_tool(args, home, under=True, extra=None):
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home, "ENGINE_PERF_TEST_HOME": home,
            "TMPDIR": os.environ.get("TMPDIR", "/tmp")}
+    if under:
+        env["TEAM_STANDIN_UNDER"] = "1"
+    env.update(extra or {})
     return subprocess.run([sys.executable, "-I", TOOL] + args, capture_output=True, text=True, env=env)
 
 
@@ -370,12 +379,47 @@ def main():
             "try:\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(5)\n"
             "finally:\n    open(sys.argv[1], 'w').write('cleaned')\n")
     with tempfile.TemporaryDirectory() as tmp:
-        for name, rc in (("TERM", 143), ("HUP", 129)):
+        for name, rc in (("TERM", 143), ("HUP", 129), ("INT", 130)):
             marker = os.path.join(tmp, f"cleaned-{name}")
             r = subprocess.run([sys.executable, "-I", "-c", code % name, marker], capture_output=True, text=True,
                                timeout=30)
             check(f"K SIG{name} goes through the cleanup", r.returncode == rc and os.path.exists(marker),
                   (r.returncode, r.stderr[-300:]))
+        again = code.replace("finally:\n", "finally:\n    os.kill(os.getpid(), signal.SIGTERM)\n"
+                             "    os.kill(os.getpid(), signal.SIGINT)\n    time.sleep(0.2)\n")
+        marker = os.path.join(tmp, "cleaned-again")
+        r = subprocess.run([sys.executable, "-I", "-c", again % "TERM", marker], capture_output=True, text=True,
+                           timeout=30)
+        check("K a stop signal sent again during the cleanup does not cut it",
+              r.returncode == 143 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+        # A run that ends on its own goes through the same cleanup: a first stop signal that arrives while it runs does
+        # not cut it either (ep.measured: the run's measures, then its cleanup).
+        ended = ("import importlib.util, os, signal, sys, time\n"
+                 f"spec = importlib.util.spec_from_file_location('ep', {TOOL!r})\n"
+                 "ep = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(ep)\n"
+                 "ep.exit_on_signals()\n"
+                 "def cleanup():\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(0.2)\n"
+                 "    open(sys.argv[1], 'w').write('cleaned')\n"
+                 "sys.exit(ep.measured(lambda: 7, cleanup))\n")
+        for name in ("TERM", "INT", "HUP"):
+            marker = os.path.join(tmp, f"ended-{name}")
+            r = subprocess.run([sys.executable, "-I", "-c", ended % name, marker], capture_output=True, text=True,
+                               timeout=30)
+            check(f"K SIG{name} during the cleanup of a run that ended does not cut it",
+                  r.returncode == 7 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+        # A stop that arrives just as the measures end is handled by CPython inside the call that blocks the stop
+        # signals: the cleanup still runs, then the run leaves with that stop's code.
+        late = ended.replace("def cleanup():\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(0.2)\n",
+                             "real = signal.pthread_sigmask\n"
+                             "def handled_now(how, mask):\n    previous = real(how, mask)\n"
+                             "    if how == signal.SIG_BLOCK:\n        raise SystemExit(143)\n    return previous\n"
+                             "ep.signal.pthread_sigmask = handled_now\n"
+                             "def cleanup():\n")
+        marker = os.path.join(tmp, "ended-late")
+        r = subprocess.run([sys.executable, "-I", "-c", late, marker], capture_output=True, text=True, timeout=30)
+        check("K a stop handled as the cleanup starts does not skip it",
+              r.returncode == 143 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
+    check("K a run goes through measured (its cleanup cannot be cut)", "measured(" in inspect.getsource(ep.cmd_run))
 
     # L. cleanup
     run = ep.Run.__new__(ep.Run)
@@ -399,6 +443,47 @@ def main():
         if child.returncode is None:
             child.kill()
             child.wait()
+
+    # M. under the team's stand-in, in cmuxOnly only. No team identity (an empty keychain listing) and a session backup
+    # left by an interrupted run: refused for the identity first, so neither this tool nor one without the stand-in
+    # (stopped by the backup) ever launches anything.
+    with tempfile.TemporaryDirectory() as tmp:
+        home = os.path.join(tmp, "home")
+        backup = os.path.join(home, ".local", "state", "treelab", "engine-perf-session-backup")
+        os.makedirs(backup)
+        saved = os.path.join(backup, "session-sh.treelab.app.json")
+        with open(saved, "w") as f:
+            f.write("saved")
+        listing = os.path.join(tmp, "no-identities")
+        with open(listing, "w") as f:
+            f.write("     0 valid identities found\n")
+        app = make_app(tmp, "Treelab.app", "sh.treelab.app")
+        out_dir = os.path.join(tmp, "out")
+        r = run_tool(["run", "--app", app, "--out", out_dir], home, under=False,
+                     extra={"TEAM_STANDIN_TEST_IDENTITIES": listing, "TMPDIR": tmp})
+        check("M no team identity: rc 2, nothing on stdout", r.returncode == 2 and r.stdout == "",
+              (r.returncode, r.stdout[-300:]))
+        check("M says the team's identity is missing",
+              "no Apple Development identity of team G7Z5T23RVC" in r.stderr, r.stderr[-300:])
+        check("M checked before the session backup refusal", "interrupted run" not in r.stderr, r.stderr[-300:])
+        check("M backup untouched, no out folder", open(saved).read() == "saved" and not os.path.exists(out_dir))
+        # Under a stand-in signed ad hoc (the engine would refuse it): the tool runs again under it with all its
+        # arguments, so it reaches the session backup refusal, and launches nothing.
+        r = run_tool(["run", "--app", app, "--out", out_dir], home, under=False,
+                     extra={"TEAM_STANDIN_TEST_ADHOC": "1", "TMPDIR": tmp})
+        check("M under the stand-in, with its arguments: stops at the session backup refusal (rc 2)",
+              r.returncode == 2 and "interrupted run" in r.stderr, (r.returncode, r.stderr[-300:]))
+        check("M under the stand-in: backup untouched, no out folder",
+              open(saved).read() == "saved" and not os.path.exists(out_dir))
+    with open(TOOL) as tool, open(PROBE) as probe:
+        tool_text = tool.read()
+        modes = set(re.findall(r"CMUX_SOCKET_MODE=[A-Za-z]*", tool_text + probe.read()))
+    check("M the engine is launched in cmuxOnly only", modes == {"CMUX_SOCKET_MODE=cmuxOnly"}, sorted(modes))
+    # `open` launches the engine when it is not running: every call of it sets cmuxOnly, even one meant to bring a
+    # running engine to the front (it may have died meanwhile).
+    opens = re.findall(r"\[\"/usr/bin/open\"[^\]]*\]", tool_text)
+    check("M every open of the engine sets cmuxOnly",
+          bool(opens) and all('"CMUX_SOCKET_MODE=cmuxOnly"' in call for call in opens), opens)
 
     # G. the screen probe compiles and refuses what is not a Treelab before doing anything
     if shutil.which("xcrun"):

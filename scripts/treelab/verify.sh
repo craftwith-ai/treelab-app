@@ -29,6 +29,9 @@
 #
 # The engine speed measure's offline test (lane audit-moteur), so a change to engine-perf.py or its probe that
 # breaks the statistics, a budget verdict, a refusal or the probe's build turns this red without launching Treelab.
+# Then the offline tests of the hidden-mode bench and of the app access check with its team stand-in (lane
+# audit-moteur), so a change that lets a measuring tool drive the engine outside the team's stand-in, launch it in
+# another socket mode than cmuxOnly, or lose a stop signal on its way to the run turns this red without launching it.
 #
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
@@ -59,6 +62,8 @@ TREELAB_CHECKS=(
   "python3 scripts/treelab/check-hosts.py"
   "python3 scripts/treelab/test-check-hosts.py"
   "python3 scripts/treelab/test-engine-perf.py"
+  "bash scripts/treelab/test-hidden-mode-check.sh"
+  "bash scripts/treelab/test-app-access-check.sh"
 )
 
 cd "$ROOT"

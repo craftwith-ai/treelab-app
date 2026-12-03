@@ -7,7 +7,7 @@
 //          Writes the clock in nanoseconds to <file> (through <file>.part, renamed): the first command of a new
 //          terminal uses it to say when it ran.
 //        perf-probe launch <app> <state dir> <timeout ms>
-//          Runs `open --env CMUX_SOCKET_MODE=automation -g <app>` with this process's environment and polls every
+//          Runs `open --env CMUX_SOCKET_MODE=cmuxOnly -g <app>` with this process's environment and polls every
 //          2 ms for the app's main process, its first on-screen window (owner, layer 0, wider than 100 points: no
 //          screen recording needed) and the socket named in <state dir>/last-socket-path answering ping.
 //          Prints PID=, WINDOW_MS=, SOCKET_MS= (from just before `open`), SOCKET_KIND=pong|connect; rc 1 on timeout.
@@ -134,7 +134,7 @@ func launch(app: String, stateDir: String, timeoutMs: UInt64) {
     requireTreelab(app: app)
     let opener = Process()
     opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    opener.arguments = ["--env", "CMUX_SOCKET_MODE=automation", "-g", app]
+    opener.arguments = ["--env", "CMUX_SOCKET_MODE=cmuxOnly", "-g", app]
     let started = uptimeNs()
     do { try opener.run() } catch { fail("open: \(error)") }
     let deadline = started + timeoutMs * 1_000_000

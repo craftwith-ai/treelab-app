@@ -18,16 +18,21 @@
 #                   launches nothing.
 # The 300 s window, the 60 s sample and the 5 agents are the agreement of 2026-12-01, not options.
 #
-# Steps: refuses (rc 2, nothing launched, nothing moved) the user's cmux, another app, a Treelab without its CLI, a
-# Treelab already running, a locked screen for a case with a window, and a session backup left by an interrupted run.
-# Then it moves the engine's saved session aside (session-sh.treelab.app* in Application Support/sh.treelab.app, the
-# only folder the build reads and writes) so the engine starts fresh, launches it in a scrubbed environment (the
-# socket's automation mode set for this process only), sets the case up, waits at least 120 s and then for a 15 s
-# window under 70 % of a core (the start-up; at most 600 s), measures 300 s with probe/idle-rusage.py (the screen's
-# lock read at every reading), then samples the main process with /usr/bin/sample for 60 s (after the window, not
-# during it: sample stops the process it watches and would add to the figure), stops the engine (rpc engine.stop,
-# else SIGTERM, else SIGKILL to its checked pid), ends the Claude sessions it started, and puts the saved session back
-# exactly once no Treelab runs (sha256 before = after, SESSION_RESTORED=yes).
+# Steps: a run drives the engine as Treelab's private app does: it goes on under the team's stand-in
+# (probe/team-standin.sh --under), which every CLI call and probe of the run descends from, so the engine admits them in
+# its default cmuxOnly mode, the private app's. Then it refuses (rc 2, nothing launched, nothing moved) a keychain
+# without the team's Apple Development identity (right after the arguments, before any other), the user's cmux, another
+# app, a Treelab without its CLI, a Treelab already running, a locked screen for a case with a window, and a session
+# backup left by an interrupted run. Then it moves the engine's saved session aside (session-sh.treelab.app* in
+# Application Support/sh.treelab.app, the only folder the build reads and writes) so the engine starts fresh, launches
+# it in a scrubbed environment (cmuxOnly set for this process only, so no stored setting widens the socket), sets the
+# case up, waits at least 120 s and then for a 15 s window under 70 % of a core (the start-up; at most 600 s), measures
+# 300 s with probe/idle-rusage.py (the screen's lock read at every reading), then samples the main process with
+# /usr/bin/sample for 60 s (after the window, not during it: sample stops the process it watches and would add to the
+# figure), stops the engine (rpc engine.stop, else SIGTERM, else SIGKILL to its checked pid), ends the Claude sessions
+# it started, and puts the saved session back exactly once no Treelab runs (sha256 before = after,
+# SESSION_RESTORED=yes). A stop signal (INT, TERM, HUP; sent to this script, it reaches the run through the stand-in)
+# goes through that cleanup; one sent again meanwhile is ignored.
 #
 # Prints KEY=value: CASE, APP, ENGINE_PID, MAC_PROCESSES, SCREEN_LOCKED, USER_IDLE_S, CALM_S, then idle-rusage's
 # summary (ENGINE_CPU_PCT: the engine and its helpers, without the programs run in its terminals; TREE_CPU_PCT; …),
@@ -54,7 +59,8 @@ STATE_DIR="$HOME_DIR/.local/state/treelab"
 SESSION_DIR="$HOME_DIR/Library/Application Support/$BUNDLE_ID"
 BACKUP="$STATE_DIR/idle-cpu-session-backup"
 WORK="${TMPDIR:-/tmp}/treelab-idle-cpu"
-ENGINE_ENV=(--env CMUX_SOCKET_MODE=automation)
+ENGINE_ENV=(--env CMUX_SOCKET_MODE=cmuxOnly)
+ARGS=("$@")
 
 refuse() { echo "REFUSED: $*" >&2; exit 2; }
 note() { echo "idle-cpu: $*" >&2; }
@@ -170,6 +176,10 @@ fi
 
 # --- Guards: nothing is launched or moved before they all pass --------------------------------------------------
 case "$CASE" in empty|agents|hidden) ;; "") refuse "name a case: --case empty|agents|hidden" ;; *) refuse "unknown case '$CASE'" ;; esac
+# The run goes on under the team's stand-in, as lab under the private app: rc 2 here without the team's identity.
+if [[ "${TEAM_STANDIN_UNDER:-}" != "1" ]]; then
+  exec "$BASH" "$PROBE_DIR/team-standin.sh" --under -- "$BASH" "$0" "${ARGS[@]+"${ARGS[@]}"}"
+fi
 [[ -d "$APP" ]] || refuse "no app at $APP"
 APP="$(cd "$APP" && pwd -P)"
 id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist" 2>/dev/null || true)"
@@ -273,7 +283,10 @@ end_agents() {
   done
 }
 
-cleanup() { # stops what this run started and puts the saved session back; safe to run twice
+# cleanup: stops what this run started and puts the saved session back; safe to run twice. A stop that arrives while it
+# runs (the run ended or aborts, or one ^C arrives twice under the stand-in) never cuts it.
+cleanup() {
+  trap "" INT TERM HUP
   stop_engine || true
   end_agents || true
   if [[ -z "$RESTORED" ]]; then
@@ -282,7 +295,8 @@ cleanup() { # stops what this run started and puts the saved session back; safe 
   fi
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM HUP   # an interruption still runs cleanup
+# An interruption still runs cleanup, once: a stop signal sent again (one ^C arrives twice under the stand-in) is ignored.
+trap 'trap "" INT TERM HUP; exit 130' INT TERM HUP
 
 # abort_run <reason>: a run that cannot reach its window stops what it started, puts the session back and says why.
 abort_run() {

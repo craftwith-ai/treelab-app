@@ -9,8 +9,14 @@
 #   of the app aimed at; here it is a throwaway `sleep`, which must survive. With a stand-in presence probe
 #   (HIDDEN_MODE_CHECK_PROBE) and a stand-in engine process inside the app: a running pid outside the app is refused,
 #   an app given through a symbolic link is accepted, and the kill checks the pid again (the engine changed meanwhile);
+#   the crash phase reads the session where Treelab saves it (Application Support/sh.treelab.app);
 # - agent: a workspace already open in the agent folder (Claude resumed by an earlier run) is closed before a new one
 #   is made, so a second run never types into the resumed Claude;
+# - stand-in: every phase drives the engine as the private app does, under the team's stand-in (probe/team-standin.sh
+#   --under): without the team's identity a phase is refused (rc 2) before anything runs (a script without the stand-in
+#   stops later, never at `open`); the only socket mode the engine is launched with is cmuxOnly;
+# - all: close-window gives the front back between open and always.
+# The other checks run as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test what follows it.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid),
 # and the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
 # Usage: scripts/treelab/test-hidden-mode-check.sh   (exit 0 = all pass)
@@ -81,7 +87,7 @@ chmod +x "$APP/Contents/Resources/bin/cmux"
 
 run_phase() { # <phase> [app] -> rc in $rc, output in $WORK/out
   rc=0
-  PATH="$WORK/bin:$PATH" bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
+  PATH="$WORK/bin:$PATH" TEAM_STANDIN_UNDER=1 bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
 }
 
 # Bundle guard: an app that is not sh.treelab.app (the user's cmux id here) is refused before its CLI runs.
@@ -179,11 +185,13 @@ env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun clang -o "$APP/Contents/MacOS/Tre
   || { echo "FAIL: cannot build the stand-in engine" >&2; exit 1; }
 ln -s "$APP" "$WORK/Linked.app"
 BENCH_WORK="$WORK/tmp/treelab-hidden-mode-check" # the script's own folder under TMPDIR
-SESSION_DIR="$WORK/home/Library/Application Support/cmux"
-mkdir -p "$SESSION_DIR"
+# Treelab saves its session in its brand's folder (SessionSnapshotFileLocation with AppBranding: Application
+# Support/sh.treelab.app), never in upstream's Application Support/cmux, which this home also holds, empty.
+SESSION_DIR="$WORK/home/Library/Application Support/sh.treelab.app"
+mkdir -p "$SESSION_DIR" "$WORK/home/Library/Application Support/cmux"
 run_staged() { # <phase> [app] -> like run_phase, with the stand-in probe and a throwaway TMPDIR
   rc=0
-  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" \
+  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" TEAM_STANDIN_UNDER=1 \
     bash "$SCRIPT" --app "${2:-$APP}" "$1" >"$WORK/out" 2>&1 || rc=$?
 }
 start_engine() { "$APP/Contents/MacOS/Treelab" & ENGINE=$!; VICTIM="$ENGINE"; echo "$ENGINE" >"$WORK/status-pid"; }
@@ -231,7 +239,7 @@ printf '{"windows":[{"dirs":["%s","%s"]}]}\n' "$BENCH_WORK/crash-a" "$BENCH_WORK
 run_staged crash
 if [[ "$rc" == "1" ]] && grep -q "ok: crash: two workspaces in their folders" "$WORK/out" \
   && grep -q "refusing to kill pid $ENGINE: not the running" "$WORK/out"; then
-  pass "crash: the kill checks the pid again and refuses one no longer running the engine"
+  pass "crash: the session saved in Application Support/sh.treelab.app is read; the kill checks the pid again"
 else
   fail "crash: the kill did not check the pid again (rc $rc, $(tail -1 "$WORK/out"))"
 fi
@@ -259,5 +267,60 @@ else
 fi
 stop_engine
 
+# Stand-in: no team identity (an empty keychain listing), not yet under the stand-in. A Treelab is said running.
+printf '     0 valid identities found\n' >"$WORK/no-identities"
+sleep 300 &
+VICTIM=$!
+presence_line "$VICTIM" accessory 0 >"$WORK/presence"
+echo "$VICTIM" >"$WORK/status-pid"
+# hidden stops at "already runs", stop at a CLI that refuses engine.stop: neither reaches `open` without the stand-in.
+for phase in hidden stop; do
+  rm -f "$WORK/cli-calls"
+  rc=0
+  PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" \
+    TEAM_STANDIN_TEST_IDENTITIES="$WORK/no-identities" bash "$SCRIPT" --app "$APP" "$phase" >"$WORK/out" 2>&1 || rc=$?
+  if [[ "$rc" == "2" ]] && grep -q "no Apple Development identity of team G7Z5T23RVC" "$WORK/out"; then
+    pass "$phase: without the team's identity, refused (rc 2) before anything runs"
+  else
+    fail "$phase: not refused for the missing team identity (rc $rc, $(tail -1 "$WORK/out"))"
+  fi
+  if [[ ! -e "$WORK/cli-calls" ]]; then pass "$phase: no identity, the CLI never ran"; else fail "$phase: no identity, the CLI ran"; fi
+done
+# The same phase under a stand-in signed ad hoc (TEAM_STANDIN_TEST_ADHOC=1: the engine would refuse it): the bench runs
+# again under it with its arguments and the presence probe, so it reaches its "already runs" refusal.
+rc=0
+PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" HIDDEN_MODE_CHECK_PROBE="$WORK/bin/presence" TEAM_STANDIN_TEST_ADHOC=1 \
+  bash "$SCRIPT" --app "$APP" hidden >"$WORK/out" 2>&1 || rc=$?
+if [[ "$rc" == "1" ]] && grep -q "already runs" "$WORK/out"; then
+  pass "hidden under the stand-in, with its arguments: stops at a Treelab already running"
+else
+  fail "hidden under the stand-in: did not reach the running-engine refusal (rc $rc, $(tail -1 "$WORK/out"))"
+fi
+if kill -0 "$VICTIM" 2>/dev/null; then pass "stand-in: the running process was left alone"; else fail "stand-in: $VICTIM was killed"; fi
+kill "$VICTIM" 2>/dev/null || true
+VICTIM=""
+modes="$(grep -oE 'CMUX_SOCKET_MODE=[A-Za-z]*' "$SCRIPT" | sort -u | tr '\n' ' ')"
+if [[ "$modes" == "CMUX_SOCKET_MODE=cmuxOnly " ]]; then
+  pass "the engine is launched in cmuxOnly only"
+else
+  fail "the engine is launched with socket modes other than cmuxOnly: ${modes:-none}"
+fi
+
+# all: open leaves the engine in front (the contract asks it), and always measures a focus theft only with the engine
+# not in front: stop then hidden (the private app's own relaunch) come between the two. Never close-window there: it
+# closes the session's terminals, and the stop after always would save a session without them. Text-level check: the
+# behaviour is proven live (C2), an offline all would need a real open.
+all_line="$(sed -nE 's/^ *all\) *(.*)/\1/p' "$SCRIPT")"
+if [[ "$all_line" == *"phase_open; phase_stop; phase_hidden; phase_always;"* ]]; then
+  pass "all: calls stop then hidden between open and always"
+else
+  fail "all: does not call stop then hidden between open and always (${all_line:-no all line})"
+fi
+if [[ "$all_line" == *phase_close_window* ]]; then
+  fail "all: calls close-window, which closes the saved session's terminals"
+else
+  pass "all: never calls close-window"
+fi
+
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
-echo "PASS: hidden-mode-check bundle, socket and kill guards, session gate, agent workspace reset"
+echo "PASS: hidden-mode-check bundle, socket and kill guards, session gate, agent workspace reset, team stand-in"

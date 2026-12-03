@@ -13,8 +13,8 @@
 #                 alone after `settings`): no Dock icon (sampled every 10 ms), the same number of windows on screen,
 #                 terminal_shown unchanged (the settings in front do not bring the terminal back), same pid.
 #   open          rpc engine.open_terminal sent by a stand-in of the private app that yields it the front
-#                 (probe/yield-open.swift): a window on screen, the app in front, still no Dock icon; records pid and
-#                 terminals.
+#                 (probe/yield-open.swift, signed by the team: probe/team-standin.sh --yield-open): a window on screen,
+#                 the app in front, still no Dock icon; records pid and terminals.
 #   settings      rpc engine.open_settings {"target":"app"} sent the same way, with nothing of the engine on screen or
 #                 with the terminal alone: one window more on screen, the app in front, no Dock icon, terminal_shown
 #                 unchanged (the hidden terminal stays hidden); then an unknown, an empty and a non-text target are each
@@ -45,12 +45,17 @@
 #                 Claude Code session started in a new background terminal (one short prompt to haiku),
 #                 waited until the saved session records it as running (8 s autosave); kill -9 and the same relaunch:
 #                 the restored terminal runs Claude again on the same session id, still hidden.
-#   all           hidden, reopen, open, always, stop, hidden-always, stop, normal, stop
-#                 (no close/⌘Q in between: done by hand).
+#   all           hidden, reopen, open, stop, hidden, always, stop, hidden-always, stop, normal, stop
+#                 (stop then hidden, the private app's own relaunch, give back the front that open took, so that always
+#                 can measure a focus theft; the session keeps its terminals; no close button nor ⌘Q: done by hand).
 #
 # Usage: scripts/treelab/hidden-mode-check.sh [--app path/to/Treelab.app] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
-# Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage.
+# Drives the engine as the private app does, in the engine's default cmuxOnly mode: every phase runs under the team's
+# stand-in (probe/team-standin.sh --under), which every CLI call and probe descends from; open, settings and all also
+# get the team-signed yield-open stand-in, which the engine admits by its own signature (`open` makes launchd its
+# parent). Without the team's Apple Development identity, a phase stops first, rc 2, nothing run.
+# Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage or no team identity.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -59,22 +64,30 @@ BUNDLE_ID="sh.treelab.app"
 HOME_DIR="$(perl -e 'print((getpwuid($<))[7])')"
 STATE_DIR="$HOME_DIR/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-hidden-mode-check"
-# This bench talks to the engine from an ordinary shell, which the engine's default cmuxOnly mode refuses (only its own
-# terminals and the signed private app get in): every launch here sets the automation mode for that process only,
-# never the stored setting. The private app launches with the same open command and arguments, without this variable.
-ENGINE_ENV=(--env CMUX_SOCKET_MODE=automation)
+# cmuxOnly, the engine's default mode, set for that process only at every launch here: a stored setting that widens the
+# socket (defaults, cmux.json) never lets this bench in by another way than the private app's.
+ENGINE_ENV=(--env CMUX_SOCKET_MODE=cmuxOnly)
 PHASE=""
+ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,58p' "$0"; exit 0 ;;
     hidden|reopen|reopen-shown|open|settings|settings-upstream|hidden-again|focus|close-window|exit-shell|always|hidden-always|stop|normal|crash|agent|all)
       PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 [[ -n "$PHASE" ]] || { echo "error: name a phase (see --help)" >&2; exit 2; }
+
+# Under the team's stand-in, as lab under the private app (rc 2 here without the team's identity); with the yield-open
+# stand-in for the phases that send a message from the front.
+STANDIN_ARGS=(--under)
+case "$PHASE" in open|settings|all) STANDIN_ARGS+=(--yield-open) ;; esac
+if [[ "${TEAM_STANDIN_UNDER:-}" != "1" || ( "${#STANDIN_ARGS[@]}" -gt 1 && -z "${TEAM_STANDIN_YIELD_APP:-}" ) ]]; then
+  exec "$BASH" "$ROOT/scripts/treelab/probe/team-standin.sh" "${STANDIN_ARGS[@]}" -- "$BASH" "$0" "${ARGS[@]}"
+fi
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
@@ -118,31 +131,15 @@ dock_watch_end() { # <what>
 }
 
 # The private app's stand-in for "Open the terminal": a tiny app launched in front that yields activation to the
-# engine (macOS 14+ only lets an app come to the front when the front app yields), then sends the message.
-YIELD_SRC="$ROOT/scripts/treelab/probe/yield-open.swift"
-YIELD_APP="$WORK/yield-open-$(shasum -a 256 "$YIELD_SRC" | cut -c1-12).app"
-if [[ ! -x "$YIELD_APP/Contents/MacOS/yield-open" ]]; then
-  mkdir -p "$YIELD_APP/Contents/MacOS"
-  env -i HOME="$HOME" PATH="/usr/bin:/bin" xcrun swiftc -O "$YIELD_SRC" -o "$YIELD_APP/Contents/MacOS/yield-open" >/dev/null \
-    || fail "cannot build the yield-open probe"
-  cat >"$YIELD_APP/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>sh.treelab.probe.yield-open</string>
-  <key>CFBundleExecutable</key><string>yield-open</string>
-  <key>CFBundleName</key><string>yield-open</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-</dict></plist>
-PLIST
-fi
-
+# engine (macOS 14+ only lets an app come to the front when the front app yields), then sends the message. Built and
+# signed by the team in the stand-in's private folder (TEAM_STANDIN_YIELD_APP), erased with it.
 message_from_front() { # [method [params]]: prints the engine's answer; fails unless the CLI returned 0
   local answer_file="$WORK/open-answer" rc socket
+  [[ -n "${TEAM_STANDIN_YIELD_APP:-}" ]] || fail "no yield-open stand-in (probe/team-standin.sh --yield-open)"
   socket="$(socket_path)" || exit 1
   rm -f "$answer_file"
   env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -W -n "$YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file" "$@"
+    open -W -n "$TEAM_STANDIN_YIELD_APP" --args "$BUNDLE_ID" "$CLI" "$socket" "$answer_file" "$@"
   [[ -s "$answer_file" ]] || fail "the yield-open probe wrote no answer"
   rc="$(tail -1 "$answer_file")"
   [[ "$rc" == "rc=0" ]] || fail "yield-open probe: $rc (90: it never got the front; else the CLI's code)"
@@ -503,7 +500,8 @@ phase_normal() {
 # open as the first launch. These phases kill the engine with SIGKILL (no chance to save or clean up), relaunch it
 # that way and check what comes back.
 
-SESSION_FILE="$HOME_DIR/Library/Application Support/cmux/session-$BUNDLE_ID.json"
+# Treelab saves its session in its brand's folder (Application Support/sh.treelab.app), not in upstream's cmux folder.
+SESSION_FILE="$HOME_DIR/Library/Application Support/$BUNDLE_ID/session-$BUNDLE_ID.json"
 CRASH_DIRS=("$WORK/crash-a" "$WORK/crash-b")
 AGENT_DIR="$WORK/agent"
 
@@ -736,7 +734,7 @@ case "$PHASE" in
   normal) phase_normal ;;
   crash) phase_crash ;;
   agent) phase_agent ;;
-  all) phase_hidden; phase_reopen; phase_open; phase_always; phase_stop; phase_hidden_always; phase_stop
-       phase_normal; phase_stop ;;
+  all) phase_hidden; phase_reopen; phase_open; phase_stop; phase_hidden; phase_always; phase_stop; phase_hidden_always
+       phase_stop; phase_normal; phase_stop ;;
 esac
 echo "PASS: $PHASE"

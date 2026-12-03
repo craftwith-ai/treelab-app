@@ -3,8 +3,11 @@
 
 Usage:
   engine-perf.py run --app path/to/Treelab.app --out DIR [--only launch,memory,typing,throughput,tab,usage]
-      Launches the engine (sh.treelab.app only) in a scrubbed environment with the socket's automation mode for this
-      process only, measures, stops it and puts the saved session back. Needs the screen unlocked and untouched.
+      Launches the engine (sh.treelab.app only) in a scrubbed environment in cmuxOnly, the engine's default mode, set
+      for that process only (no stored setting widens the socket), measures, stops it and puts the saved session back.
+      Drives the engine as the private app does: the run goes on under the team's stand-in (probe/team-standin.sh
+      --under), which every CLI call and probe descends from. Needs the screen unlocked and untouched. A stop signal
+      (INT, TERM, HUP; sent to this process, it reaches the run through the stand-in) goes through the cleanup.
         launch      6 launches with `open -g`: the time until the first engine window is on screen and the socket
                     answers ping (the later of the two); run 1 is the cold launch, kept apart from the median.
         memory      footprint of the engine and its helpers (not the programs run in its terminals), 120 s after the
@@ -24,8 +27,9 @@ Usage:
   engine-perf.py files --since EPOCH --root DIR [--root DIR]... [--exclude DIR]... [--maxdepth N]
       Lists the files changed after EPOCH (FILE=path), then FILES=n; a folder that cannot be read is named
       (UNREADABLE=path).
-Refusals (rc 2, nothing launched, nothing moved): no app, the user's cmux, another app, a Treelab without its bundled
-CLI, a session backup left by an interrupted run, a Treelab already running, a locked screen.
+Refusals (rc 2, nothing launched, nothing moved): a keychain without the team's Apple Development identity (right after
+the arguments, before any other), no app, the user's cmux, another app, a Treelab without its bundled CLI, a session
+backup left by an interrupted run, a Treelab already running, a locked screen.
 """
 import argparse
 import importlib.util
@@ -46,6 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROBE_SRC = os.path.join(HERE, "probe", "perf-probe.swift")
 RUSAGE_SRC = os.path.join(HERE, "probe", "idle-rusage.py")
 IDLE_NET = os.path.join(HERE, "idle-net.sh")
+TEAM_STANDIN = os.path.join(HERE, "probe", "team-standin.sh")
 BUNDLE_ID = "sh.treelab.app"
 HOME_DIR = os.environ.get("ENGINE_PERF_TEST_HOME") or pwd.getpwuid(os.getuid()).pw_dir
 STATE_DIR = os.path.join(HOME_DIR, ".local", "state", "treelab")
@@ -254,13 +259,49 @@ def refuse(message):
     sys.exit(2)
 
 
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
 def exit_on_signals():
-    """A stop signal (a caller's timeout, a closed terminal) leaves through the run's cleanup: engine stopped, saved
-    session put back; rc 128 + signal."""
+    """A stop signal (a caller's timeout, a closed terminal, ^C) leaves through the run's cleanup: engine stopped, saved
+    session put back; rc 128 + signal. One sent again is ignored, so it never cuts the cleanup short: under the team's
+    stand-in, one ^C reaches the run both from the terminal and through the stand-in."""
     def leave(signum, _frame):
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
         raise SystemExit(128 + signum)
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in STOP_SIGNALS:
         signal.signal(sig, leave)
+
+
+def measured(body, cleanup):
+    """Runs body, then cleanup, whatever body's outcome, and returns body's result. Stop signals stay blocked from the
+    end of body until this process exits: one that arrives then (a run that ended on its own, or a first stop already on
+    its way out through here) never cuts the cleanup, nor starts it again. One that arrived just before the block is
+    handled by CPython inside the blocking call: it leaves after the cleanup, with its own code."""
+    try:
+        return body()
+    finally:
+        stop = None
+        try:
+            signal.pthread_sigmask(signal.SIG_BLOCK, set(STOP_SIGNALS))
+        except SystemExit as handled:
+            stop = handled
+        cleanup()
+        if stop is not None:
+            raise stop
+
+
+def run_under_standin(argv):
+    """A run drives the engine as the private app does: unless it already does (TEAM_STANDIN_UNDER=1), this process
+    becomes probe/team-standin.sh --under, which runs this tool again as the team-signed stand-in's child. Without the
+    team's identity it ends there, rc 2, before any other refusal."""
+    if os.environ.get("TEAM_STANDIN_UNDER") == "1":
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv("/bin/bash", ["/bin/bash", TEAM_STANDIN, "--under", "--", sys.executable, "-I", os.path.abspath(__file__)]
+             + list(argv))
 
 
 def memory_env(terminal, procs, browser, browser_procs, url):
@@ -508,7 +549,8 @@ class Run:
         self.rpc("surface.send_text", {"surface_id": surface, "text": text})
 
     def front(self):
-        subprocess.run(["/usr/bin/open", self.app], env=self.env)       # brings the engine to the front
+        # Brings the engine to the front; launches it, in cmuxOnly, if it died meanwhile (`open` passes no environment).
+        subprocess.run(["/usr/bin/open", "--env", "CMUX_SOCKET_MODE=cmuxOnly", self.app], env=self.env)
 
     def typing(self, keys=50):
         self.ensure_engine()
@@ -708,24 +750,25 @@ def cmd_run(args):
     write(os.path.join(run.out, "run.env"), f"APP={app}\nSTARTED={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
           f"MAC_PROCESSES={len(ps_rows())}\n")
     exit_on_signals()
-    stops = {signal.SIGTERM, signal.SIGHUP}
-    signal.pthread_sigmask(signal.SIG_BLOCK, stops)     # the session moves whole: a stop waits for the try below
+    stops = set(STOP_SIGNALS)
+    signal.pthread_sigmask(signal.SIG_BLOCK, stops)     # the session moves whole: a stop waits for the measures
     run.save_session()
-    status = 0
-    try:
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
-        for measure in only:
-            if screen_locked():
-                raise RuntimeError(f"the screen locked before {measure}")
-            note(f"--- {measure}")
-            getattr(run, measure)()
-    except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
-        note(f"ABORTED: {error}")
-        with open(os.path.join(run.out, "run.env"), "a") as f:
-            f.write(f"ABORTED={error}\n")
-        status = 1
-    finally:
-        run.cleanup()
+
+    def measures():
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, stops)
+            for measure in only:
+                if screen_locked():
+                    raise RuntimeError(f"the screen locked before {measure}")
+                note(f"--- {measure}")
+                getattr(run, measure)()
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as error:
+            note(f"ABORTED: {error}")
+            with open(os.path.join(run.out, "run.env"), "a") as f:
+                f.write(f"ABORTED={error}\n")
+            return 1
+        return 0
+    status = measured(measures, run.cleanup)
     lines, _ = summarize(run.out)
     print("\n".join(lines))
     print(f"OUT={run.out}")
@@ -759,6 +802,7 @@ def main(argv):
             print(f"UNREADABLE={path}")
         print(f"FILES={len(found)}")
         return 0
+    run_under_standin(argv)
     return cmd_run(args)
 
 
