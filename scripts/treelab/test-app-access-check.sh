@@ -284,6 +284,12 @@ for caller in handles-term ignores-term; do
     && pass "helper --under: SIGINT to the helper reaches the command as SIG$expected (caller $caller), rc 9 passed on" \
     || fail "helper --under: SIGINT, caller $caller: the command got '${got:-nothing}', expected $expected (rc $rc)"
 done
+# The helper's help says what the command gets for each stop signal.
+if bash "$HELPER" --help | grep -q "INT goes on as TERM"; then
+  pass "helper --help: INT goes on as TERM"
+else
+  fail "helper --help: does not say that INT goes on as TERM"
+fi
 # The command's own code is passed on after a stop even when it is 127 (bash 4+ answers 127 to a second wait on a code
 # already read: the helper tells the two apart).
 cat >"$WORK/exit127-probe" <<'PROBE'

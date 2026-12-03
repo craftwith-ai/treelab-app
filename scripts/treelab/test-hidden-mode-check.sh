@@ -14,7 +14,8 @@
 #   is made, so a second run never types into the resumed Claude;
 # - stand-in: every phase drives the engine as the private app does, under the team's stand-in (probe/team-standin.sh
 #   --under): without the team's identity a phase is refused (rc 2) before anything runs (a script without the stand-in
-#   stops later, never at `open`); the only socket mode the engine is launched with is cmuxOnly.
+#   stops later, never at `open`); the only socket mode the engine is launched with is cmuxOnly;
+# - all: close-window gives the front back between open and always.
 # The other checks run as if under the stand-in already (TEAM_STANDIN_UNDER=1): they test what follows it.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid),
 # and the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
@@ -303,6 +304,15 @@ if [[ "$modes" == "CMUX_SOCKET_MODE=cmuxOnly " ]]; then
   pass "the engine is launched in cmuxOnly only"
 else
   fail "the engine is launched with socket modes other than cmuxOnly: ${modes:-none}"
+fi
+
+# all: open leaves the engine in front (the contract asks it), and always measures a focus theft only with the engine
+# not in front: close-window (a socket close, no click nor key) gives the front back between the two.
+all_line="$(sed -nE 's/^ *all\) *(.*)/\1/p' "$SCRIPT")"
+if [[ "$all_line" == *"phase_open; phase_close_window; phase_always;"* ]]; then
+  pass "all: close-window gives the front back between open and always"
+else
+  fail "all: always follows open with the engine still in front (${all_line:-no all line})"
 fi
 
 if ((failures > 0)); then echo "FAILED: $failures" >&2; exit 1; fi
