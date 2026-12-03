@@ -87,6 +87,17 @@ struct TreelabSocketControlCardTests {
         #expect(!card.sizesPickerToItsLabel)
     }
 
+    /// Under a profile, upstream cmux keeps its five modes listed (picker disabled) in the
+    /// section's control column: only a build that freezes its mode sizes the picker to its label.
+    @Test func upstreamUnderAProfileKeepsItsColumn() throws {
+        let card = try content(bundleIdentifier: "com.cmuxterm.app", userMode: .automation, forcing: "cmuxOnly")
+        #expect(card.effectiveMode == .cmuxOnly)
+        #expect(card.choices == SocketControlMode.uiCases)
+        #expect(!card.isPickerEnabled)
+        #expect(card.showsManagedNote)
+        #expect(!card.sizesPickerToItsLabel)
+    }
+
     @Test func upstreamStillShowsThePasswordRowAndTheOpenAccessWarning() throws {
         #expect(try content(bundleIdentifier: "com.cmuxterm.app", userMode: .password).showsPasswordRow)
         #expect(try content(bundleIdentifier: "com.cmuxterm.app", userMode: .allowAll).showsOpenAccessWarning)
