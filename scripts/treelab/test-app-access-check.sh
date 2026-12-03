@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Tests scripts/treelab/app-access-check.sh without an engine: bad usage exits 2; a missing app, an app that is not
-# sh.treelab.app, and a last-socket-path naming the user's cmux socket each exit 1 with a refusal before the bundled
-# CLI ever runs. Then the stand-in app's probe (probe/launcher-app.swift), built for real: it exits with its child's
-# code (127 when the program cannot start, 128+n when the child dies of signal n, 2 without arguments), is the parent of
-# the program it runs, as the private app is the parent of the CLI, and passes a stop signal on to it. Then the team
-# stand-in helper (probe/team-standin.sh): bad usage and a keychain without the team's identity exit 2 before anything
-# runs; through its ad hoc test seam (no team identity needed), the command gets a stand-in signed with the app's
-# identifier in a private folder, its exit code is passed on and the folder is gone afterwards; with --under the command
-# runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app, and a stop signal sent to the
-# helper reaches it through the stand-in; with --yield-open it also gets a yield-open bundle (probe/yield-open.swift)
-# signed the same way in the same folder, gone afterwards too.
-# The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid), and
-# the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
+# Tests scripts/treelab/app-access-check.sh without an engine: bad usage exits 2 (--widen only with start or all; the
+# help says what it asks); a missing app, an app that is not sh.treelab.app, and a last-socket-path naming the user's
+# cmux socket each exit 1 with a refusal before the bundled CLI ever runs. Then the stand-in app's probe
+# (probe/launcher-app.swift), built for real: it exits with its child's code (127 when the program cannot start, 128+n
+# when the child dies of signal n, 2 without arguments), is the parent of the program it runs, as the private app is the
+# parent of the CLI, and passes a stop signal on to it. Then the team stand-in helper (probe/team-standin.sh): bad usage
+# and a keychain without the team's identity exit 2 before anything runs; through its ad hoc test seam (no team identity
+# needed), the command gets a stand-in signed with the app's identifier in a private folder, its exit code is passed on
+# and the folder is gone afterwards; with --under the command runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as
+# lab runs under the private app, and a stop signal sent to the helper reaches it through the stand-in; with
+# --yield-open it also gets a yield-open bundle (probe/yield-open.swift) signed the same way in the same folder, gone
+# afterwards too. The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's
+# getpwuid), and the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is
+# touched.
 # Usage: scripts/treelab/test-app-access-check.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -56,6 +57,9 @@ run() { # <expected rc> <expected message, regex or empty> <label> <arguments...
 
 run 2 "name a phase" "no phase" --app "$WORK/Treelab.app"
 run 2 "unknown argument" "unknown phase" --app "$WORK/Treelab.app" ping
+run 2 "error: --widen goes with start or all only" "--widen with check" --app "$WORK/Treelab.app" --widen check
+run 2 "error: --widen goes with start or all only" "--widen with red" --app "$WORK/Treelab.app" red --widen
+run 0 "With --widen, the launch asks for full open access" "help says what --widen asks" --help
 run 1 "no app at" "missing app" --app "$WORK/Missing.app" check
 run 1 "refusing: .* not sh\\.treelab\\.app" "another app id" --app "$WORK/Other.app" stop
 for phase in start check stop red; do
