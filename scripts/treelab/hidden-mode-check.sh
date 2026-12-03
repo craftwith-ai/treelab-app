@@ -499,7 +499,8 @@ phase_normal() {
 # open as the first launch. These phases kill the engine with SIGKILL (no chance to save or clean up), relaunch it
 # that way and check what comes back.
 
-SESSION_FILE="$HOME_DIR/Library/Application Support/cmux/session-$BUNDLE_ID.json"
+# Treelab saves its session in its brand's folder (Application Support/sh.treelab.app), not in upstream's cmux folder.
+SESSION_FILE="$HOME_DIR/Library/Application Support/$BUNDLE_ID/session-$BUNDLE_ID.json"
 CRASH_DIRS=("$WORK/crash-a" "$WORK/crash-b")
 AGENT_DIR="$WORK/agent"
 
