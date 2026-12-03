@@ -2,13 +2,14 @@
 # Tests scripts/treelab/app-access-check.sh without an engine: bad usage exits 2; a missing app, an app that is not
 # sh.treelab.app, and a last-socket-path naming the user's cmux socket each exit 1 with a refusal before the bundled
 # CLI ever runs. Then the stand-in app's probe (probe/launcher-app.swift), built for real: it exits with its child's
-# code (127 when the program cannot start, 128+n when the child dies of signal n, 2 without arguments) and is the
-# parent of the program it runs, as the private app is the parent of the CLI. Then the team stand-in helper
-# (probe/team-standin.sh): bad usage and a keychain without the team's identity exit 2 before anything runs; through
-# its ad hoc test seam (no team identity needed), the command gets a stand-in signed with the app's identifier in a
-# private folder, its exit code is passed on and the folder is gone afterwards; with --under the command runs as the
-# stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app; with --yield-open it also gets a yield-open
-# bundle (probe/yield-open.swift) signed the same way in the same folder, gone afterwards too.
+# code (127 when the program cannot start, 128+n when the child dies of signal n, 2 without arguments), is the parent of
+# the program it runs, as the private app is the parent of the CLI, and passes a stop signal on to it. Then the team
+# stand-in helper (probe/team-standin.sh): bad usage and a keychain without the team's identity exit 2 before anything
+# runs; through its ad hoc test seam (no team identity needed), the command gets a stand-in signed with the app's
+# identifier in a private folder, its exit code is passed on and the folder is gone afterwards; with --under the command
+# runs as the stand-in's child (TEAM_STANDIN_UNDER=1), as lab runs under the private app, and a stop signal sent to the
+# helper reaches it through the stand-in; with --yield-open it also gets a yield-open bundle (probe/yield-open.swift)
+# signed the same way in the same folder, gone afterwards too.
 # The home folder is a throwaway one, given through a fake perl (the script reads the home from perl's getpwuid), and
 # the app is a throwaway sh.treelab.app bundle whose CLI only records its calls: no real socket is touched.
 # Usage: scripts/treelab/test-app-access-check.sh   (exit 0 = all pass)
@@ -141,6 +142,22 @@ else
   wait "$probe_pid"
   [[ "$(cat "$WORK/ppid")" == "$probe_pid" ]] && pass "probe: the program's parent is the probe" \
     || fail "probe: the program's parent is $(cat "$WORK/ppid"), not the probe $probe_pid"
+  # A stop signal sent to the probe goes on to its child, whose own cleanup runs while the probe waits for it; the probe
+  # then exits with the child's code. Started in the background here, the probe inherits an ignored SIGINT: its child
+  # still gets the default handling, so it can catch the signal.
+  for signal in TERM INT; do
+    rm -f "$WORK/stopped" "$WORK/stop-ready"
+    # shellcheck disable=SC2016 # expanded by the child
+    "$PROBE" /bin/bash -c 'trap "echo stopped >\"$1\"; exit 9" '"$signal"'; : >"$2"; for _ in $(seq 1 100); do sleep 0.1; done' \
+      _ "$WORK/stopped" "$WORK/stop-ready" &
+    probe_pid=$!
+    for _ in $(seq 1 100); do [[ -e "$WORK/stop-ready" ]] && break; sleep 0.1; done
+    kill "-$signal" "$probe_pid" 2>/dev/null || true
+    rc=0; wait "$probe_pid" || rc=$?
+    [[ "$rc" == 9 && "$(cat "$WORK/stopped" 2>/dev/null)" == stopped ]] \
+      && pass "probe: SIG$signal goes on to the child, its rc 9 passed on" \
+      || fail "probe: SIG$signal not passed on to the child (rc $rc, $(cat "$WORK/stopped" 2>/dev/null || echo 'child not stopped'))"
+  done
 fi
 
 # The team stand-in helper. Its stand-in is signed ad hoc here (TEAM_STANDIN_TEST_ADHOC=1): the engine refuses it.
@@ -204,6 +221,29 @@ standin="$(sed -nE 's/.* standin=([^ ]+) .*/\1/p' <<<"$under")"
 TEAM_STANDIN_TEST_ADHOC=1 helper 5 "" "helper without --under" -- "$WORK/under-probe" "$WORK/not-under"
 [[ "$(cat "$WORK/not-under" 2>/dev/null)" == *" under= "* ]] && pass "helper without --under: TEAM_STANDIN_UNDER unset" \
   || fail "helper without --under: $(cat "$WORK/not-under" 2>/dev/null || echo 'no output')"
+
+# --under, stopped: SIGTERM sent to the helper (a caller's timeout) reaches the command through the stand-in, whose
+# own cleanup runs still under it; the helper exits with the command's code and erases the folder only afterwards.
+cat >"$WORK/stop-probe" <<'PROBE'
+#!/bin/bash
+trap 'echo "stopped parent=$(ps -o comm= -p "$PPID") folder=$([[ -d "$TEAM_STANDIN_APP" ]] && echo there)" >"$1"; exit 9' TERM
+echo "$TEAM_STANDIN_APP" >"$1.ready"
+for _ in $(seq 1 600); do sleep 0.1; done
+PROBE
+chmod +x "$WORK/stop-probe"
+TEAM_STANDIN_TEST_ADHOC=1 TMPDIR="$WORK/tmp" bash "$HELPER" --under -- "$WORK/stop-probe" "$WORK/stopped" \
+  >"$WORK/helper-out" 2>&1 &
+helper_pid=$!
+while kill -0 "$helper_pid" 2>/dev/null && [[ ! -s "$WORK/stopped.ready" ]]; do sleep 0.1; done
+kill -TERM "$helper_pid" 2>/dev/null || true
+rc=0; wait "$helper_pid" || rc=$?
+stopped="$(cat "$WORK/stopped" 2>/dev/null || true)"
+[[ "$rc" == 9 && "$stopped" == "stopped parent="*"/Contents/MacOS/launcher-app folder=there" ]] \
+  && pass "helper --under: SIGTERM to the helper reaches the command under the stand-in, rc 9 passed on" \
+  || fail "helper --under: SIGTERM not passed on (rc $rc, ${stopped:-command not stopped}, $(head -2 "$WORK/helper-out"))"
+stop_app="$(cat "$WORK/stopped.ready" 2>/dev/null || true)"
+[[ -n "$stop_app" && ! -e "$(dirname "$stop_app")" ]] && pass "helper --under, stopped: the folder is erased at exit" \
+  || fail "helper --under, stopped: the folder of '$stop_app' is still there"
 
 # --yield-open: a second bundle, signed with the app's identifier, in the stand-in's private folder, erased with it.
 cat >"$WORK/yield-probe" <<'PROBE'

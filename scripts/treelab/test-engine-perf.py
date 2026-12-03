@@ -21,7 +21,8 @@
      stops the terminal's reader with text sent to the terminal, stops the run when the reader did not end, and
      gives the probe the scrubbed environment (no CMUX_*);
   J. the terminal reader, run in a pseudo-terminal: hides the cursor, records each byte but the stop, writes DONE;
-  K. SIGTERM and SIGHUP leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
+  K. SIGTERM, SIGHUP and SIGINT leave through the cleanup (engine stopped, session put back) with rc 128 + signal;
+     a stop signal sent again during the cleanup (one ^C can arrive twice under the stand-in) does not cut it;
   L. cleanup: a process gone between two looks does not break it; the helpers it started are ended and waited for.
   M. a run drives the engine as the private app does: it goes on under the team's stand-in (probe/team-standin.sh
      --under), so without the team's identity it is refused (rc 2) before any other refusal, nothing moved; the only
@@ -377,12 +378,19 @@ def main():
             "try:\n    os.kill(os.getpid(), signal.SIG%s)\n    time.sleep(5)\n"
             "finally:\n    open(sys.argv[1], 'w').write('cleaned')\n")
     with tempfile.TemporaryDirectory() as tmp:
-        for name, rc in (("TERM", 143), ("HUP", 129)):
+        for name, rc in (("TERM", 143), ("HUP", 129), ("INT", 130)):
             marker = os.path.join(tmp, f"cleaned-{name}")
             r = subprocess.run([sys.executable, "-I", "-c", code % name, marker], capture_output=True, text=True,
                                timeout=30)
             check(f"K SIG{name} goes through the cleanup", r.returncode == rc and os.path.exists(marker),
                   (r.returncode, r.stderr[-300:]))
+        again = code.replace("finally:\n", "finally:\n    os.kill(os.getpid(), signal.SIGTERM)\n"
+                             "    os.kill(os.getpid(), signal.SIGINT)\n    time.sleep(0.2)\n")
+        marker = os.path.join(tmp, "cleaned-again")
+        r = subprocess.run([sys.executable, "-I", "-c", again % "TERM", marker], capture_output=True, text=True,
+                           timeout=30)
+        check("K a stop signal sent again during the cleanup does not cut it",
+              r.returncode == 143 and os.path.exists(marker), (r.returncode, r.stderr[-300:]))
 
     # L. cleanup
     run = ep.Run.__new__(ep.Run)
