@@ -243,10 +243,10 @@ public struct AutomationSection: View {
 
     @ViewBuilder
     private var socketControlCard: some View {
-        let isManaged = socketPolicyResolution.isManaged
-        let effectiveMode = isManaged ? socketPolicyResolution.mode : SocketControlSettings.effectiveMode(userMode: modeModel.current)
-        let isPassword = effectiveMode == .password
-        let isAllowAll = effectiveMode == .allowAll
+        let card = SocketControlCardContent(resolution: socketPolicyResolution, userMode: modeModel.current)
+        let effectiveMode = card.effectiveMode
+        let isPassword = card.showsPasswordRow
+        let isAllowAll = card.showsOpenAccessWarning
         let hasPassword = !socketPasswordModel.current.isEmpty
         SettingsCard {
             SettingsCardRow(
@@ -258,7 +258,7 @@ public struct AutomationSection: View {
                 Picker("", selection: Binding(
                     get: { effectiveMode },
                     set: { newValue in
-                        guard !isManaged else { return }
+                        guard card.isPickerEnabled else { return }
                         if newValue == .allowAll && modeModel.current != .allowAll {
                             modeBeforePendingOpenAccess = modeModel.current
                             pendingOpenAccessMode = newValue
@@ -273,24 +273,26 @@ public struct AutomationSection: View {
                         }
                     }
                 )) {
-                    ForEach(SocketControlMode.uiCases, id: \.self) { mode in
+                    ForEach(card.choices, id: \.self) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .disabled(isManaged)
+                .disabled(!card.isPickerEnabled)
                 .accessibilityIdentifier("AutomationSocketModePicker")
             }
             SettingsCardDivider()
-            if isManaged {
+            if card.showsManagedNote {
                 let format = String(
                     localized: "settings.automation.socketMode.managed",
                     defaultValue: "Managed by your organization. Effective mode: %@."
                 )
                 SettingsCardNote(String.localizedStringWithFormat(format, effectiveMode.displayName))
             }
-            SettingsCardNote(String(localized: "settings.automation.socketMode.note", defaultValue: "“Off” turns control off. “cmux processes only” accepts only processes started in cmux terminals. “Automation mode” also accepts other apps running as this Mac user. “Password mode” requires a password. “Full open access” accepts any local process without a password and is unsafe."))
+            if card.showsModesNote {
+                SettingsCardNote(String(localized: "settings.automation.socketMode.note", defaultValue: "“Off” turns control off. “cmux processes only” accepts only processes started in cmux terminals. “Automation mode” also accepts other apps running as this Mac user. “Password mode” requires a password. “Full open access” accepts any local process without a password and is unsafe."))
+            }
             if isPassword {
                 SettingsCardDivider()
                 SettingsCardRow(
@@ -342,7 +344,9 @@ public struct AutomationSection: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
             }
-            SettingsCardNote(String(localized: "settings.automation.socketOverrides.note", defaultValue: "Overrides: CMUX_SOCKET_ENABLE, CMUX_SOCKET_MODE, and CMUX_SOCKET_PATH (set CMUX_ALLOW_SOCKET_OVERRIDE=1 for stable/nightly builds)."))
+            if card.showsOverridesNote {
+                SettingsCardNote(String(localized: "settings.automation.socketOverrides.note", defaultValue: "Overrides: CMUX_SOCKET_ENABLE, CMUX_SOCKET_MODE, and CMUX_SOCKET_PATH (set CMUX_ALLOW_SOCKET_OVERRIDE=1 for stable/nightly builds)."))
+            }
         }
     }
     @ViewBuilder

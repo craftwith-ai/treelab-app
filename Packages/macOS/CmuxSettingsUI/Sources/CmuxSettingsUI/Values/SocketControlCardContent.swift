@@ -1,0 +1,48 @@
+import CmuxSettings
+import Foundation
+
+/// What the Automation section's socket card shows for a resolved socket policy: the mode it
+/// displays, the modes its picker offers and which notes and rows appear. Pure, so the card's
+/// choices are testable without a view.
+struct SocketControlCardContent: Equatable {
+    /// The mode the picker displays.
+    let effectiveMode: SocketControlMode
+    /// The modes the picker offers, in order.
+    let choices: [SocketControlMode]
+    /// Whether the user can pick another mode.
+    let isPickerEnabled: Bool
+    /// Whether the "managed by your organization" note appears.
+    let showsManagedNote: Bool
+    /// Whether the note describing every mode appears.
+    let showsModesNote: Bool
+    /// Whether the note saying this build applies one mode only appears.
+    let showsFrozenNote: Bool
+    /// Whether the note naming the environment overrides appears.
+    let showsOverridesNote: Bool
+
+    /// Whether the socket password row appears.
+    var showsPasswordRow: Bool { effectiveMode == .password }
+    /// Whether the open-access warning appears.
+    var showsOpenAccessWarning: Bool { effectiveMode == .allowAll }
+
+    /// - Parameters:
+    ///   - resolution: The resolved socket policy.
+    ///   - userMode: The mode stored in the user's settings (the picker's live value).
+    ///   - environment: The process environment, for the unmanaged overrides.
+    init(
+        resolution: SocketControlPolicyResolution,
+        userMode: SocketControlMode,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        let isManaged = resolution.isManaged
+        effectiveMode = isManaged
+            ? resolution.mode
+            : SocketControlSettings.effectiveMode(userMode: userMode, environment: environment)
+        choices = SocketControlMode.uiCases
+        isPickerEnabled = !isManaged
+        showsManagedNote = isManaged
+        showsModesNote = true
+        showsFrozenNote = false
+        showsOverridesNote = true
+    }
+}
