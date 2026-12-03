@@ -102,7 +102,8 @@ for left in "${TMPDIR:-/tmp}"/team-standin.*; do
   # Its stand-in still runs: erased once it ends. No `ps | grep -q` here: under pipefail, grep leaving at the first
   # match kills ps (SIGPIPE) and the test reads false; no list of processes, no sweep.
   running="$(ps -axo comm=)" || continue
-  if [[ "$running" == *"$left/"* ]]; then continue; fi
+  # Known by its folder's name: macOS's TMPDIR ends with "/", so the stand-in's path may hold "//" where this one does not.
+  if [[ "$running" == *"/${left##*/}/"* ]]; then continue; fi
   if [[ -d "$left/yield-open.app" ]]; then "$LSREGISTER" -u "$left/yield-open.app" >/dev/null 2>&1 || true; fi
   rm -rf "$left"
 done
@@ -163,12 +164,18 @@ fi
 # The traps that pass a stop on are set before the stand-in starts: one that arrives before its pid is known is passed
 # on as soon as it is.
 child="" stopped="" early=""
-forward() { # <signal>
+forward() { # <signal>: INT goes on as TERM, which the stand-in cannot ignore at any instant (started in the background,
+  # it ignores INT until its own handler is set, and an INT sent meanwhile is lost); unless this script's caller ignores
+  # TERM (kept ignored down to the command): INT then goes on as such.
+  local stop="$1"
+  if [[ "$stop" == INT && -n "$term_handled" ]]; then stop=TERM; fi
   stopped=yes
-  if [[ -n "$child" ]]; then kill "-$1" "$child" 2>/dev/null || true; else early="$1"; fi
+  if [[ -n "$child" ]]; then kill "-$stop" "$child" 2>/dev/null || true; else early="$stop"; fi
 }
+trap "forward TERM" TERM
+term_handled=""; [[ -n "$(trap -p TERM)" ]] && term_handled=yes   # empty when TERM was ignored on entry
 # shellcheck disable=SC2064 # the signal's name is meant to expand now
-for stop in INT TERM HUP; do trap "forward $stop" "$stop"; done
+for stop in INT HUP; do trap "forward $stop" "$stop"; done
 trap "forward TERM" QUIT
 TEAM_STANDIN_UNDER=1 "$TEAM_STANDIN" "$@" <&0 &
 child=$!
