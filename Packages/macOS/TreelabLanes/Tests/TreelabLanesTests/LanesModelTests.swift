@@ -58,4 +58,24 @@ struct LanesModelTests {
         #expect(model.location(forDirectory: root + "-copy") == nil)
         #expect(model.location(forDirectory: "/elsewhere/demo") == nil)
     }
+
+    @Test("the on-screen state reaches the service in order: off screen nothing is shown, back on screen the lanes are read again")
+    func displayed() async throws {
+        let tmp = try TemporaryFolder()
+        let service = LanesService(reader: SnapshotFolderReader(folder: try fixture(tmp)), runner: RecordingLabRunner(), readerPID: 9,
+                                   files: ScriptedWatcher(), entries: ScriptedWatcher(), exits: ScriptedExits())
+        let model = LanesModel(service: service)
+        model.start()
+        #expect(await eventually { await MainActor.run { model.state.loaded } })
+        model.setDisplayed(false)
+        model.setDisplayed(true)
+        model.setDisplayed(false)
+        #expect(await eventually { await service.displayed == false })
+        try tmp.replaceLikeLab("snap/projects/demo/lanes/old", "PROJECT=demo\nLANE=old\nWAITS_FOR=nothing\nSESSION=live\nFOR_YOU=no\n")
+        await service.reload()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.state.snapshot.total.working == 1, "a read was shown off screen")
+        model.setDisplayed(true)
+        #expect(await eventually { await MainActor.run { model.state.snapshot.total.working == 2 } })
+    }
 }

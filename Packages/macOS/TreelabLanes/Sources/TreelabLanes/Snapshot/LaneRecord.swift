@@ -59,6 +59,8 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
     ///   - watchPIDs: `WATCH_PID=`.
     ///   - permanent: a permanent lane.
     ///   - waitingSince: when the wait started.
+    ///   - deferPaths: `DEFER=`.
+    ///   - deferWithin: `DEFER_WITHIN=`, already checked.
     public init(
         project: String,
         lane: String,
@@ -74,7 +76,9 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
         writtenPaths: [String] = [],
         watchPIDs: [Int32] = [],
         permanent: Bool = false,
-        waitingSince: Date? = nil
+        waitingSince: Date? = nil,
+        deferPaths: [String] = [],
+        deferWithin: TimeInterval? = nil
     ) {
         self.project = project
         self.lane = lane
@@ -91,6 +95,8 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
         self.watchPIDs = watchPIDs
         self.permanent = permanent
         self.waitingSince = waitingSince
+        self.deferPaths = deferPaths
+        self.deferWithin = deferWithin
     }
 
     /// Reads a lane from its block; `nil` without `PROJECT=` or `LANE=`.
@@ -111,7 +117,9 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
             watchPaths: block.all("WATCH"),
             watchEntries: block.all("WATCH_ENTRIES"),
             writtenPaths: block.all("WRITTEN"),
-            watchPIDs: block.all("WATCH_PID").compactMap(Int32.init)
+            watchPIDs: block.all("WATCH_PID").compactMap(Int32.init),
+            deferPaths: block.all("DEFER"),
+            deferWithin: block.first("DEFER_WITHIN").flatMap(TimeInterval.init).flatMap(Self.deferDelay)
         )
     }
 
@@ -129,6 +137,11 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
     /// A `WAKE_AT` epoch that is a real date: finite, after 1970 and before the year 3000.
     static func wakeDate(_ epoch: TimeInterval) -> Date? {
         epoch.isFinite && epoch > 0 && epoch < 32_503_680_000 ? Date(timeIntervalSince1970: epoch) : nil
+    }
+
+    /// A `DEFER_WITHIN` that is a real wait: finite and positive, cut to ``longestDefer``.
+    static func deferDelay(_ seconds: TimeInterval) -> TimeInterval? {
+        seconds.isFinite && seconds > 0 ? min(seconds, longestDefer) : nil
     }
 
     /// The lane's `.lab/meta` among its watched files, if lab lists it.

@@ -20,8 +20,15 @@ public enum LanesDisplayRule {
         }
     }
 
-    /// Whether the panel is displayed.
+    /// Whether the panel is displayed: the Mac's session in front, its screens awake, the app shown, and
+    /// at least one main window ordered on screen, not in the Dock and not entirely covered.
+    /// - Parameters:
+    ///   - appHidden: the app is hidden (⌘H, or hidden mode without its terminal).
+    ///   - screensAsleep: the displays sleep.
+    ///   - sessionActive: this macOS session is the one in front (no fast user switch away).
+    ///   - windows: the app's windows.
     public static func isDisplayed(appHidden: Bool, screensAsleep: Bool, sessionActive: Bool, windows: [Window]) -> Bool {
-        true
+        guard sessionActive, !screensAsleep, !appHidden else { return false }
+        return windows.contains { $0.showsLanes && $0.onScreen && !$0.miniaturized && $0.occlusionVisible }
     }
 }
