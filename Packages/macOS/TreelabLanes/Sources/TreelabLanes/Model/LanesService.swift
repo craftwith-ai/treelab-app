@@ -12,8 +12,9 @@ private let lanesDisplayLogger = Logger(subsystem: Bundle.main.bundleIdentifier 
 ///
 /// Off screen (``setDisplayed(_:)``) nothing is published and the changes of documents wait longer for
 /// the rest of their burst; a process end and a wake date still call lab at once, since other readers
-/// of lab's files rely on them. A change of a `DEFER=` file waits as long as lab allows. Back on
-/// screen, the folder is read and published at once and the lanes still waiting are asked again.
+/// of lab's files rely on them. A change of a `DEFER=` file waits as long as lab allows, on screen as
+/// off screen. Back on screen, the folder is read and published at once and the lanes whose
+/// documents changed are asked again without waiting for the end of their burst.
 ///
 /// ```swift
 /// let service = LanesService(reader: SnapshotFolderReader(folder: folder), runner: runner, readerPID: getpid(),
@@ -133,7 +134,8 @@ public actor LanesService {
 
     /// Says whether the panel is on screen. Off screen, nothing is published; back on screen, the
     /// folder is read and published at once, and the lanes whose documents changed are asked again
-    /// without waiting for the end of their window.
+    /// without waiting for the end of their window. A `DEFER=` change keeps lab's deadline: lab lets
+    /// it wait on screen too.
     /// - Parameter shown: `true` when a window shows the lanes.
     public func setDisplayed(_ shown: Bool) {
         guard shown != displayed else { return }
@@ -388,7 +390,8 @@ public actor LanesService {
     }
 
     /// Asks again the lanes of the burst, one after the other; a lane already asked by another call
-    /// since the burst began is skipped.
+    /// since the burst began is skipped (each call takes its lane out of the burst as it starts), so
+    /// a second pass started when the panel shows never asks a lane twice.
     private func runBurst() async {
         burstTask = nil
         for target in Self.ordered(burstTargets) where burstTargets.contains(target) {

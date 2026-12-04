@@ -104,6 +104,33 @@ struct SoberReaderTests {
         await rig.service.stop()
     }
 
+    @Test("back on screen while an off-screen burst still runs: each lane is asked once")
+    func resumeDuringBurst() async throws {
+        let project = LabCommand.snapshot(readerPID: 777, project: LabName("demo"), lane: nil)
+        let tmp = try TemporaryFolder()
+        let snap = try LanesServiceTests().fixture(tmp)
+        let runner = GatedLabRunner(holding: project)
+        let files = ScriptedWatcher()
+        let entries = ScriptedWatcher()
+        let pace = LanesPace(shownRead: .milliseconds(50), shownRefresh: .milliseconds(200),
+                             hiddenRead: .seconds(20), hiddenRefresh: .milliseconds(100))
+        let service = LanesService(reader: SnapshotFolderReader(folder: snap), runner: runner, readerPID: 777,
+                                   files: files, entries: entries, exits: ScriptedExits(), pace: pace)
+        await service.start()
+        await service.setDisplayed(false)
+        // The project sorts first: its call is held while the lane still waits in the burst.
+        entries.emit(tmp.url.appendingPathComponent("work/demo/.worktrees").path)
+        files.emit(tmp.url.appendingPathComponent("docs/lots/api/lot-01.md").path)
+        #expect(await eventually { await runner.commands.contains(project) })
+        await service.setDisplayed(true)
+        #expect(await eventually { await runner.commands.contains(Self.api) })
+        await runner.open()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await runner.commands.filter { $0 == project }.count == 1)
+        #expect(await runner.commands.filter { $0 == Self.api }.count == 1)
+        await service.stop()
+    }
+
     @Test("off screen, a watched process's end and a wake date still call for their snapshot at once")
     func rareSignalsOffScreen() async throws {
         let at = Int(Date().timeIntervalSince1970) + 2
