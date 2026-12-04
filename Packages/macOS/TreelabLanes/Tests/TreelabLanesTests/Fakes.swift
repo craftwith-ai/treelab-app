@@ -17,6 +17,28 @@ actor RecordingLabRunner: LabCommandRunning {
     }
 }
 
+/// A lab that holds one command until the test opens it; every other command answers at once.
+actor GatedLabRunner: LabCommandRunning {
+    private(set) var commands: [LabCommand] = []
+    private let held: LabCommand
+    private var gate: CheckedContinuation<Void, Never>?
+    private var opened = false
+
+    init(holding held: LabCommand) { self.held = held }
+
+    func run(_ command: LabCommand) async throws -> LabCommandOutput {
+        commands.append(command)
+        if command == held, !opened { await withCheckedContinuation { gate = $0 } }
+        return LabCommandOutput(status: 0, standardOutput: "", standardError: "")
+    }
+
+    func open() {
+        opened = true
+        gate?.resume()
+        gate = nil
+    }
+}
+
 /// A file watcher driven by the test: `emit` sends paths to every stream watching an ancestor folder.
 final class ScriptedWatcher: FileEventWatching {
     private let streams = OSAllocatedUnfairLock<[(paths: [String], continuation: AsyncStream<[String]>.Continuation)]>(initialState: [])

@@ -572,6 +572,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     lazy var treelabLanes: LanesModel = UserDefaults.standard.string(forKey: "TreelabLanesDemo")
         .map { LanesModel.demo(folder: URL(fileURLWithPath: $0), readerPID: getpid()) }
         ?? LanesModel.live(home: FileManager.default.homeDirectoryForCurrentUser, readerPID: getpid())
+    /// Treelab: pauses the lanes panel while no main window shows it, and reads it again when one does.
+    lazy var treelabLanesDisplay = LanesDisplayObserver(model: treelabLanes) { [weak self] in self?.isMainTerminalWindow($0) ?? false }
     let cloudBannerDismissalStore: CloudBannerDismissalStore
     /// Composition-root owner for the persisted per-SSH-machine clipboard-write policy.
     let sshClipboardWriteTrustStore: SSHClipboardWriteTrustStore
@@ -21099,6 +21101,7 @@ extension AppDelegate {
         // The indicators and the banner follow the Mac between Dorée dark and light.
         TreelabPaletteCenter.shared.followMacAppearance()
         treelabLanes.start()
+        treelabLanesDisplay.start()
     }
 }
 
