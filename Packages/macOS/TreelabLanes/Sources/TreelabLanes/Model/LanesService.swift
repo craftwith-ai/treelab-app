@@ -33,7 +33,7 @@ public actor LanesService {
     private var folderTask: Task<Void, Never>?
     /// The read a change of the snapshot folders scheduled, until it starts.
     private var scheduledRead: Task<Void, Never>?
-    private let burstWindow: Duration
+    private let pace: LanesPace
     private var documentTask: Task<Void, Never>?
     private var entriesTask: Task<Void, Never>?
     private var processTask: Task<Void, Never>?
@@ -58,8 +58,7 @@ public actor LanesService {
     ///     snapshot folders and `WATCH_ENTRIES=`.
     ///   - exits: the process-exit watcher.
     ///   - now: the clock for wake dates.
-    ///   - burstWindow: how long a change of the snapshot folders waits for the rest of its burst
-    ///     before the read.
+    ///   - pace: how long a change waits for the rest of its burst, on screen and off screen.
     public init(
         reader: SnapshotFolderReader,
         runner: (any LabCommandRunning)?,
@@ -69,9 +68,9 @@ public actor LanesService {
         entries: any FileEventWatching,
         exits: any ProcessExitWatching,
         now: @escaping @Sendable () -> Date = Date.init,
-        burstWindow: Duration = .milliseconds(100)
+        pace: LanesPace = .standard
     ) {
-        self.burstWindow = burstWindow
+        self.pace = pace
         self.reader = reader
         self.runner = runner
         self.unavailable = unavailable
@@ -114,6 +113,10 @@ public actor LanesService {
         }
         reload()
     }
+
+    /// Says whether the panel is on screen.
+    /// - Parameter shown: `true` when a window shows the lanes.
+    public func setDisplayed(_ shown: Bool) {}
 
     /// Stops every watch.
     public func stop() {
@@ -283,7 +286,7 @@ public actor LanesService {
     /// that arrives during the read schedules another (lot-03 repos-processeur).
     private func scheduleFolderRead() {
         guard scheduledRead == nil else { return }
-        let window = burstWindow
+        let window = pace.shownRead
         scheduledRead = Task { [weak self] in
             do { try await Task.sleep(for: window) } catch { return }
             await self?.runScheduledRead()

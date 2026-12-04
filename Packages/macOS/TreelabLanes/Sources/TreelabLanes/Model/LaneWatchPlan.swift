@@ -62,6 +62,13 @@ public struct LaneWatchPlan: Sendable, Equatable {
         (files[path] ?? []).union(entries[path] ?? [])
     }
 
+    /// The targets a changed path concerns, split between those to ask at once and those whose change can wait.
+    /// - Parameter path: a path a watcher reported.
+    /// - Returns: `now`, the targets to ask in the current burst; `later`, each target that may wait, with how long.
+    public func waits(for path: String) -> (now: Set<LaneTarget>, later: [LaneTarget: TimeInterval]) {
+        (targets(for: path), [:])
+    }
+
     public static func == (lhs: LaneWatchPlan, rhs: LaneWatchPlan) -> Bool {
         lhs.files == rhs.files && lhs.entries == rhs.entries && lhs.processes == rhs.processes
             && lhs.nextWake?.date == rhs.nextWake?.date && lhs.nextWake?.targets == rhs.nextWake?.targets

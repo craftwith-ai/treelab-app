@@ -34,6 +34,13 @@ public struct LaneRecord: Sendable, Equatable, Identifiable {
     public var permanent: Bool
     /// When the lane started to wait (date of its `.lab/waits-for`), used to order requests.
     public var waitingSince: Date?
+    /// Watched files whose change can wait (`DEFER=`): the status of a live session, rewritten at each of its turns.
+    public var deferPaths: [String] = []
+    /// How long a change of ``deferPaths`` can wait, in seconds (`DEFER_WITHIN=`).
+    public var deferWithin: TimeInterval?
+
+    /// The longest wait trusted from `DEFER_WITHIN=`: a day.
+    public static let longestDefer: TimeInterval = 86_400
 
     /// Creates a lane.
     /// - Parameters:
