@@ -50,6 +50,13 @@ public struct AppBranding: Equatable, Sendable {
     /// it through the bundled CLI and the `lab` it starts: none of them descends from the engine.
     /// Upstream cmux trusts no launcher app.
     public let trustedLauncherApp: TrustedLauncherApp?
+    /// Whether the control socket stays in `cmuxOnly` whatever the environment
+    /// (`CMUX_SOCKET_MODE`, `CMUX_SOCKET_ENABLE`), the stored preference or `cmux.json` asks.
+    ///
+    /// Treelab's private app drives the engine in that mode only, so nothing widens the socket and
+    /// nothing turns it off; a configuration profile still forces `cmuxOnly` or `off`. Upstream cmux
+    /// keeps every mode and override.
+    public let freezesSocketControlMode: Bool
     private let helpSite: HelpSite
     private let userStateLocation: UserStateLocation
 
@@ -144,6 +151,7 @@ public struct AppBranding: Equatable, Sendable {
         defaultTerminalThemeNames: nil,
         creditsUpstream: false,
         trustedLauncherApp: nil,
+        freezesSocketControlMode: false,
         helpSite: .cmux,
         userStateLocation: .homeFolder(".cmuxterm")
     )
@@ -177,6 +185,7 @@ public struct AppBranding: Equatable, Sendable {
             signingIdentifier: "dev.treelab.app",
             teamIdentifier: "G7Z5T23RVC"
         ),
+        freezesSocketControlMode: true,
         helpSite: .treelab,
         // Beside its socket, never in the user's cmux folder (lane dossier-cmuxterm, 2026-12-01).
         userStateLocation: .stateDirectory

@@ -525,6 +525,23 @@ public struct SocketControlSettings {
         return parseMode(raw)
     }
 
+    /// Whether the build identified by `bundleIdentifier` keeps its socket in `cmuxOnly` whatever
+    /// the environment, the user's setting or `cmux.json` asks (``AppBranding/freezesSocketControlMode``).
+    /// - Parameter bundleIdentifier: The app's bundle identifier; `nil` or empty means the running process.
+    /// - Returns: `true` for Treelab and its variants, `false` for upstream cmux and its debug builds.
+    public static func freezesMode(bundleIdentifier: String?) -> Bool {
+        let identifier = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let branding: AppBranding
+        if identifier.isEmpty {
+            branding = .current
+        } else if AppBranding.isTreelabIdentifier(identifier) {
+            branding = .treelab
+        } else {
+            branding = .cmux
+        }
+        return branding.freezesSocketControlMode
+    }
+
     /// The effective mode after applying `CMUX_SOCKET_ENABLE`/`CMUX_SOCKET_MODE` overrides.
     /// - Parameters:
     ///   - userMode: The user's configured mode.

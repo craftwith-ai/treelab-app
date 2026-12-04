@@ -1,8 +1,10 @@
 import Foundation
 
 /// Resolves the automation socket mode with one authoritative precedence
-/// order: a genuinely forced MDM value wins first; otherwise environment
-/// overrides win over the user's setting, preserving existing behavior.
+/// order: a genuinely forced MDM value wins first; a build that freezes its
+/// mode (Treelab) then applies `cmuxOnly`, ignoring the environment and the
+/// user's setting; otherwise environment overrides win over the user's
+/// setting, preserving existing behavior.
 ///
 /// Only `cmuxOnly` and `off` are valid forced values. A malformed forced value
 /// is still managed and fails closed to `off`; removing the profile restores
@@ -14,6 +16,7 @@ public struct SocketControlPolicyResolver: Sendable {
     nonisolated(unsafe) private let defaults: UserDefaults
     private let environment: [String: String]
     private let managedPolicy: ManagedDevicePolicy
+    private let freezesMode: Bool
 
     /// Creates a resolver.
     ///
@@ -21,7 +24,8 @@ public struct SocketControlPolicyResolver: Sendable {
     ///   - defaults: The running app's user-preference suite.
     ///   - environment: Process environment used for legacy socket overrides.
     ///   - bundleIdentifier: Bundle identity used to inherit the release
-    ///     payload domain for tagged/channel builds.
+    ///     payload domain for tagged/channel builds, and to tell whether the
+    ///     build freezes its mode (`sh.treelab.app…`; `nil` = this process).
     ///   - managedPolicy: Optional injected policy resolver for deterministic
     ///     tests; production callers normally omit it.
     public init(
@@ -32,6 +36,7 @@ public struct SocketControlPolicyResolver: Sendable {
     ) {
         self.defaults = defaults
         self.environment = environment
+        self.freezesMode = SocketControlSettings.freezesMode(bundleIdentifier: bundleIdentifier)
         self.managedPolicy = managedPolicy ?? ManagedDevicePolicy(
             defaults: defaults,
             releaseDomainDefaults: ManagedDevicePolicy.defaultReleaseDomainDefaults(
@@ -50,14 +55,27 @@ public struct SocketControlPolicyResolver: Sendable {
                     mode: forcedMode,
                     configuredMode: configuredMode,
                     source: source(forced.source),
-                    forcedValueStatus: "valid"
+                    forcedValueStatus: "valid",
+                    freezesMode: freezesMode
                 )
             }
             return SocketControlPolicyResolution(
                 mode: .off,
                 configuredMode: configuredMode,
                 source: source(forced.source),
-                forcedValueStatus: "invalid"
+                forcedValueStatus: "invalid",
+                freezesMode: freezesMode
+            )
+        }
+
+        if freezesMode {
+            // Neither CMUX_SOCKET_MODE, CMUX_SOCKET_ENABLE nor the stored setting (where
+            // cmux.json lands) can widen or turn off the socket: only a profile can.
+            return SocketControlPolicyResolution(
+                mode: .cmuxOnly,
+                configuredMode: configuredMode,
+                source: .userDefaults,
+                freezesMode: true
             )
         }
 
