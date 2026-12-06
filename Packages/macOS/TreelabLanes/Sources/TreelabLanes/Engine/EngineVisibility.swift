@@ -123,7 +123,7 @@ public struct EngineVisibility: Sendable, Equatable {
     /// launch window comes on screen, leaving `-j`'s hidden state without asking for the front (`-g` keeps it behind).
     /// A plain `open -j` without `--hidden` stays hidden, as for any Mac app.
     public var launchUnhidesWithoutActivation: Bool {
-        false
+        launchedHidden && alwaysVisible
     }
 
     /// After a death, upstream asks in a modal alert whether to reopen the agent sessions the saved session did not bring

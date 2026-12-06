@@ -4235,6 +4235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 for windowSnapshot in additionalWindows {
                     let windowId = self.createMainWindow(
                         sessionWindowSnapshot: windowSnapshot,
+                        atLaunch: true, // Treelab (panneau-sobre lot 03): restored by the launch, no front asked.
                         excludingStableIdentitiesFromSessionSnapshot: excludedStableIdentities,
                         excludingWorkspaceIdsFromSessionSnapshot: excludedWorkspaceIds
                     )
@@ -8619,6 +8620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         for context in sortedMainWindowContextsForSessionSnapshot() {
             guard let window = resolvedWindow(for: context) else { continue }
             if shouldActivate {
+                if atLaunch { unhideEngineLaunchWithoutActivationIfNeeded() }
                 mainWindowVisibilityController.focus(
                     window,
                     reason: .ensureInitialWindow,
@@ -11046,7 +11048,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 setActiveMainWindow(window)
             }
         case .becomesKeyWithoutFront:
-            // The launch's window: macOS's launch decides the front (`open` forward, `open -g` behind, `open -j` hidden).
+            // The launch's windows: macOS's launch decides the front (`open` forward, `open -g` behind, `open -j` hidden).
+            unhideEngineLaunchWithoutActivationIfNeeded()
             mainWindowVisibilityController.focus(
                 window,
                 reason: .createMainWindow,
@@ -21220,6 +21223,18 @@ extension AppDelegate {
         let shown = mainWindowsForVisibilityController().contains { $0.isVisible || $0.isMiniaturized }
         mode.setTerminalRequested(shown)
         syncActivationPolicy()
+    }
+
+    /// See `EngineVisibility.launchUnhidesWithoutActivation`: the private app's launch with "Always Visible" on leaves
+    /// `-j`'s hidden state without taking the front.
+    func unhideEngineLaunchWithoutActivationIfNeeded() {
+        let mode = EngineMode.shared
+        guard NSApp.isHidden, EngineVisibility(
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: mode.terminalRequested
+        ).launchUnhidesWithoutActivation else { return }
+        NSApp.unhideWithoutActivation()
     }
 
     /// A second `open` of the running engine: in hidden mode with the terminal not shown, `open -g` stays hidden.
