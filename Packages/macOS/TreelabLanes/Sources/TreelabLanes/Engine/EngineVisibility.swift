@@ -119,6 +119,13 @@ public struct EngineVisibility: Sendable, Equatable {
         mode == .hidden && !terminalShown
     }
 
+    /// Launched by the private app (`open -g -j … --hidden`) with "Always Visible" on, the engine is the ordinary app: its
+    /// launch window comes on screen, leaving `-j`'s hidden state without asking for the front (`-g` keeps it behind).
+    /// A plain `open -j` without `--hidden` stays hidden, as for any Mac app.
+    public var launchUnhidesWithoutActivation: Bool {
+        false
+    }
+
     /// After a death, upstream asks in a modal alert whether to reopen the agent sessions the saved session did not bring
     /// back (when its automatic resume is off). Hidden with no terminal shown, nobody is there to answer and the alert
     /// would put an engine window on screen: the engine does not ask. Those sessions stay reachable through
@@ -144,7 +151,7 @@ public struct EngineVisibility: Sendable, Equatable {
     public enum WindowArrival: Sendable, Equatable {
         /// Hidden mode with no terminal asked: the window exists, kept off screen until "Open the terminal".
         case staysOffScreen
-        /// A creation without focus intent (the socket, a restored window): ordered front, the focus left alone.
+        /// A creation without focus intent (the socket, the menu's session reopen): ordered front, the focus left alone.
         case ordersFront
         /// Shown and made the engine's key window; whether the engine comes forward is left to macOS's launch.
         case becomesKeyWithoutFront
@@ -153,7 +160,8 @@ public struct EngineVisibility: Sendable, Equatable {
     }
 
     /// `activationAsked`: the creation asks for the window's focus. `activationSuppressed`: a socket command without
-    /// focus intent is running. `atLaunch`: the window the launch itself creates.
+    /// focus intent is running. `atLaunch`: a window the launch itself creates (the first one, then the other windows
+    /// of the saved session).
     ///
     /// panneau-sobre lot 03 (Alex, 2026-12-06): the launch's window never asks for the front, so macOS's launch decides
     /// like for any Mac app (`open` or a double-click brings the engine forward, `open -g` leaves it behind, `open -j`

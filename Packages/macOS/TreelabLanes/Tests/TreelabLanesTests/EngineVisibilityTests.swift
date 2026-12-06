@@ -254,6 +254,20 @@ struct EngineVisibilityArrivalTests {
         }
     }
 
+    @Test("launched by the private app with Always Visible on, the launch leaves -j's hidden state; otherwise it does not")
+    func alwaysVisibleLaunchUnhides() {
+        #expect(EngineVisibility(launchedHidden: true, alwaysVisible: true, terminalShown: false).launchUnhidesWithoutActivation)
+        #expect(!EngineVisibility(launchedHidden: true, alwaysVisible: false, terminalShown: false).launchUnhidesWithoutActivation)
+        #expect(!EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: true).launchUnhidesWithoutActivation)
+        for bits in 0..<8 {
+            let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
+            let visibility = EngineVisibility(
+                launchedHidden: launchedHidden, alwaysVisible: alwaysVisible, terminalShown: terminalShown
+            )
+            #expect(visibility.launchUnhidesWithoutActivation == (launchedHidden && alwaysVisible), "bits \(bits)")
+        }
+    }
+
     @Test("every combination: hidden without terminal stays off screen, quiet orders front, launch never asks the front", arguments: 0..<64)
     func everyCombination(bits: Int) {
         let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
