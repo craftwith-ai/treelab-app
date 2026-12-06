@@ -70,8 +70,12 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
 
     /// Whether nothing runs under the PID any more: a zombie, or no process at all.
     ///
-    /// `false` names a process that may still run, or one the process table no longer
-    /// describes: the caller's own probe then decides.
+    /// `false` names a process that may still run, or another user's process the
+    /// process table no longer describes: the caller's own probe then decides.
+    ///
+    /// Presence checks ask this for every PID a session hook recorded, most of them
+    /// long gone, so libproc's `ESRCH` is answered without walking the process table
+    /// (lot-02 panneau-sobre); only another user's process is looked up there.
     public static func hasExitedOrVanished(pid: pid_t) -> Bool {
         hasExitedOrVanished(pid: pid, directRead: directRead, processTable: processTableKernelRecord)
     }
@@ -82,13 +86,15 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
         processTable: (pid_t) -> KernelRecord?
     ) -> Bool {
         guard pid > 0 else { return false }
-        let record: KernelRecord?
-        if case .record(let direct) = directRead(pid) {
-            record = direct
-        } else {
-            record = processTable(pid)
+        switch directRead(pid) {
+        case .record(let direct):
+            return direct.hasExited
+        case .absent:
+            // ESRCH: no process, or a zombie. Nothing runs under the PID either way.
+            return true
+        case .refused:
+            return processTable(pid)?.hasExited ?? false
         }
-        return record?.hasExited ?? false
     }
 
     /// What the kernel keeps of one process: birth, parent and liveness.
