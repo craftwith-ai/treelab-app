@@ -375,7 +375,8 @@ g_bad "G4 code missing from the plan" "Contents/PlugIns/Dock.plugin" edit_plan '
 g_bad "G5 a path that does not exist" "does not exist" prepend "Contents/Frameworks/Nope.framework${T}sign${T}-"
 # shellcheck disable=SC2016  # awk programs
 g_bad "G6 a wrong list fingerprint" "sha256" edit_plan '$1 == "." { $4 = "0000000000000000000000000000000000000000000000000000000000000000" } { print }'
-change_list() { plutil -insert com.apple.security.cs.debugger -bool YES "$WORK/bad/$PBASE.entitlements-runtime.plist"; }
+# PlistBuddy, not plutil: plutil reads the dots of the key as a key path.
+change_list() { /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.debugger bool true' "$WORK/bad/$PBASE.entitlements-runtime.plist"; }
 g_bad "G7 a list changed after the plan" "sha256" change_list
 # shellcheck disable=SC2016  # awk programs
 g_bad "G8 a malformed line" "line" edit_plan '$1 ~ /Autoupdate$/ { $2 = "sing" } { print }'
