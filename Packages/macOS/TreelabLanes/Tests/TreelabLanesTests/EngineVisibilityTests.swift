@@ -222,3 +222,59 @@ struct EngineVisibilityTests {
         #expect(roundTrip == status.jsonData())
     }
 }
+
+/// panneau-sobre lot 03 (Alex, 2026-12-06: « lancé en arrière-plan, le moteur y reste »): the window the launch creates
+/// never asks for the front; macOS's launch decides (`open` brings the engine forward, `open -g` leaves it behind).
+@Suite("How a new main window comes on screen (panneau-sobre lot 03)")
+struct EngineVisibilityArrivalTests {
+    private func visible() -> EngineVisibility {
+        EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: true)
+    }
+
+    @Test("launched by open -g or open, the launch's window becomes key without asking for the front")
+    func launchWindowLeavesTheFrontToMacOS() {
+        #expect(
+            visible().windowArrival(activationAsked: true, activationSuppressed: false, atLaunch: true)
+                == .becomesKeyWithoutFront
+        )
+    }
+
+    @Test("after the launch, a window asked by a gesture (⌘N, the menu bar) still comes forward")
+    func gestureWindowComesForward() {
+        #expect(
+            visible().windowArrival(activationAsked: true, activationSuppressed: false, atLaunch: false) == .comesForward
+        )
+    }
+
+    @Test("a creation without focus intent is only ordered front, at launch or after")
+    func quietCreationOrdersFront() {
+        for atLaunch in [false, true] {
+            #expect(visible().windowArrival(activationAsked: false, activationSuppressed: false, atLaunch: atLaunch) == .ordersFront)
+            #expect(visible().windowArrival(activationAsked: true, activationSuppressed: true, atLaunch: atLaunch) == .ordersFront)
+        }
+    }
+
+    @Test("every combination: hidden without terminal stays off screen, quiet orders front, launch never asks the front", arguments: 0..<64)
+    func everyCombination(bits: Int) {
+        let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
+        let asked = bits & 8 != 0, suppressed = bits & 16 != 0, atLaunch = bits & 32 != 0
+        let visibility = EngineVisibility(
+            launchedHidden: launchedHidden, alwaysVisible: alwaysVisible, terminalShown: terminalShown
+        )
+        let expected: EngineVisibility.WindowArrival
+        if launchedHidden, !alwaysVisible, !terminalShown {
+            expected = .staysOffScreen
+        } else if !asked || suppressed {
+            expected = .ordersFront
+        } else if atLaunch {
+            expected = .becomesKeyWithoutFront
+        } else {
+            expected = .comesForward
+        }
+        #expect(
+            visibility.windowArrival(activationAsked: asked, activationSuppressed: suppressed, atLaunch: atLaunch)
+                == expected,
+            "bits \(bits)"
+        )
+    }
+}

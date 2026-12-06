@@ -140,6 +140,26 @@ public struct EngineVisibility: Sendable, Equatable {
         mode == .hidden && isLastMainWindow
     }
 
+    /// How a new main window comes on screen (`AppDelegate.createMainWindow`).
+    public enum WindowArrival: Sendable, Equatable {
+        /// Hidden mode with no terminal asked: the window exists, kept off screen until "Open the terminal".
+        case staysOffScreen
+        /// A creation without focus intent (the socket, a restored window): ordered front, the focus left alone.
+        case ordersFront
+        /// Shown and made the engine's key window; whether the engine comes forward is left to macOS's launch.
+        case becomesKeyWithoutFront
+        /// Shown, made key, and the engine asks for the front.
+        case comesForward
+    }
+
+    /// `activationAsked`: the creation asks for the window's focus. `activationSuppressed`: a socket command without
+    /// focus intent is running. `atLaunch`: the window the launch itself creates.
+    public func windowArrival(activationAsked: Bool, activationSuppressed: Bool, atLaunch: Bool) -> WindowArrival {
+        if mode == .hidden, !terminalShown { return .staysOffScreen }
+        if !activationAsked || activationSuppressed { return .ordersFront }
+        return .comesForward
+    }
+
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
     /// `otherWindowShown`: another window of the engine is on screen (the settings opened by `engine.open_settings`);
     /// the engine may then be in front already, so being active says nothing and the terminal stays as it was.
