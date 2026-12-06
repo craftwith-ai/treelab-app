@@ -68,6 +68,29 @@ public struct AgentPIDProcessIdentity: Equatable, Hashable, Sendable {
         kernelRecord(pid: pid)?.hasExited ?? false
     }
 
+    /// Whether nothing runs under the PID any more: a zombie, or no process at all.
+    ///
+    /// `false` names a process that may still run, or one the process table no longer
+    /// describes: the caller's own probe then decides.
+    public static func hasExitedOrVanished(pid: pid_t) -> Bool {
+        hasExitedOrVanished(pid: pid, directRead: directRead, processTable: processTableKernelRecord)
+    }
+
+    static func hasExitedOrVanished(
+        pid: pid_t,
+        directRead: (pid_t) -> DirectRead,
+        processTable: (pid_t) -> KernelRecord?
+    ) -> Bool {
+        guard pid > 0 else { return false }
+        let record: KernelRecord?
+        if case .record(let direct) = directRead(pid) {
+            record = direct
+        } else {
+            record = processTable(pid)
+        }
+        return record?.hasExited ?? false
+    }
+
     /// What the kernel keeps of one process: birth, parent and liveness.
     struct KernelRecord: Equatable {
         let startSeconds: Int64
