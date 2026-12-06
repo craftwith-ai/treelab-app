@@ -13,7 +13,16 @@
 #   D. --deposit rc 1 and nothing deposited: status not Accepted, issues in the notary log, Gatekeeper
 #      refusal, a stapler validation failure, a source sheet that no longer matches its archive; rc 2 when
 #      another run deposited meanwhile, its file left as it was;
-#   E. usage: --deposit without --notary-profile, an unknown option.
+#   E. usage: --deposit without --notary-profile, an unknown option, --plan and --apply with missing arguments,
+#      two modes at once;
+#   F. --plan: the signing plan and its two entitlement lists written in the deposit format (removals, then every
+#      code target deepest first, the app last, each with its role), lists identical to the repository's files and
+#      named with their sha256, the app untouched, never overwritten (rc 2), a base that is not a plain name refused;
+#   G. --apply: the plan applied ad hoc passes codesign --verify --deep --strict, every target carries the
+#      entitlements its line names, and the ordinary signature gives the same CDHash on every target (one source);
+#      refused rc 2 and the app untouched: code missing from the plan, a path that does not exist, a wrong or
+#      changed list fingerprint, a malformed line, a path leaving the app, a container signed before its content,
+#      a path that is not code, a path listed twice, a list asking for an entitlement that needs a profile.
 # Usage: scripts/treelab/test-sign-engine.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -77,11 +86,20 @@ app_bundle "$C/Library/SystemExtensions/tunnel.systemextension" org.example.tunn
 /usr/bin/codesign --force --deep --sign - --timestamp=none "$FAKE" 2>/dev/null
 
 macho_files() { find "$1" -type f -print0 | while IFS= read -r -d '' f; do
-  if /usr/bin/file -b "$f" | grep -q '^Mach-O'; then printf '%s\n' "$f"; fi; done; }
+  if grep -q '^Mach-O' <<< "$(/usr/bin/file -b "$f")"; then printf '%s\n' "$f"; fi; done; }
 entitlement_keys() { /usr/bin/codesign -d --entitlements - --xml "$1" 2>/dev/null |
   plutil -convert xml1 -o - - 2>/dev/null | sed -n 's/.*<key>\(.*\)<\/key>.*/\1/p' | LC_ALL=C sort | paste -sd ' ' -; }
 file_keys() { plutil -convert xml1 -o - "$1" | sed -n 's/.*<key>\(.*\)<\/key>.*/\1/p' | LC_ALL=C sort | paste -sd ' ' -; }
-fresh_app() { rm -rf "$WORK/app"; mkdir -p "$WORK/app"; ditto "$FAKE" "$WORK/app/Treelab.app"; echo "$WORK/app/Treelab.app"; }
+fresh_app() { # fresh_app [<dir>]: an ad hoc copy of the fake engine in <dir> (default $WORK/app)
+  local dir="${1:-$WORK/app}"
+  rm -rf "$dir"; mkdir -p "$dir"; ditto "$FAKE" "$dir/Treelab.app"; echo "$dir/Treelab.app"
+}
+# tree_sum <dir>: one fingerprint of every file's content, every link and every path under <dir>.
+tree_sum() {
+  (cd "$1" && find . -print | LC_ALL=C sort && find . -type l -print0 | xargs -0 readlink &&
+    find . -type f -print0 | xargs -0 shasum -a 256 | LC_ALL=C sort) | shasum -a 256 | cut -c1-64
+}
+cdhash() { /usr/bin/codesign -dv --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -1; }
 
 # --- A. signing ----------------------------------------------------------------------------------
 echo "== A. signing"
@@ -246,6 +264,137 @@ rc=0; "$SCRIPT" --deposit "$DEST/$BASE.txt" - > /dev/null 2>&1 || rc=$?
 check "E1 --deposit without --notary-profile: rc 2 (got $rc)" test "$rc" -eq 2
 rc=0; "$SCRIPT" --nope > /dev/null 2>&1 || rc=$?
 check "E2 unknown option: rc 2 (got $rc)" test "$rc" -eq 2
+rc=0; "$SCRIPT" --plan "$(fresh_app)" "$WORK" > /dev/null 2>&1 || rc=$?
+check "E3 --plan without a base: rc 2 (got $rc)" test "$rc" -eq 2
+rc=0; "$SCRIPT" --apply "$WORK/none.tsv" "$(fresh_app)" > /dev/null 2>&1 || rc=$?
+check "E4 --apply without an identity: rc 2 (got $rc)" test "$rc" -eq 2
+rc=0; "$SCRIPT" --plan --apply "$WORK/none.tsv" "$(fresh_app)" - > /dev/null 2>&1 || rc=$?
+check "E5 two modes at once: rc 2 (got $rc)" test "$rc" -eq 2
+
+# --- F. the signing plan -------------------------------------------------------------------------
+echo "== F. plan"
+PBASE="Treelab-0.65.2-111-abcdefabcdef"
+APP_LIST="$HERE/treelab.entitlements"
+RT_LIST="$HERE/../../cmux-helper.entitlements"
+APP_SHA="$(shasum -a 256 "$APP_LIST" | cut -c1-64)"
+RT_SHA="$(shasum -a 256 "$RT_LIST" | cut -c1-64)"
+APP="$(fresh_app)"
+before="$(tree_sum "$APP")"
+PDIR="$WORK/plan"
+mkdir -p "$PDIR"
+PLAN="$PDIR/$PBASE.sign.tsv"
+rc=0; "$SCRIPT" --plan "$APP" "$PDIR" "$PBASE" > "$WORK/f.out" 2> "$WORK/f.err" || rc=$?
+check "F1 --plan rc 0 (got $rc: $(tail -1 "$WORK/f.err"))" test "$rc" -eq 0
+check "F1 the plan and its two lists, nothing else" \
+  test "$(find "$PDIR" -mindepth 1 -exec basename {} \; | LC_ALL=C sort | paste -sd ' ' -)" == \
+  "$PBASE.entitlements-app.plist $PBASE.entitlements-runtime.plist $PBASE.sign.tsv"
+check "F2 the app is left untouched" test "$(tree_sum "$APP")" == "$before"
+T=$'\t'
+FW="Contents/Frameworks/Sparkle.framework"
+cat > "$WORK/f.expected" <<EOF
+Contents/Library/SystemExtensions${T}remove
+$FW/XPCServices${T}remove
+$FW/Versions/A/XPCServices${T}remove
+$FW/Versions/A/Autoupdate${T}sign${T}-
+$FW/Versions/A/Updater.app${T}sign${T}-
+Contents/Resources/bin/helper${T}sign${T}$PBASE.entitlements-runtime.plist${T}$RT_SHA
+$FW${T}sign${T}-
+Contents/Frameworks/libfake.dylib${T}sign${T}-
+Contents/Library/Helper Use.app${T}sign${T}$PBASE.entitlements-runtime.plist${T}$RT_SHA
+Contents/PlugIns/Dock.plugin${T}sign${T}-
+.${T}sign${T}$PBASE.entitlements-app.plist${T}$APP_SHA
+EOF
+grep -v '^#' "$PLAN" > "$WORK/f.lines" 2>/dev/null || true
+check "F3 removals, then every code target deepest first, the app last, each with its role" \
+  diff -u "$WORK/f.expected" "$WORK/f.lines"
+check "F4 app list = treelab.entitlements, byte for byte" cmp -s "$APP_LIST" "$PDIR/$PBASE.entitlements-app.plist"
+check "F4 runtime list = cmux-helper.entitlements, byte for byte" \
+  cmp -s "$RT_LIST" "$PDIR/$PBASE.entitlements-runtime.plist"
+check "F5 the comments say the format and the order" grep -q '^# .*tabulation' "$PLAN"
+check "F5 ...and the command that applies it" grep -q '^# .*sign-engine.sh --apply' "$PLAN"
+PLAN_SHA="$(shasum -a 256 "$PLAN" 2>/dev/null | cut -c1-64)"
+check "F6 output gives the plan" grep -qxF "SIGN_PLAN=$PLAN" "$WORK/f.out"
+check "F6 ...and its sha256" grep -qxF "SIGN_PLAN_SHA256=$PLAN_SHA" "$WORK/f.out"
+plan_sum="$(tree_sum "$PDIR")"
+rc=0; "$SCRIPT" --plan "$APP" "$PDIR" "$PBASE" > /dev/null 2> "$WORK/f7.err" || rc=$?
+check "F7 a plan already there is never overwritten: rc 2 (got $rc)" test "$rc" -eq 2
+check "F7 ...the deposited plan left as it was" test "$(tree_sum "$PDIR")" == "$plan_sum"
+rc=0; "$SCRIPT" --plan "$WORK/none.app" "$WORK" "$PBASE" > /dev/null 2>&1 || rc=$?
+check "F8 no app: rc 2 (got $rc)" test "$rc" -eq 2
+mkdir -p "$WORK/plan-slash"
+rc=0; "$SCRIPT" --plan "$APP" "$WORK/plan-slash" "../$PBASE" > /dev/null 2>&1 || rc=$?
+check "F8 a base that is not a plain name: rc 2 (got $rc)" test "$rc" -eq 2
+check "F8 ...nothing written" test -z "$(find "$WORK/plan-slash" "$WORK" -maxdepth 1 -name "*$PBASE*")"
+
+# --- G. applying a plan --------------------------------------------------------------------------
+echo "== G. apply"
+APP="$(fresh_app)"
+rc=0; "$SCRIPT" --apply "$PLAN" "$APP" - > "$WORK/g.out" 2> "$WORK/g.err" || rc=$?
+check "G1 --apply rc 0 (got $rc: $(tail -1 "$WORK/g.err"))" test "$rc" -eq 0
+check "G1 codesign --verify --deep --strict rc 0" /usr/bin/codesign --verify --deep --strict "$APP"
+check "G1 the removed paths are gone" test ! -e "$APP/Contents/Library/SystemExtensions" -a ! -e "$APP/$FW/XPCServices" \
+  -a ! -L "$APP/$FW/XPCServices" -a ! -e "$APP/$FW/Versions/A/XPCServices"
+ORDINARY="$(fresh_app "$WORK/ordinary")"
+rc=0; "$SCRIPT" "$ORDINARY" - > "$WORK/g-ordinary.out" 2> "$WORK/g-ordinary.err" || rc=$?
+check "G2 the ordinary signature rc 0 (got $rc)" test "$rc" -eq 0
+wrong=""; differs=""; rows=0
+while IFS="$T" read -r path action list _; do
+  [[ "$action" == sign ]] || continue
+  rows=$((rows + 1))
+  target="$APP"; other="$ORDINARY"
+  if [[ "$path" != . ]]; then target="$APP/$path"; other="$ORDINARY/$path"; fi
+  want=""
+  if [[ "$list" != - ]]; then want="$(file_keys "$PDIR/$list")"; fi
+  [[ "$(entitlement_keys "$target")" == "$want" ]] || wrong+=" $path"
+  [[ -n "$(cdhash "$target")" && "$(cdhash "$target")" == "$(cdhash "$other")" ]] || differs+=" $path"
+done < "$WORK/f.lines"
+check "G2 every target carries the entitlements its line names (wrong:${wrong:- none})" test -z "$wrong"
+check "G3 one source: the ordinary signature gives the same CDHash on each of the $rows targets (differ:${differs:- none})" \
+  test -z "$differs" -a "$rows" -eq 8
+check "G3 ...and signs as many targets as the plan lists" grep -q "signed $rows code targets" "$WORK/g-ordinary.out"
+
+# g_bad <label> <word of the refusal> <command editing $BAD, a copy of the plan in a copy of its folder>
+g_bad() {
+  local label="$1" word="$2" app sum rc=0
+  shift 2
+  rm -rf "$WORK/bad"; cp -R "$PDIR" "$WORK/bad"; BAD="$WORK/bad/$PBASE.sign.tsv"
+  "$@"
+  app="$(fresh_app)"; sum="$(tree_sum "$app")"
+  "$SCRIPT" --apply "$BAD" "$app" - > /dev/null 2> "$WORK/bad.err" || rc=$?
+  check "$label: rc 2 (got $rc: $(tail -1 "$WORK/bad.err"))" test "$rc" -eq 2
+  check "$label: the refusal says '$word'" grep -qF -- "$word" "$WORK/bad.err"
+  check "$label: app untouched" test "$(tree_sum "$app")" == "$sum"
+}
+edit_plan() { # edit_plan <awk program>: rewrites $BAD through awk (tab-separated)
+  local tmp; tmp="$(mktemp "$WORK/plan.XXXXXX")"
+  awk -F "$T" -v OFS="$T" "$1" "$BAD" > "$tmp" && mv "$tmp" "$BAD"
+}
+prepend() { local tmp; tmp="$(mktemp "$WORK/plan.XXXXXX")"; { printf '%s\n' "$1"; cat "$BAD"; } > "$tmp" && mv "$tmp" "$BAD"; }
+# shellcheck disable=SC2016  # awk programs
+g_bad "G4 code missing from the plan" "Contents/PlugIns/Dock.plugin" edit_plan '$1 != "Contents/PlugIns/Dock.plugin"'
+g_bad "G5 a path that does not exist" "does not exist" prepend "Contents/Frameworks/Nope.framework${T}sign${T}-"
+# shellcheck disable=SC2016  # awk programs
+g_bad "G6 a wrong list fingerprint" "sha256" edit_plan '$1 == "." { $4 = "0000000000000000000000000000000000000000000000000000000000000000" } { print }'
+change_list() { plutil -insert com.apple.security.cs.debugger -bool YES "$WORK/bad/$PBASE.entitlements-runtime.plist"; }
+g_bad "G7 a list changed after the plan" "sha256" change_list
+# shellcheck disable=SC2016  # awk programs
+g_bad "G8 a malformed line" "line" edit_plan '$1 ~ /Autoupdate$/ { $2 = "sing" } { print }'
+g_bad "G9 a path leaving the app" "leaves the app" prepend "../outside${T}remove"
+app_first() { # moves the app's line to the top of the plan
+  local tmp; tmp="$(mktemp "$WORK/plan.XXXXXX")"
+  { grep "^\.$T" "$BAD"; grep -v "^\.$T" "$BAD"; } > "$tmp" && mv "$tmp" "$BAD"
+}
+g_bad "G10 the app signed before its content" "signed after" app_first
+g_bad "G11 a path that is not code" "not code" prepend "Contents/Resources/note.txt${T}sign${T}-"
+# shellcheck disable=SC2016  # awk programs
+g_bad "G12 a path listed twice" "twice" edit_plan '{ print } $1 == "Contents/Frameworks/libfake.dylib" { print }'
+forbid_list() {
+  local list="$WORK/bad/$PBASE.entitlements-app.plist" sha
+  plutil -insert keychain-access-groups -json '["G7Z5T23RVC.sh.treelab.app"]' "$list"
+  sha="$(shasum -a 256 "$list" | cut -c1-64)"
+  edit_plan "\$1 == \".\" { \$4 = \"$sha\" } { print }"
+}
+g_bad "G13 a list asking for an entitlement that needs a profile" "keychain-access-groups" forbid_list
 
 echo "failures=$failures"
 ((failures == 0))
