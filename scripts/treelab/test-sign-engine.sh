@@ -9,7 +9,7 @@
 #   C. --deposit: the delivered archive signed as is, notarized, stapled and validated, judged by Gatekeeper on
 #      a quarantined copy (the stand-in spctl refuses a copy without the flag); archive, .sha256, sheet and
 #      notary log deposited, the source deposit untouched, package.sh --verify rc 0 on both sheets, a second
-#      run refused rc 2;
+#      run refused rc 2; a source deposit that carries its signing plan signed by that plan, not by today's files;
 #   D. --deposit rc 1 and nothing deposited: status not Accepted, issues in the notary log, Gatekeeper
 #      refusal, a stapler validation failure, a source sheet that no longer matches its archive; rc 2 when
 #      another run deposited meanwhile, its file left as it was;
@@ -17,12 +17,15 @@
 #      two modes at once;
 #   F. --plan: the signing plan and its two entitlement lists written in the deposit format (removals, then every
 #      code target deepest first, the app last, each with its role), lists identical to the repository's files and
-#      named with their sha256, the app untouched, never overwritten (rc 2), a base that is not a plain name refused;
+#      named with their sha256, the app untouched, never overwritten (rc 2), a base that is not a plain name refused,
+#      a folder named like an app without code not a target, a file of the plan written meanwhile by another run
+#      left as it was (rc 2, nothing of this run left);
 #   G. --apply: the plan applied ad hoc passes codesign --verify --deep --strict, every target carries the
 #      entitlements its line names, and the ordinary signature gives the same CDHash on every target (one source);
 #      refused rc 2 and the app untouched: code missing from the plan, a path that does not exist, a wrong or
 #      changed list fingerprint, a malformed line, a path leaving the app, a container signed before its content,
-#      a path that is not code, a path listed twice, a list asking for an entitlement that needs a profile.
+#      a path that is not code, a path listed twice, a list asking for an entitlement that needs a profile, a path
+#      through a link inside the app.
 # Usage: scripts/treelab/test-sign-engine.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -82,6 +85,9 @@ plist "$C/PlugIns/Dock.plugin/Contents/Info.plist" org.example.dock Dock BNDL
 app_bundle "$C/Library/Helper Use.app" org.example.cua cua
 app_bundle "$C/Library/SystemExtensions/tunnel.systemextension" org.example.tunnel tunnel
 /usr/libexec/PlistBuddy -c "Set :CFBundlePackageType SYSX" "$C/Library/SystemExtensions/tunnel.systemextension/Contents/Info.plist"
+# A resource folder named like an app, without code: left to the app's seal, never a code target.
+mkdir -p "$C/Resources/Samples/Demo.app/Contents"
+plist "$C/Resources/Samples/Demo.app/Contents/Info.plist" org.example.demo Demo APPL
 # Ad hoc, as build.sh leaves it.
 /usr/bin/codesign --force --deep --sign - --timestamp=none "$FAKE" 2>/dev/null
 
@@ -230,6 +236,22 @@ check "C11 package.sh --verify on the folder rc 0 (got $rc)" test "$rc" -eq 0
 check "C11 both sheets verified" grep -q '^SHEETS=2$' "$WORK/c-verify.out"
 rc=0; "$SCRIPT" --deposit "$DEST/$BASE.txt" - --notary-profile test-profile > /dev/null 2>&1 || rc=$?
 check "C12 a second deposit is refused rc 2 (got $rc)" test "$rc" -eq 2
+# C13: a source deposit that carries its signing plan is signed by that plan, not by the repository's files of today
+# (here an app entitlement file that has changed since the deposit).
+dir="$WORK/c-plan"; make_source "$dir"
+"$SCRIPT" --plan "$FAKE" "$dir" "$BASE" > /dev/null
+printf '%s\n' "SIGN_PLAN=$BASE.sign.tsv" "SIGN_PLAN_SHA256=$(shasum -a 256 "$dir/$BASE.sign.tsv" | cut -c1-64)" >> "$dir/$BASE.txt"
+cp "$HERE/treelab.entitlements" "$WORK/today.entitlements"
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.debugger bool true' "$WORK/today.entitlements"
+rc=0; TREELAB_APP_ENTITLEMENTS="$WORK/today.entitlements" "$SCRIPT" --deposit "$dir/$BASE.txt" - \
+  --notary-profile test-profile > /dev/null 2> "$WORK/c13.err" || rc=$?
+check "C13 a source deposit with its plan: rc 0 (got $rc: $(tail -1 "$WORK/c13.err"))" test "$rc" -eq 0
+mkdir -p "$WORK/c13-unpack"; ditto -x -k "$dir/$BASE-developer-id.zip" "$WORK/c13-unpack" 2>/dev/null || true
+check "C13 the app carries the deposited plan's list, not today's file" \
+  test "$(entitlement_keys "$WORK/c13-unpack/Treelab.app")" == "$(file_keys "$dir/$BASE.entitlements-app.plist")"
+check "C13 the sheet names the plan applied and its app list" \
+  test "$(sed -n -e 's/^SIGN_PLAN_APPLIED=//p' -e 's/^ENTITLEMENTS=//p' "$dir/$BASE-developer-id.txt" 2>/dev/null | paste -sd ' ' -)" == \
+  "$BASE.entitlements-app.plist $BASE.sign.tsv"
 
 # --- D. nothing deposited on a failure -----------------------------------------------------------
 echo "== D. failures"
@@ -325,6 +347,23 @@ mkdir -p "$WORK/plan-slash"
 rc=0; "$SCRIPT" --plan "$APP" "$WORK/plan-slash" "../$PBASE" > /dev/null 2>&1 || rc=$?
 check "F8 a base that is not a plain name: rc 2 (got $rc)" test "$rc" -eq 2
 check "F8 ...nothing written" test -z "$(find "$WORK/plan-slash" "$WORK" -maxdepth 1 -name "*$PBASE*")"
+check "F3 a folder named like an app without code is not a target" test -z "$(grep -F 'Samples/Demo.app' "$WORK/f.lines")"
+# F9: another run writes a file of the plan after the check, before this run does (a stand-in shasum plants it):
+# refused rc 2, that file left as it was, nothing of this run left.
+mkdir -p "$WORK/race-bin"
+cat > "$WORK/race-bin/shasum" <<'STUB'
+#!/bin/bash
+if [[ -n "${RACE_FILE:-}" && ! -e "$RACE_FILE" ]]; then echo planted > "$RACE_FILE"; fi
+exec /usr/bin/shasum "$@"
+STUB
+chmod +x "$WORK/race-bin/shasum"
+for raced in "$PBASE.sign.tsv" "$PBASE.entitlements-runtime.plist"; do
+  rdir="$WORK/plan-race-$raced"; mkdir -p "$rdir"
+  rc=0; PATH="$WORK/race-bin:$PATH" RACE_FILE="$rdir/$raced" "$SCRIPT" --plan "$APP" "$rdir" "$PBASE" > /dev/null 2>&1 || rc=$?
+  check "F9 $raced written meanwhile by another run: rc 2 (got $rc)" test "$rc" -eq 2
+  check "F9 ...$raced left as it was" test "$(cat "$rdir/$raced" 2>/dev/null)" == planted
+  check "F9 ...nothing else left" test "$(find "$rdir" -mindepth 1 | wc -l | tr -d ' ')" -eq 1
+done
 
 # --- G. applying a plan --------------------------------------------------------------------------
 echo "== G. apply"
@@ -396,6 +435,11 @@ forbid_list() {
   edit_plan "\$1 == \".\" { \$4 = \"$sha\" } { print }"
 }
 g_bad "G13 a list asking for an entitlement that needs a profile" "keychain-access-groups" forbid_list
+link_remove() { # removes Sparkle's XPC services through the Versions/Current link, their code signed first
+  edit_plan "\$1 == \"$FW/Versions/A/XPCServices\" { \$1 = \"$FW/Versions/Current/XPCServices\" } { print }"
+  prepend "$FW/Versions/A/XPCServices/Downloader.xpc${T}sign${T}-"
+}
+g_bad "G14 a path through a link inside the app" "link" link_remove
 
 echo "failures=$failures"
 ((failures == 0))

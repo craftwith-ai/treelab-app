@@ -12,7 +12,7 @@
 #      already there, a changed tracked file, an untracked file;
 #   D. rc 1 and nothing deposited when the build fails, leaves the tree changed or moves HEAD, when the plan
 #      cannot be written or does not apply at the deposit's verification, and no archive left behind when the
-#      deposit stops before its sheet;
+#      deposit stops before its sheet; another run's plan written meanwhile left as it was, nothing of this run left;
 #   E. --verify rc 1 for a changed byte, a missing archive, a sheet without SHA256, an archive name with
 #      a "/", a wrong version, a wrong .sha256 file, an app whose content no longer matches its
 #      signature (archive and fingerprints rebuilt around it), and, by default, a broken sheet or an
@@ -218,7 +218,16 @@ mkdir -p "$WORK/dest-stopped/$BASE.zip.sha256"
 run_pkg --dest "$WORK/dest-stopped"
 check "D: deposit stopped before its sheet fails (got $RC)" test "$RC" -ne 0
 check "D: ...no archive left without its sheet" test ! -e "$WORK/dest-stopped/$BASE.zip"
-check "D: ...no plan left without its sheet" test ! -e "$WORK/dest-stopped/$BASE.sign.tsv"
+
+# Another run deposits the plan of the same commit during the build: the deposit stops after writing its list,
+# before its sheet; the other run's plan is left as it was and nothing of this run stays.
+mkdir -p "$WORK/dest-race"
+EXTRA=(STUB_DIRTY="$WORK/dest-race/$BASE.sign.tsv")
+run_pkg --dest "$WORK/dest-race"
+check "D: a plan written meanwhile by another run rc 1 (got $RC)" test "$RC" -eq 1
+check "D: ...its plan left as it was" test "$(cat "$WORK/dest-race/$BASE.sign.tsv" 2>/dev/null)" == changed
+check "D: ...no list, archive or sheet of this run left" \
+  test "$(find "$WORK/dest-race" -mindepth 1 | wc -l | tr -d ' ')" -eq 1
 
 EXTRA=(TREELAB_SIGN_ENGINE="$WORK/stub-signer.sh" REAL_SIGNER="$REPO/scripts/treelab/sign-engine.sh" STUB_SIGNER_FAIL=plan)
 run_pkg --dest "$WORK/dest-noplan"
