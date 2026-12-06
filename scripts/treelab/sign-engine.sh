@@ -21,12 +21,13 @@
 #     Prints SIGN_PLAN=<plan> and SIGN_PLAN_SHA256=<its sha256>.
 #   scripts/treelab/sign-engine.sh --apply <plan> <app> <identity>
 #     Checks the plan against <app> before any change: every line well formed; every path "." or relative, inside
-#     the app, present and listed once; every list a plain .plist name next to the plan, with the sha256 its line
+#     the app without a link above it, present and listed once; every list a plain .plist name next to the plan, with the sha256 its line
 #     gives and no entitlement that needs a provisioning profile; every code target of the app (outside the removed
 #     paths) signed exactly once, after the code it holds. Then removes, signs line by line and checks the result
 #     as the ordinary signature does.
 #   scripts/treelab/sign-engine.sh --deposit <sheet> <identity> --notary-profile <profile>
-#     Checks the deposited archive again (package.sh --verify <sheet>), signs its app as is (never a rebuild),
+#     Checks the deposited archive again (package.sh --verify <sheet>), signs its app as is (never a rebuild) by the
+#     signing plan deposited with it when the sheet names one (SIGN_PLAN), otherwise as the ordinary signature does,
 #     notarizes it (notarytool submit --wait with the keychain profile, then its log: Accepted, no issue), staples
 #     the ticket, has Gatekeeper judge a quarantined copy of the final archive (accepted, source=Notarized Developer
 #     ID), then deposits next to the sheet <base>-developer-id.zip, .zip.sha256, .txt (its sheet) and .notary.json
@@ -176,15 +177,11 @@ removals() {
 }
 
 # code_targets <app> <removals file>: the code to sign, relative to <app>, nothing under a removed path: the code
-# target of each Mach-O and every app, extension, framework, plugin and XPC folder, the deepest first, then in C
-# order, the app "." last.
+# target of each Mach-O (a folder without code is left to the seal of the code that holds it), the deepest first,
+# then in C order, the app "." last.
 code_targets() {
   local app="$1" f
-  {
-    macho_files "$app" | while IFS= read -r f; do code_target "$f"; done
-    find "$app" -type d \( -name '*.app' -o -name '*.appex' -o -name '*.framework' -o -name '*.plugin' -o -name '*.xpc' \
-      -o -name '*.systemextension' \) -print
-  } | relative_to "$app" |
+  macho_files "$app" | while IFS= read -r f; do code_target "$f"; done | relative_to "$app" |
     GONE="$(cat "$2")" awk 'BEGIN { n = split(ENVIRON["GONE"], gone, "\n") }
       $0 == "." { next }
       { for (i = 1; i <= n; i++) if (gone[i] != "" && ($0 == gone[i] || index($0, gone[i] "/") == 1)) next; print }' |
@@ -251,15 +248,15 @@ write_plan() {
     grep -qxF "$role" "$TMP/plan.roles" || echo "$role" >> "$TMP/plan.roles"
     printf '%s\tsign\t%s\t%s\n' "$rel" "$base.entitlements-$role.plist" "$(sha256_of "$(list_source "$role")")"
   done < "$TMP/plan.targets" >> "$TMP/plan.tsv"
-  # The lists first, the plan last; noclobber opens each new file exclusively.
+  # The lists first, the plan last; noclobber opens each new file exclusively, and only a file this run created is
+  # removed on a failure (another run's file is never touched).
   while IFS= read -r role; do
     f="$(list_source "$role")"
     list="$dir/$base.entitlements-$role.plist"
-    PENDING+=("$list")
     (set -C; cat "$f" > "$list") 2>/dev/null || refuse "already written meanwhile, never overwritten: $list"
+    PENDING+=("$list")
     cmp -s "$f" "$list" || die "the copy of $f does not match it (nothing written)"
   done < "$TMP/plan.roles"
-  PENDING+=("$plan")
   (set -C; cat "$TMP/plan.tsv" > "$plan") 2>/dev/null || refuse "already written meanwhile, never overwritten: $plan"
   PENDING=()
   WRITTEN_PLAN="$plan"
@@ -294,7 +291,9 @@ read_plan() {
         plan_refuse "$plan" "$n" "$path leaves the app: a path is \".\" or relative, without an empty, \".\" or \"..\" part"
       phys="$(cd "$app/$(dirname "$path")" 2>/dev/null && pwd -P)" ||
         plan_refuse "$plan" "$n" "$path does not exist in $app"
-      [[ "$phys" == "$app" || "$phys" == "$app"/* ]] || plan_refuse "$plan" "$n" "$path leaves the app through a link"
+      # No link above the path: a remove or a signature through a link would reach another path than the one checked.
+      [[ "$phys" == "$app/$(dirname "$path")" || ("$phys" == "$app" && "$(dirname "$path")" == .) ]] ||
+        plan_refuse "$plan" "$n" "$path goes through a link (to $phys): a plan names each path without a link above it"
       [[ -e "$app/$path" || -L "$app/$path" ]] || plan_refuse "$plan" "$n" "$path does not exist in $app"
     fi
     for i in ${REMOVES[@]+"${REMOVES[@]}"} ${SIGN_PATHS[@]+"${SIGN_PATHS[@]}"}; do
@@ -502,8 +501,26 @@ deposit_mode() {
   app="$TMP/src/$app_name"
   [[ -d "$app" ]] || die "$archive holds no $app_name (nothing deposited)"
 
-  echo "==> Signing $app_name with $identity"
-  sign_app "$app" "$identity"
+  # The plan deposited with the archive when its sheet names one (package.sh --verify applied it ad hoc above):
+  # read from a private copy whose sha256 is the sheet's, so the plan applied is the one the sheet names.
+  local plan_name list_entitlements="${APP_ENTITLEMENTS#"$ROOT"/}"
+  plan_name="$(sheet_value "$sheet" SIGN_PLAN)"
+  if [[ -n "$plan_name" ]]; then
+    mkdir "$TMP/deposited-plan"
+    cp "$dir/$plan_name" "$TMP/deposited-plan/" || die "cannot copy the signing plan $plan_name (nothing deposited)"
+    while IFS= read -r f; do
+      if [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.plist$ && -f "$dir/$f" ]]; then cp "$dir/$f" "$TMP/deposited-plan/"; fi
+    done < <(awk -F '\t' '!/^#/ && NF == 4 { print $3 }' "$TMP/deposited-plan/$plan_name" | LC_ALL=C sort -u)
+    [[ "$(sha256_of "$TMP/deposited-plan/$plan_name")" == "$(sheet_value "$sheet" SIGN_PLAN_SHA256)" ]] ||
+      die "the signing plan $plan_name changed since its check (nothing deposited)"
+    echo "==> Signing $app_name with $identity by its deposited plan $plan_name"
+    read_plan "$TMP/deposited-plan/$plan_name" "$app"
+    apply_plan "$app" "$identity"
+    list_entitlements="$(basename "${SIGN_LISTS[${#SIGN_LISTS[@]} - 1]}")"
+  else
+    echo "==> Signing $app_name with $identity"
+    sign_app "$app" "$identity"
+  fi
   verify_app "$app" "$identity"
 
   echo "==> Notarization: notarytool submit --keychain-profile $PROFILE --wait"
@@ -562,7 +579,8 @@ deposit_mode() {
     echo "TEAM_ID=$VERIFIED_TEAM"
     echo "IDENTITY=$identity"
     echo "SIGNER=$SIGNER"
-    echo "ENTITLEMENTS=${APP_ENTITLEMENTS#"$ROOT"/}"
+    echo "ENTITLEMENTS=$list_entitlements"
+    if [[ -n "$plan_name" ]]; then echo "SIGN_PLAN_APPLIED=$plan_name"; fi
     echo "MACHO=$VERIFIED_MACHO"
     echo "NOTARIZATION=Accepted"
     echo "NOTARY_SUBMISSION=$id"

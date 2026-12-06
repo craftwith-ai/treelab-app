@@ -363,9 +363,10 @@ package_mode() {
   mv "$partial" "$zip"
   PENDING+=("$zip" "$zip.sha256")
   printf '%s  %s\n' "$sha" "$base.zip" > "$zip.sha256"
+  # noclobber opens each new file exclusively; only a file this run created is removed on a failure.
   for f in "${plan_files[@]}"; do
-    PENDING+=("$DEST/$f")
     (set -C; cat "$TMP_ROOT/plan/$f" > "$DEST/$f") 2>/dev/null || die "cannot deposit $f, or already there (nothing deposited)"
+    PENDING+=("$DEST/$f")
   done
   mv "$sheet_partial" "$sheet"
   PENDING=()
