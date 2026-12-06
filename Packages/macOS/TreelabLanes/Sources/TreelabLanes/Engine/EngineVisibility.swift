@@ -154,10 +154,14 @@ public struct EngineVisibility: Sendable, Equatable {
 
     /// `activationAsked`: the creation asks for the window's focus. `activationSuppressed`: a socket command without
     /// focus intent is running. `atLaunch`: the window the launch itself creates.
+    ///
+    /// panneau-sobre lot 03 (Alex, 2026-12-06): the launch's window never asks for the front, so macOS's launch decides
+    /// like for any Mac app (`open` or a double-click brings the engine forward, `open -g` leaves it behind, `open -j`
+    /// keeps it hidden). A window asked later by a gesture (⌘N, the menu bar) still comes forward.
     public func windowArrival(activationAsked: Bool, activationSuppressed: Bool, atLaunch: Bool) -> WindowArrival {
         if mode == .hidden, !terminalShown { return .staysOffScreen }
         if !activationAsked || activationSuppressed { return .ordersFront }
-        return .comesForward
+        return atLaunch ? .becomesKeyWithoutFront : .comesForward
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).

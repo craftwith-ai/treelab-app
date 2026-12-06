@@ -8552,7 +8552,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return
             }
             if self.shouldDeferInitialMainWindowBootstrapForExternalConfirmation { self.didScheduleInitialMainWindowBootstrap = false; return }
-            self.bootstrapInitialMainWindowIfNeeded(debugSource: debugSource)
+            // Treelab (panneau-sobre lot 03): the launch's window leaves the front to macOS's launch (`open -g` stays behind).
+            self.bootstrapInitialMainWindowIfNeeded(debugSource: debugSource, atLaunch: true)
         }
     }
 
@@ -8576,7 +8577,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func bootstrapInitialMainWindowIfNeeded(
         debugSource: String,
         shouldActivate: Bool = true,
-        suppressWelcome: Bool = false
+        suppressWelcome: Bool = false,
+        atLaunch: Bool = false
     ) -> UUID {
         reserveInitialSocketPathIfNeeded()
         // Restored terminals can execute their short `cmux restore` input as
@@ -8586,7 +8588,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         reconcileSocketListenerConfiguration(source: "bootstrapInitialMainWindow.preRestore")
         let windowId = ensureInitialMainWindowIfNeeded(
             shouldActivate: shouldActivate,
-            suppressWelcome: suppressWelcome
+            suppressWelcome: suppressWelcome,
+            atLaunch: atLaunch
         )
         if let manager = tabManagerFor(windowId: windowId)
             ?? mainWindowContexts.values.first(where: { $0.windowId == windowId })?.tabManager
@@ -8610,7 +8613,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @discardableResult
     func ensureInitialMainWindowIfNeeded(
         shouldActivate: Bool = true,
-        suppressWelcome: Bool = false
+        suppressWelcome: Bool = false,
+        atLaunch: Bool = false
     ) -> UUID {
         for context in sortedMainWindowContextsForSessionSnapshot() {
             guard let window = resolvedWindow(for: context) else { continue }
@@ -8619,6 +8623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     window,
                     reason: .ensureInitialWindow,
                     activation: .none,
+                    unhide: !atLaunch,
                     respectActivationSuppression: false
                 )
             }
@@ -8628,7 +8633,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return createMainWindow(
             initialTerminalInput: suppressWelcome ? "" : nil,
             preferredWindowId: startupPrimaryWindowIdForInitialMainWindow(),
-            shouldActivate: shouldActivate
+            shouldActivate: shouldActivate,
+            atLaunch: atLaunch
         )
     }
 
@@ -10737,6 +10743,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sessionWindowSnapshot: SessionWindowSnapshot? = nil,
         preferredWindowId: UUID? = nil,
         shouldActivate: Bool = true,
+        atLaunch: Bool = false,
         sourceWindow preferredSourceWindow: NSWindow? = nil,
         remapClosedPanelHistoryFromSessionSnapshot: Bool = true,
         excludingStableIdentitiesFromSessionSnapshot: Set<UUID> = [],
@@ -11021,14 +11028,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         tabManager.refreshWindowTitle()
         publishCmuxWindowLifecycle(name: "window.created", windowId: windowId, origin: "create")
         installFileDropOverlay(on: window, tabManager: tabManager)
-        if EngineMode.shared.isHidden, !EngineMode.shared.terminalRequested {
-            // Treelab hidden mode: the window exists, kept off screen until "Open the terminal".
-        } else if !shouldActivate || TerminalController.shouldSuppressSocketCommandActivation() {
+        let engineMode = EngineMode.shared
+        switch EngineVisibility(
+            launchedHidden: engineMode.launchedHidden,
+            alwaysVisible: engineMode.alwaysVisible,
+            terminalShown: engineMode.terminalRequested
+        ).windowArrival(
+            activationAsked: shouldActivate,
+            activationSuppressed: TerminalController.shouldSuppressSocketCommandActivation(),
+            atLaunch: atLaunch
+        ) {
+        case .staysOffScreen:
+            break // Treelab hidden mode: the window exists, kept off screen until "Open the terminal".
+        case .ordersFront:
             window.orderFront(nil)
             if shouldActivate, TerminalController.socketCommandAllowsInAppFocusMutations() {
                 setActiveMainWindow(window)
             }
-        } else {
+        case .becomesKeyWithoutFront:
+            // The launch's window: macOS's launch decides the front (`open` forward, `open -g` behind, `open -j` hidden).
+            mainWindowVisibilityController.focus(
+                window,
+                reason: .createMainWindow,
+                activation: .none,
+                unhide: false,
+                respectActivationSuppression: false
+            )
+        case .comesForward:
             mainWindowVisibilityController.focus(
                 window,
                 reason: .createMainWindow,
