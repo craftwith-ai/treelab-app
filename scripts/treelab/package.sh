@@ -7,12 +7,16 @@
 #     Clean commit only (no changed or untracked file). Builds from scratch with scripts/treelab/build.sh
 #     into build/treelab-package/ (emptied first), checks the app with check-identity.sh, then deposits
 #     in <dir> (default ~/LAB/echanges/moteur): <Name>-<version>-<build>-<commit12>.zip (ditto),
-#     its sheet <…>.txt (KEY=value: commit, version, path, sha256…) and <…>.zip.sha256 (shasum format),
-#     and verifies the deposit. Never overwrites: a commit already deposited is refused before building.
+#     <…>.zip.sha256 (shasum format), the app's signing plan <…>.sign.tsv and the entitlement lists it names
+#     (<…>.entitlements-app.plist, <…>.entitlements-runtime.plist), all from sign-engine.sh --plan, then its
+#     sheet <…>.txt last (KEY=value: commit, version, path, sha256, SIGN_PLAN, SIGN_PLAN_SHA256…), and verifies
+#     the deposit. Never overwrites: a commit already deposited is refused before building.
 #   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
 #     Checks each sheet (default: every <…>-<commit12>.txt and <…>-<commit12>-developer-id.txt in <dir>, and
 #     an archive without its sheet fails): size and sha256 of its archive, the .sha256 file, then the unpacked
-#     app: codesign --verify --deep --strict, bundle id, version and build. A sheet with TEAM_ID: the signature's
+#     app: codesign --verify --deep --strict, bundle id, version and build. A sheet with SIGN_PLAN: the plan next to
+#     it with SIGN_PLAN_SHA256, applied ad hoc on the unpacked copy by sign-engine.sh --apply (which checks its
+#     paths, lists and coverage first). A sheet with TEAM_ID: the signature's
 #     team. A -developer-id sheet names its own archive (<sheet name>.zip) and carries TEAM_ID. A notarized sheet
 #     (NOTARIZATION=Accepted, required for a -developer-id one, from sign-engine.sh --deposit): stapler validate, and Gatekeeper (spctl -a -vv -t exec) accepts a quarantined copy with
 #     source=Notarized Developer ID.
@@ -21,13 +25,15 @@
 #     then names each of those files.
 # Exit: 0 done, 1 a check failed (nothing deposited when packaging), 2 refused (usage, changed tree,
 # commit already deposited, no sheet).
-# Tests replace the build and the identity check with TREELAB_BUILD_SCRIPT and TREELAB_CHECK_IDENTITY,
-# xcrun stapler and spctl with TREELAB_STAPLER and TREELAB_SPCTL; the sheet names the build script actually used.
+# Tests replace the build and the identity check with TREELAB_BUILD_SCRIPT and TREELAB_CHECK_IDENTITY, the signer
+# with TREELAB_SIGN_ENGINE, xcrun stapler and spctl with TREELAB_STAPLER and TREELAB_SPCTL; the sheet names the build
+# script actually used.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_SCRIPT="${TREELAB_BUILD_SCRIPT:-$ROOT/scripts/treelab/build.sh}"
 CHECK_IDENTITY="${TREELAB_CHECK_IDENTITY:-$ROOT/scripts/treelab/check-identity.sh}"
+SIGNER="${TREELAB_SIGN_ENGINE:-$ROOT/scripts/treelab/sign-engine.sh}"
 if [[ -n "${TREELAB_STAPLER:-}" ]]; then STAPLER=("$TREELAB_STAPLER"); else STAPLER=(xcrun stapler); fi
 if [[ -n "${TREELAB_SPCTL:-}" ]]; then SPCTL=("$TREELAB_SPCTL"); else SPCTL=(/usr/sbin/spctl); fi
 DEST="$HOME/LAB/echanges/moteur"
@@ -131,6 +137,7 @@ verify_sheet() {
       { bad "SIGNATURE is '$signature', the unpacked app is signed by '${actual:-nobody}'"; return 1; }
   fi
   verify_notarized "$sheet" "$archive" "$app" "$out.err" || return 1
+  verify_plan "$sheet" "$dir" "$app" "$out.err" || return 1
   rm -rf "$out" "$out.err"
   echo "VERIFIED=$sheet"
 }
@@ -166,6 +173,26 @@ verify_notarized() {
   if [[ "$rc" -ne 0 ]] || ! grep -q ': accepted$' <<< "$said" || ! grep -qx 'source=Notarized Developer ID' <<< "$said"; then
     bad "Gatekeeper does not accept the app as notarized (rc $rc): $(tr '\n' ' ' <<< "$said")"; return 1
   fi
+}
+
+# verify_plan <sheet> <dir> <unpacked app> <scratch file>: a sheet with SIGN_PLAN carries its plan next to it with
+# the sha256 it gives, and the plan applies ad hoc on the unpacked copy (sign-engine.sh --apply checks every path,
+# list and code target first); nothing to check for an older sheet without one.
+verify_plan() {
+  local sheet="$1" dir="$2" app="$3" scratch="$4" plan sha actual
+  bad() { echo "FAIL: $sheet: $*" >&2; }
+  plan="$(sheet_value "$sheet" SIGN_PLAN)"
+  sha="$(sheet_value "$sheet" SIGN_PLAN_SHA256)"
+  [[ -n "$plan" || -n "$sha" ]] || return 0
+  [[ "$plan" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.sign\.tsv$ ]] ||
+    { bad "signing plan: SIGN_PLAN '$plan' is not a plain .sign.tsv name"; return 1; }
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { bad "signing plan: SIGN_PLAN_SHA256 missing or malformed"; return 1; }
+  [[ -f "$dir/$plan" ]] || { bad "signing plan: $plan missing next to the sheet"; return 1; }
+  actual="$(sha256_of "$dir/$plan")"
+  [[ "$actual" == "$sha" ]] || { bad "signing plan: sha256 of $plan is $actual, the sheet says $sha"; return 1; }
+  "$SIGNER" --apply "$dir/$plan" "$app" - > "$scratch" 2>&1 ||
+    { bad "signing plan $plan does not apply ad hoc on the unpacked app: $(grep -m 2 -e '^error:' -e '^FAIL:' "$scratch" | tr '\n' ' ')"; return 1; }
+  echo "SIGN_PLAN_VERIFIED=$dir/$plan"
 }
 
 verify_mode() {
@@ -231,7 +258,8 @@ compare_mode() {
     size="$(stat -f %z "$TMP_ROOT/b/$path")"
     bytes=$((bytes + size))
     kind=other
-    if file -b "$TMP_ROOT/b/$path" | grep -q '^Mach-O'; then kind=macho; fi
+    # The whole answer first: grep -q quitting early would fail the pipe under pipefail.
+    if grep -q '^Mach-O' <<< "$(file -b "$TMP_ROOT/b/$path")"; then kind=macho; fi
     echo "DIFFERENT_FILE=$path ($kind, $size bytes)"
   done < <(sed -n 's/^D	//p' "$TMP_ROOT/tagged")
   echo "DIFFERENT_BYTES=$bytes"
@@ -251,7 +279,8 @@ package_mode() {
   mkdir -p "$DEST" || refuse "cannot create $DEST"
   DEST="$(cd "$DEST" && pwd -P)"
   [[ -w "$DEST" ]] || refuse "cannot write to $DEST"
-  existing="$(find "$DEST" -maxdepth 1 \( -name "[!.]*-$short.zip" -o -name "[!.]*-$short.txt" \) | head -1)"
+  existing="$(find "$DEST" -maxdepth 1 \( -name "[!.]*-$short.zip" -o -name "[!.]*-$short.txt" \
+    -o -name "[!.]*-$short.sign.tsv" -o -name "[!.]*-$short.entitlements-*.plist" \) | head -1)"
   [[ -z "$existing" ]] || refuse "commit $short already deposited, never overwritten: $existing"
   find "$DEST" -maxdepth 1 -name ".*-$short.*.partial" -delete
 
@@ -281,6 +310,19 @@ package_mode() {
 
   local base="$name-$version-$build-$short"
   local zip="$DEST/$base.zip" sheet="$DEST/$base.txt"
+  # The signing plan comes from the signer itself (one source with its signature), the app left untouched.
+  echo "==> Signing plan: $SIGNER --plan $app"
+  mkdir "$TMP_ROOT/plan"
+  "$SIGNER" --plan "$app" "$TMP_ROOT/plan" "$base" > "$TMP_ROOT/plan.out" 2>&1 ||
+    die "the signing plan cannot be written (nothing deposited): $(grep -m 2 -e '^error:' -e '^FAIL:' "$TMP_ROOT/plan.out" | tr '\n' ' ')"
+  local plan_sha plan_files=() f
+  plan_sha="$(sed -n 's/^SIGN_PLAN_SHA256=//p' "$TMP_ROOT/plan.out")"
+  [[ -f "$TMP_ROOT/plan/$base.sign.tsv" && "$(sha256_of "$TMP_ROOT/plan/$base.sign.tsv")" == "$plan_sha" ]] ||
+    die "the signing plan written does not match the sha256 its signer gives (nothing deposited)"
+  # The lists first, the plan last, as the signer writes them.
+  while IFS= read -r f; do plan_files+=("$f"); done < <(cd "$TMP_ROOT/plan" && find . -maxdepth 1 -type f \
+    -name "$base.entitlements-*.plist" | sed 's#^\./##' | LC_ALL=C sort)
+  plan_files+=("$base.sign.tsv")
   local partial="$DEST/.$base.zip.partial" sheet_partial="$DEST/.$base.txt.partial"
   echo "==> Archive: ditto -c -k --keepParent -> $zip"
   PENDING=("$partial" "$sheet_partial")
@@ -295,6 +337,7 @@ package_mode() {
     echo "# Moteur $name : archive ditto du commit $short et son empreinte."
     echo "# Vérifier : scripts/treelab/package.sh --verify <cette fiche> ; sans le script, depuis ce dossier :"
     echo "#   shasum -a 256 -c $base.zip.sha256"
+    echo "# Signer : scripts/treelab/sign-engine.sh --apply $base.sign.tsv <app dépaquetée> <identité> (plan et listes à côté)."
     echo "ARCHIVE=$base.zip"
     echo "ARCHIVE_PATH=$zip"
     echo "SHA256=$sha"
@@ -307,6 +350,8 @@ package_mode() {
     echo "BUILD=$build"
     echo "BUNDLE_ID=$bundle_id"
     echo "SIGNATURE=${signature:-unsigned}"
+    echo "SIGN_PLAN=$base.sign.tsv"
+    echo "SIGN_PLAN_SHA256=$plan_sha"
     echo "BUILDER=$builder"
     echo "CHECKER=$checker"
     echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -318,10 +363,16 @@ package_mode() {
   mv "$partial" "$zip"
   PENDING+=("$zip" "$zip.sha256")
   printf '%s  %s\n' "$sha" "$base.zip" > "$zip.sha256"
+  # noclobber opens each new file exclusively; only a file this run created is removed on a failure.
+  for f in "${plan_files[@]}"; do
+    (set -C; cat "$TMP_ROOT/plan/$f" > "$DEST/$f") 2>/dev/null || die "cannot deposit $f, or already there (nothing deposited)"
+    PENDING+=("$DEST/$f")
+  done
   mv "$sheet_partial" "$sheet"
   PENDING=()
   if ! verify_sheet "$sheet"; then
     rm -f "$zip" "$zip.sha256" "$sheet"
+    for f in "${plan_files[@]}"; do rm -f "$DEST/$f"; done
     die "the deposit does not verify (removed)"
   fi
   echo "ARCHIVE=$zip"
