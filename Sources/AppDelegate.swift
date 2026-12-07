@@ -11057,6 +11057,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 unhide: false,
                 respectActivationSuppression: false
             )
+        case .becomesKeyThenAsksFront:
+            // Launched without `--hidden`: the window becomes key, then macOS 14's cooperative request, granted only when
+            // the launcher yielded the front (a double-click, the Dock); `open -g` and a script's `open` stay behind.
+            mainWindowVisibilityController.focus(
+                window,
+                reason: .createMainWindow,
+                activation: .none,
+                unhide: false,
+                respectActivationSuppression: false
+            )
+            DispatchQueue.main.async { NSApp.activate() }
         case .comesForward:
             mainWindowVisibilityController.focus(
                 window,

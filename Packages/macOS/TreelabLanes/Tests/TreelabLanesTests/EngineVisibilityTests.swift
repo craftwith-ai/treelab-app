@@ -224,19 +224,32 @@ struct EngineVisibilityTests {
 }
 
 /// panneau-sobre lot 03 (Alex, 2026-12-06: « lancé en arrière-plan, le moteur y reste »): the window the launch creates
-/// never asks for the front; macOS's launch decides (`open` brings the engine forward, `open -g` leaves it behind).
+/// never forces the front. Launched without `--hidden`, it then asks for it cooperatively (Alex, 2026-12-07, « Demande
+/// polie »): macOS grants it to a person's double-click or the Dock, not to `open -g` nor to a script's `open`.
 @Suite("How a new main window comes on screen (panneau-sobre lot 03)")
 struct EngineVisibilityArrivalTests {
     private func visible() -> EngineVisibility {
         EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: true)
     }
 
-    @Test("launched by open -g or open, the launch's window becomes key without asking for the front")
-    func launchWindowLeavesTheFrontToMacOS() {
+    @Test("launched without --hidden (a double-click, open, open -g), the launch's window becomes key, then asks the front cooperatively")
+    func launchWindowAsksTheFrontCooperatively() {
         #expect(
             visible().windowArrival(activationAsked: true, activationSuppressed: false, atLaunch: true)
-                == .becomesKeyWithoutFront
+                == .becomesKeyThenAsksFront
         )
+    }
+
+    @Test("launched with --hidden by the private app (Always Visible, or the terminal asked), the launch's window asks nothing")
+    func privateAppLaunchAsksNothing() {
+        for (alwaysVisible, terminalShown) in [(true, false), (true, true), (false, true)] {
+            let visibility = EngineVisibility(launchedHidden: true, alwaysVisible: alwaysVisible, terminalShown: terminalShown)
+            #expect(
+                visibility.windowArrival(activationAsked: true, activationSuppressed: false, atLaunch: true)
+                    == .becomesKeyWithoutFront,
+                "alwaysVisible \(alwaysVisible) terminalShown \(terminalShown)"
+            )
+        }
     }
 
     @Test("after the launch, a window asked by a gesture (⌘N, the menu bar) still comes forward")
@@ -268,7 +281,7 @@ struct EngineVisibilityArrivalTests {
         }
     }
 
-    @Test("every combination: hidden without terminal stays off screen, quiet orders front, launch never asks the front", arguments: 0..<64)
+    @Test("every combination: hidden without terminal stays off screen, quiet orders front, only a launch without --hidden asks cooperatively", arguments: 0..<64)
     func everyCombination(bits: Int) {
         let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
         let asked = bits & 8 != 0, suppressed = bits & 16 != 0, atLaunch = bits & 32 != 0
@@ -281,7 +294,7 @@ struct EngineVisibilityArrivalTests {
         } else if !asked || suppressed {
             expected = .ordersFront
         } else if atLaunch {
-            expected = .becomesKeyWithoutFront
+            expected = launchedHidden ? .becomesKeyWithoutFront : .becomesKeyThenAsksFront
         } else {
             expected = .comesForward
         }

@@ -155,6 +155,10 @@ public struct EngineVisibility: Sendable, Equatable {
         case ordersFront
         /// Shown and made the engine's key window; whether the engine comes forward is left to macOS's launch.
         case becomesKeyWithoutFront
+        /// Shown, made key, then the engine asks for the front cooperatively (macOS 14's `NSApp.activate()`): macOS grants
+        /// it only when the launcher yielded the front (a person's double-click, the Dock), never to `open -g` nor to a
+        /// script's `open`, which leave the engine behind.
+        case becomesKeyThenAsksFront
         /// Shown, made key, and the engine asks for the front.
         case comesForward
     }
