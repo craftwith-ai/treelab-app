@@ -155,10 +155,6 @@ public struct EngineVisibility: Sendable, Equatable {
         case ordersFront
         /// Shown and made the engine's key window; whether the engine comes forward is left to macOS's launch.
         case becomesKeyWithoutFront
-        /// Shown, made key, then the engine asks for the front cooperatively (macOS 14's `NSApp.activate()`): macOS grants
-        /// it only when the launcher yielded the front (a person's double-click, the Dock), never to `open -g` nor to a
-        /// script's `open`, which leave the engine behind.
-        case becomesKeyThenAsksFront
         /// Shown, made key, and the engine asks for the front.
         case comesForward
     }
@@ -167,17 +163,15 @@ public struct EngineVisibility: Sendable, Equatable {
     /// focus intent is running. `atLaunch`: a window the launch itself creates (the first one, then the other windows
     /// of the saved session).
     ///
-    /// panneau-sobre lot 03 (Alex, 2026-12-06): the launch's window never forces the front, so `open -g` leaves the
-    /// engine behind and `open -j` keeps it hidden. Launched as an agent (`LSUIElement`), the engine is never brought
-    /// forward by macOS's own launch request, which comes before its first window; so (Alex, 2026-12-07, « Demande
-    /// polie ») a launch without `--hidden` then asks cooperatively, which macOS grants to a person's double-click or the
-    /// Dock only. Launched with `--hidden`, the private app decides: nothing is asked. A window asked later by a gesture
-    /// (⌘N, the menu bar) still comes forward.
+    /// panneau-sobre lot 03 (Alex, 2026-12-06, then 2026-12-10, « Toujours derrière »): the launch's window never asks for
+    /// the front, whatever the launch, so `open -g` leaves the engine behind and `open -j` keeps it hidden. Launched as an
+    /// agent (`LSUIElement`), the engine is not brought forward by macOS's own launch request either (it comes before the
+    /// first window): it stays behind by `open` and a double-click too, a measured macOS limit Alex accepted. A window
+    /// asked later by a gesture (⌘N, the menu bar) still comes forward.
     public func windowArrival(activationAsked: Bool, activationSuppressed: Bool, atLaunch: Bool) -> WindowArrival {
         if mode == .hidden, !terminalShown { return .staysOffScreen }
         if !activationAsked || activationSuppressed { return .ordersFront }
-        guard atLaunch else { return .comesForward }
-        return launchedHidden ? .becomesKeyWithoutFront : .becomesKeyThenAsksFront
+        return atLaunch ? .becomesKeyWithoutFront : .comesForward
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).
