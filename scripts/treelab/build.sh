@@ -142,7 +142,7 @@ TREELAB_FEED_URL="https://127.0.0.1:9/treelab-appcast.xml"
 plutil -replace SUFeedURL -string "$TREELAB_FEED_URL" "$PLIST"
 plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
 # Starts with no Dock icon: a hidden launch (the private app's `open -g -j … --hidden`) never flashes one. The app
-# sets its own policy from `applicationWillFinishLaunching`: a visible launch and "Always Visible" get the icon back.
+# sets its own policy from `applicationDidFinishLaunching`: a visible launch and "Always Visible" get the icon back.
 plutil -replace LSUIElement -bool YES "$PLIST"
 # URL types are named after the bundle id at build time.
 count="$(pb 'Print :CFBundleURLTypes' | grep -c '^    Dict {' || true)"

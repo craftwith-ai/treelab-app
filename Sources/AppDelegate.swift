@@ -1714,15 +1714,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh), so a hidden launch
-        // never flashes one; the policy is set here, before the launch finishes, so a visible launch gets its icon back
-        // as early as possible. `applicationDidFinishLaunching` applies the same policy again.
-        guard !isRunningUnderXCTestCached else { return }
-        MenuBarOnlySettings.normalizeLegacyStoredPreference()
-        syncActivationPolicy()
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Start the one browser-availability watcher before any gated view or
         // menu mounts: it is lazy, and its consumers only observe its
@@ -1785,6 +1776,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.setActivationPolicy(.regular)
         } else {
             MenuBarOnlySettings.normalizeLegacyStoredPreference()
+            // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh) and takes it here,
+            // never in `applicationWillFinishLaunching`. Between the two, AppKit asks for the front on its own (the
+            // launch's open event); becoming `.regular` before counts as a first activation and lifts macOS's refusal
+            // for an app opened in the background (`open -g`), which then came forward now and then (panneau-sobre lot 03).
             syncActivationPolicy()
         }
         StartupBreadcrumbLog.append("appDelegate.didFinish.activationPolicy.synced")
