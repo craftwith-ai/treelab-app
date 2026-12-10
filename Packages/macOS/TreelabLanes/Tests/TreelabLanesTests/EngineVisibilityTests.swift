@@ -224,19 +224,19 @@ struct EngineVisibilityTests {
 }
 
 /// panneau-sobre lot 03 (Alex, 2026-12-06: « lancé en arrière-plan, le moteur y reste »): the window the launch creates
-/// never forces the front. Launched without `--hidden`, it then asks for it cooperatively (Alex, 2026-12-07, « Demande
-/// polie »): macOS grants it to a person's double-click or the Dock, not to `open -g` nor to a script's `open`.
+/// never asks for the front, whatever the launch (Alex, 2026-12-10, « Toujours derrière »): launched as an agent, the
+/// engine stays behind by `open -g`, `open` and a double-click alike (macOS's limit, measured in lot 03, accepted).
 @Suite("How a new main window comes on screen (panneau-sobre lot 03)")
 struct EngineVisibilityArrivalTests {
     private func visible() -> EngineVisibility {
         EngineVisibility(launchedHidden: false, alwaysVisible: false, terminalShown: true)
     }
 
-    @Test("launched without --hidden (a double-click, open, open -g), the launch's window becomes key, then asks the front cooperatively")
-    func launchWindowAsksTheFrontCooperatively() {
+    @Test("launched without --hidden (a double-click, open, open -g), the launch's window becomes key without asking the front")
+    func launchWindowNeverAsksTheFront() {
         #expect(
             visible().windowArrival(activationAsked: true, activationSuppressed: false, atLaunch: true)
-                == .becomesKeyThenAsksFront
+                == .becomesKeyWithoutFront
         )
     }
 
@@ -281,7 +281,7 @@ struct EngineVisibilityArrivalTests {
         }
     }
 
-    @Test("every combination: hidden without terminal stays off screen, quiet orders front, only a launch without --hidden asks cooperatively", arguments: 0..<64)
+    @Test("every combination: hidden without terminal stays off screen, quiet orders front, launch never asks the front", arguments: 0..<64)
     func everyCombination(bits: Int) {
         let launchedHidden = bits & 1 != 0, alwaysVisible = bits & 2 != 0, terminalShown = bits & 4 != 0
         let asked = bits & 8 != 0, suppressed = bits & 16 != 0, atLaunch = bits & 32 != 0
@@ -294,7 +294,7 @@ struct EngineVisibilityArrivalTests {
         } else if !asked || suppressed {
             expected = .ordersFront
         } else if atLaunch {
-            expected = launchedHidden ? .becomesKeyWithoutFront : .becomesKeyThenAsksFront
+            expected = .becomesKeyWithoutFront
         } else {
             expected = .comesForward
         }
