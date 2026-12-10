@@ -11048,7 +11048,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 setActiveMainWindow(window)
             }
         case .becomesKeyWithoutFront:
-            // The launch's windows: macOS's launch decides the front (`open` forward, `open -g` behind, `open -j` hidden).
+            // The launch's windows never ask the front: launched as an agent, the engine stays behind by `open -g`, `open`
+            // and a double-click alike (measured macOS limit, accepted in lot 03); `open -j` keeps it hidden.
             unhideEngineLaunchWithoutActivationIfNeeded()
             mainWindowVisibilityController.focus(
                 window,
