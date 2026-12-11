@@ -1638,6 +1638,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // Treelab: launched by a link, this runs before `applicationDidFinishLaunching` and may ask a modal question: the
+        // engine takes its Dock icon first, or the question would belong to an app no one can find.
+        if !isRunningUnderXCTestCached { syncActivationPolicy() }
         #if DEBUG
         AuthDebugLog().log("auth.openURLs.received count=\(urls.count) summaries=\(urls.map(Self.authURLDebugSummary).joined(separator: "|"))")
         #endif
@@ -1777,9 +1780,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         } else {
             MenuBarOnlySettings.normalizeLegacyStoredPreference()
             // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh) and takes it here,
-            // never in `applicationWillFinishLaunching`. Between the two, AppKit asks for the front on its own (the
-            // launch's open event); becoming `.regular` before counts as a first activation and lifts macOS's refusal
-            // for an app opened in the background (`open -g`), which then came forward now and then (panneau-sobre lot 03).
+            // not in `applicationWillFinishLaunching`. Between the two, AppKit asks for the front on its own (the launch's
+            // open event), with the app's activation count: macOS refuses a background launch (`open -g`) for 60 s at 0,
+            // and becoming `.regular` before makes it 1 (measured, panneau-sobre lot 03).
             syncActivationPolicy()
         }
         StartupBreadcrumbLog.append("appDelegate.didFinish.activationPolicy.synced")
