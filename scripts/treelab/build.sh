@@ -10,8 +10,9 @@
 # The build runs in a scrubbed environment: no CMUX_* or GHOSTTY_* variable inherited
 # from the terminal (often the user's own cmux) reaches xcodebuild or the build phases.
 # It takes what is pinned and checked: the terminal compiled here from its submodule (ghosttykit.sh), the Swift
-# packages of Package.resolved, the Computer Use helper's pinned commit. What a former build left is checked again
-# before it is used, or not used.
+# packages of Package.resolved, the Computer Use helper's pinned commit; nor does it build an upstream merge that
+# changes the build before its review (build-chain.py). Of a former build, an ordinary one keeps the compiled terminal
+# (checked again), the helper's source (checked again) and Xcode's and Cargo's own folders; --fresh keeps nothing.
 # Then it puts the brand on the built copy (texts, icons, terminal themes; scripts/treelab/brand/).
 # Prints "App path: <path>" on success; check it with scripts/treelab/check-identity.sh,
 # scripts/treelab/check-brand.sh and scripts/treelab/check-icons.sh.
@@ -46,6 +47,10 @@ URL_SCHEME="treelab"
 
 cd "$ROOT"
 
+# Before anything the merge brought runs.
+python3 -I "$ROOT/scripts/treelab/build-chain.py" --check >/dev/null ||
+  { echo "error: an upstream merge changes the build and was not reviewed (scripts/treelab/build-chain.py --check)" >&2; exit 1; }
+
 # Submodules first: the Zig pin below is read from ghostty/build.zig.zon, absent in a fresh clone.
 echo "==> Submodules (ghostty, vendor/bonsplit)"
 env -i HOME="$HOME" PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
@@ -58,16 +63,17 @@ RUSTUP_BIN="$(brew --prefix rustup 2>/dev/null || echo /opt/homebrew/opt/rustup)
 source "$ROOT/scripts/ghostty-zig-version.sh"
 if ((FRESH)); then
   GHOSTTYKIT_CACHE="$OUTPUT_DIR/ghosttykit"
-  rm -rf "$ROOT/ghostty/.zig-cache" "$ROOT/ghostty/zig-pkg"
+  rm -rf "$ROOT"/Native/*/target
 else
   # A folder of its own: the former one (ghosttykit) also held downloaded copies, under the same names.
   GHOSTTYKIT_CACHE="$HOME/.cache/treelab/ghosttykit-compiled"
 fi
 # Zig's cache is this build's: of the user's, only the packages, whose content Zig checks when it unpacks them.
 ZIG_CACHE="$OUTPUT_DIR/zig-cache"
+rm -rf "$ZIG_CACHE"
 mkdir -p "$ZIG_CACHE/p"
 for package in "$HOME"/.cache/zig/p/*.tar.gz; do
-  if [[ -f "$package" && ! -e "$ZIG_CACHE/p/$(basename "$package")" ]]; then cp "$package" "$ZIG_CACHE/p/"; fi
+  if [[ -f "$package" ]]; then cp "$package" "$ZIG_CACHE/p/"; fi
 done
 ZIG_MINOR="$(ghostty_minimum_zig_version "$ROOT" | cut -d. -f1,2)"
 ZIG_BIN="$(brew --prefix "zig@$ZIG_MINOR" 2>/dev/null || true)/bin"
@@ -135,9 +141,10 @@ cua_mirror() {
 if ((FRESH)); then
   cua_checkout "$CUA_REPO"
 elif ! { cua_mirror && cua_checkout "file://$CUA_MIRROR"; }; then
-  echo "==> $CUA_MIRROR does not give the pinned commit: making it again"
+  echo "==> $CUA_MIRROR does not give the pinned commit: taking it from $CUA_REPO"
+  cua_checkout "$CUA_REPO" || { echo "error: cmux-cua $CUA_PIN unavailable" >&2; exit 1; }
+  # Only now that it can be done without: the next build makes it again.
   rm -rf "$CUA_MIRROR"
-  { cua_mirror && cua_checkout "file://$CUA_MIRROR"; } || { echo "error: cmux-cua $CUA_PIN unavailable" >&2; exit 1; }
 fi
 run git -C "$CUA_SRC" apply "$ROOT/scripts/treelab/cmux-cua-no-telemetry.patch"
 CLEAN_ENV+=(CMUX_CUA_SRC="$CUA_SRC")

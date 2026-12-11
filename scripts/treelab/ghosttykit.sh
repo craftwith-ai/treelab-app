@@ -8,6 +8,8 @@
 # - nothing already there is taken on its name alone: a copy left in the ghostty folder is put away first, and a
 #   compiled one in <dir> is reused only when its content still has the fingerprint written when it was compiled,
 #   which is kept out of <dir>, in this repository's git folder;
+# - a compilation starts from the sources alone, with none of what Zig keeps in the ghostty folder: its result is
+#   reused by every checkout;
 # - ghostty/zig-out, which that compilation also fills, is put away: the app's phases would take their themes and
 #   shell files from it instead of this repository's.
 # One run at a time per <dir>: the others wait.
@@ -42,6 +44,7 @@ SEALS="$GIT_FOLDER/treelab/ghosttykit/$(printf '%s' "$CACHE" | shasum -a 256 | c
 seal_of() { echo "$SEALS/$(basename "$1").sha256"; }
 
 SHA="$(git -C ghostty rev-parse HEAD)"
+compiled=""
 for entry in "$CACHE/$SHA"-*; do
   [[ -e "$entry" || -L "$entry" ]] || continue
   if [[ "$entry" == *.lock ]]; then
@@ -50,13 +53,17 @@ for entry in "$CACHE/$SHA"-*; do
     continue
   fi
   seal="$(seal_of "$entry")"
-  if [[ ! -L "$entry" && -d "$entry" && -f "$seal" && "$(cat "$seal")" == "$(fingerprint "$entry")" ]]; then continue; fi
+  if [[ ! -L "$entry" && -d "$entry" && -f "$seal" && "$(cat "$seal")" == "$(fingerprint "$entry")" ]]; then
+    compiled=1
+    continue
+  fi
   echo "==> $(basename "$entry"): not as compiled here, compiling it again"
   rm -rf "$entry"
 done
 
 put_away() { rm -rf "$ROOT/ghostty/macos/GhosttyKit.xcframework" "$ROOT/ghostty/zig-out"; }
 put_away
+if [[ -z "$compiled" ]]; then rm -rf "$ROOT/ghostty/.zig-cache" "$ROOT/ghostty/zig-pkg"; fi
 # Upstream's script would link inside a folder of that name instead of replacing it.
 rm -rf "$ROOT/GhosttyKit.xcframework"
 CMUX_GHOSTTYKIT_CACHE_DIR="$CACHE" CMUX_GHOSTTYKIT_NO_PREBUILT=1 "$ROOT/scripts/ensure-ghosttykit.sh"

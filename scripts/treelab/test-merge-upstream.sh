@@ -150,6 +150,10 @@ chain_change() { # chain_change <upstream checkout>
   echo build > "$1/native/build.rs"
   echo config > "$1/native/.cargo/config.toml"
   echo settings > "$1/App.xcconfig"
+  mkdir -p "$1/cased/.Cargo" "$1/linked"
+  echo build > "$1/cased/Build.rs"
+  echo config > "$1/cased/.Cargo/config.toml"
+  ln -s ../tui "$1/linked/.cargo"
   printf '[submodule "lib"]\n\tpath = lib\n\turl = https://example.invalid/lib\n' > "$1/.gitmodules"
   git -C "$1" update-index --add --cacheinfo "160000,$(git -C "$1" rev-parse HEAD),lib"
   printf 'line 1\nline 2 upstream\nline 3\n' > "$1/Sources/App.swift"
@@ -158,7 +162,7 @@ chain_change() { # chain_change <upstream checkout>
 }
 CHAIN_PATHS=(scripts/build.sh tui/scripts/ci/job.py 'scripts/odd "name".sh' app.xcodeproj/project.pbxproj
   app.xcodeproj/xcshareddata/app.xcscheme app.entitlements Pkg/Package.resolved Pkg/Package.swift native/build.rs
-  native/.cargo/config.toml App.xcconfig .gitmodules lib)
+  native/.cargo/config.toml App.xcconfig .gitmodules lib cased/Build.rs cased/.Cargo/config.toml linked/.cargo)
 new_pair e
 chain_change "$WORK/e-upstream"
 cd "$WORK/e-fork"

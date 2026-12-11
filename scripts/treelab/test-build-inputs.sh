@@ -7,7 +7,8 @@
 #      Zig keeps its own cache in the output folder, its packages (which Zig checks) copied from the user's;
 #   C. a compiled GhosttyKit is reused when it has not changed; altered, or with no fingerprint, it is compiled again;
 #   D. the Computer Use helper's source is the pinned commit even when the local mirror is altered;
-#   E. --fresh uses none of those caches and refuses an output folder already filled.
+#   E. --fresh uses none of those caches, nor what Cargo kept, and refuses an output folder already filled;
+#   F. an upstream merge whose review is missing is not built.
 # Usage: scripts/treelab/test-build-inputs.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -107,6 +108,11 @@ cat > "$REPO/scripts/build-cmux-cua.sh" <<SH
 CMUX_CUA_REPO_URL="\${CMUX_CUA_REPO_URL:-file://$WORK/cua-src}"
 CMUX_CUA_PINNED_SHA="$CUA_PIN"
 SH
+# The guard of upstream merges, red once its file exists.
+cat > "$REPO/scripts/treelab/build-chain.py" <<PY
+import os, sys
+sys.exit(1 if sys.argv[1:] == ["--check"] and os.path.exists("$WORK/unreviewed") else 0)
+PY
 cat > "$REPO/scripts/treelab/cmux-cua-no-telemetry.patch" <<'PATCH'
 --- a/telemetry.rs
 +++ b/telemetry.rs
@@ -176,9 +182,12 @@ check "C: unchanged, the compiled terminal is reused" test "$(zig_calls)" -eq 0
 check "C: ...and reaches xcodebuild" reached_xcode
 alter() { echo "altered" > "$(cd "$REPO/GhosttyKit.xcframework/macos-arm64_x86_64" && pwd -P)/libghostty.a"; }
 alter
+mkdir -p "$REPO/ghostty/.zig-cache" "$REPO/ghostty/zig-pkg" "$REPO/build/treelab/zig-cache/o"
 build
 check "C: altered in the cache, it is compiled again" library_is "compiled here"
 check "C: ...by Zig" test "$(zig_calls)" -eq 1
+check "C: ...from nothing Zig had kept" \
+  test ! -e "$REPO/ghostty/.zig-cache" -a ! -e "$REPO/ghostty/zig-pkg" -a ! -e "$REPO/build/treelab/zig-cache/o"
 echo more > "$(cd "$REPO/GhosttyKit.xcframework" && pwd -P)/added.h"
 build
 check "C: a file added to it, it is compiled again" test "$(zig_calls)" -eq 1
@@ -218,12 +227,20 @@ alter_mirror() {
 alter_mirror
 build
 check "D: an altered mirror never gives its content to the build" cua_is_pinned
-check "D: ...which goes on, from a new mirror" reached_xcode
+check "D: ...which goes on, from the source itself" reached_xcode
+check "D: ...and puts the mirror away" test ! -e "$MIRROR"
+build
+check "D: the next build makes the mirror again" test -d "$MIRROR"
+alter_mirror
+mv "$WORK/cua-src" "$WORK/cua-src.away"
+build
+check "D: with no source to replace it, the build stops (got $RC)" test "$RC" -eq 1
+check "D: ...and the mirror stays" test -d "$MIRROR"
+mv "$WORK/cua-src.away" "$WORK/cua-src"
 
 # E.
 alter
-alter_mirror
-mkdir -p "$REPO/ghostty/.zig-cache" "$REPO/ghostty/zig-pkg"
+mkdir -p "$REPO/ghostty/.zig-cache" "$REPO/ghostty/zig-pkg" "$REPO/Native/DiffSidecar/target/release"
 build --fresh
 check "E: --fresh refuses an output folder already filled" test "$RC" -eq 2
 build --fresh --output "$WORK/fresh"
@@ -231,10 +248,18 @@ check "E: --fresh reaches xcodebuild" reached_xcode
 check "E: --fresh compiles the terminal" test "$(zig_calls)" -eq 1
 check "E: ...in its own folder" test "$(cd "$REPO/GhosttyKit.xcframework" && pwd -P | grep -c "^$WORK/fresh/")" -eq 1
 check "E: ...with nothing Zig had kept in ghostty" test ! -e "$REPO/ghostty/.zig-cache" -a ! -e "$REPO/ghostty/zig-pkg"
-check "E: the helper's source does not come from the mirror" \
-  test "$(cat "$WORK/fresh/cmux-cua-src/main.rs" 2>/dev/null)" = reviewed
+check "E: ...nor what Cargo had" test ! -e "$REPO/Native/DiffSidecar/target"
+check "E: the helper's source is the pinned one" test "$(cat "$WORK/fresh/cmux-cua-src/main.rs" 2>/dev/null)" = reviewed
+check "E: ...and does not come from the mirror" grep -qF "$WORK/cua-src" "$WORK/fresh/cmux-cua-src/.git/FETCH_HEAD"
 check "E: the shared caches are left as they were" \
   test "$(cat "$cache/$KEY/GhosttyKit.xcframework/macos-arm64_x86_64/libghostty.a")" = altered
+
+# F.
+touch "$WORK/unreviewed"
+build
+check "F: an upstream merge not reviewed stops the build (got $RC)" test "$RC" -eq 1
+check "F: ...before anything runs" test ! -e "$LOGS/zig" -a ! -e "$LOGS/xcodebuild-args"
+rm "$WORK/unreviewed"
 
 if ((failures > 0)); then
   echo "FAIL: $failures check(s)" >&2

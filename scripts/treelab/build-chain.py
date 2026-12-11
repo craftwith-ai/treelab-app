@@ -10,6 +10,8 @@ Usage: build-chain.py --staged              what the merge in progress changes (
            every upstream merge since <since> carries its review: the fingerprint of what it changes, in a line
            `Build-chain-reviewed: <fingerprint>` of its message, or of a later commit of this fork (<fork> is this
            fork's first commit: a merge with a parent that does not come from it brings upstream in).
+           It sees merges only: upstream squashed or cherry-picked into a commit of ours goes unseen, so an
+           upstream merge is delivered as a merge.
 
 The two first print CHAIN=<path> per file, CHAIN_FILES=, then CHAIN_DIGEST=<sha256> when there is one, rc 0.
 --check prints UNREVIEWED=<merge> CHAIN_FILES= CHAIN_DIGEST= per merge without its review, then UNREVIEWED_MERGES=;
@@ -21,16 +23,17 @@ import hashlib
 import subprocess
 import sys
 
-FORK = "108d711c2"  # lot-01, the first commit of this fork
-SINCE = "e10845c01"  # the merges before it were delivered without this review
+FORK = "108d711c25eb1146afb4995de10b8439da81fd9b"  # lot-01, the first commit of this fork
+SINCE = "e10845c01f3503b603c7eb49e570bf81e93a67d6"  # the merges before it were delivered without this review
 TRAILER = "Build-chain-reviewed"
 
-# Any file under one of these folders, wherever it is.
+# Upper and lower case are the same here, as on the Mac's disk.
+# Anything with one of these names in its path, wherever it is (a link of that name stands for the folder).
 FOLDERS = {"scripts", ".cargo", ".swiftpm", "xcshareddata"}
 # Any file with one of these names.
 NAMES = (
-    "*.pbxproj", "*.xcscheme", "*.xcconfig", "*.xcworkspacedata", "*.entitlements", "Package.resolved",
-    "Package.swift", "Package@swift-*.swift", ".gitmodules", "Cargo.toml", "Cargo.lock", "build.rs",
+    "*.pbxproj", "*.xcscheme", "*.xcconfig", "*.xcworkspacedata", "*.entitlements", "package.resolved",
+    "package.swift", "package@swift-*.swift", ".gitmodules", "cargo.toml", "cargo.lock", "build.rs",
     "rust-toolchain", "rust-toolchain.toml", "go.mod", "go.sum", "build.zig", "build.zig.zon",
 )
 SUBMODULE = "160000"
@@ -55,11 +58,11 @@ def is_ancestor(old, new):
 
 
 def in_chain(path, modes):
-    *folders, name = path.split("/")
+    parts = path.casefold().split("/")
     return (
         SUBMODULE in modes
-        or any(folder in FOLDERS for folder in folders)
-        or any(fnmatch.fnmatchcase(name, pattern) for pattern in NAMES)
+        or any(part in FOLDERS for part in parts)
+        or any(fnmatch.fnmatchcase(parts[-1], pattern) for pattern in NAMES)
     )
 
 
