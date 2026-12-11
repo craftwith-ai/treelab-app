@@ -252,6 +252,10 @@ guard; expect "G: our own branches merged, rc 0 (got $rc)" test "$rc" -eq 0
 # Upstream writes the note itself: its commits do not count.
 cd "$WORK/g-upstream" && echo again > scripts/build.sh && git add scripts/build.sh && git commit -q -m "upstream again"
 cd "$WORK/g-fork" && git fetch -q upstream && git merge -q --no-ff -m "by hand" upstream/main >/dev/null 2>&1
+git branch -q nested && git switch -q -c beside HEAD^1 && git commit -q --allow-empty -m "beside"
+git merge -q --no-ff --no-commit nested >/dev/null 2>&1 || true
+guard; expect "G: our own branch in progress, with an upstream merge not reviewed, rc 1 (got $rc)" test "$rc" -eq 1
+git merge --abort && git switch -q lane
 guard
 digest="$(sed -n 's/.*CHAIN_DIGEST=\([0-9a-f]\{64\}\).*/\1/p' <<< "$out" | head -1)"
 git reset -q --keep HEAD^1

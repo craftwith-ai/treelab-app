@@ -109,7 +109,8 @@ def check(fork, since):
     if not is_ancestor(fork, since):
         raise GitError(f"{since} does not come from {fork}")
     # Commits that come from this fork's first one: ours, never upstream's, whose messages prove nothing.
-    ours = ("--ancestry-path=" + fork, f"{since}..{head}")
+    # A merge in progress counts with what it brings in.
+    ours = ("--ancestry-path=" + fork, head, *merging(), "^" + since)
     reviewed = set(git("log", f"--format=%(trailers:key={TRAILER},valueonly)", *ours).decode(errors="replace").split())
     unreviewed = 0
     for merge in git("rev-list", "--merges", *ours).decode().split():
