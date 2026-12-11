@@ -30,7 +30,6 @@ DERIVED_DATA="${DERIVED_DATA:-$OUTPUT_DIR/DerivedData}"
 APP_NAME="Treelab"
 BUNDLE_ID="sh.treelab.app"
 URL_SCHEME="treelab"
-UPSTREAM_BUNDLE_ID="com.cmuxterm.app"
 
 cd "$ROOT"
 
@@ -144,12 +143,8 @@ plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
 # Starts with no Dock icon: a hidden launch (the private app's `open -g -j … --hidden`) never flashes one. The app
 # sets its own policy from `applicationWillFinishLaunching`: a visible launch and "Always Visible" get the icon back.
 plutil -replace LSUIElement -bool YES "$PLIST"
-# URL types are named after the bundle id at build time.
-count="$(pb 'Print :CFBundleURLTypes' | grep -c '^    Dict {' || true)"
-for ((i = 0; i < count; i++)); do
-  name="$(pb "Print :CFBundleURLTypes:$i:CFBundleURLName" 2>/dev/null || true)"
-  [[ "$name" == "$UPSTREAM_BUNDLE_ID"* ]] && pb "Set :CFBundleURLTypes:$i:CFBundleURLName ${BUNDLE_ID}${name#"$UPSTREAM_BUNDLE_ID"}"
-done
+# No door open to macOS: no link, "Open With", Services menu nor AppleScript (the terminal is reached from Treelab).
+python3 -I "$ROOT/scripts/treelab/app-doors.py" close "$APP"
 
 echo "==> Brand: texts, icons, terminal themes"
 BRAND="$ROOT/scripts/treelab/brand"
