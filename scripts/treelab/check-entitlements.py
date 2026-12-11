@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that the macOS entitlements Treelab signs with match check-entitlements.allow exactly.
 
-scripts/treelab/sign-engine.sh gives the app scripts/treelab/treelab.entitlements and the bundled
-helpers cmux-helper.entitlements; an upstream merge must not change them silently. The
+scripts/treelab/sign-engine.sh gives the app scripts/treelab/treelab.entitlements (treelab-adhoc.entitlements
+when signed ad hoc) and nothing to the code it holds; a change must not slip in silently. The
 allow-list holds one entitlement per line, `<file relative to the root> <key>=<value>`, the value
 in compact JSON (true, false, ["a","b"]); blank lines and # comments are skipped. Every file named
 there is read; a key added, dropped or changed in it, or a named file that is gone, is a drift.

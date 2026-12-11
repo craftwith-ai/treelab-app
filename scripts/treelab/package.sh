@@ -3,12 +3,14 @@
 # checks deposited sheets again, and compares two archives file by file.
 #
 # Usage:
-#   scripts/treelab/package.sh [--dest <dir>]
-#     Clean commit only (no changed or untracked file). Builds from scratch with scripts/treelab/build.sh
-#     into build/treelab-package/ (emptied first), checks the app with check-identity.sh, then deposits
+#   scripts/treelab/package.sh [--dest <dir>] [--work <dir>]
+#     Clean commit only (no changed or untracked file, no source file git ignores outside the build tools' folders).
+#     Builds from scratch with scripts/treelab/build.sh
+#     into build/treelab-package/ (emptied first), or into <dir> of --work (created by this run, refused if it is
+#     already there), checks the app with check-identity.sh, then deposits
 #     in <dir> (default ~/LAB/echanges/moteur): <Name>-<version>-<build>-<commit12>.zip (ditto),
-#     <…>.zip.sha256 (shasum format), the app's signing plan <…>.sign.tsv and the entitlement lists it names
-#     (<…>.entitlements-app.plist, <…>.entitlements-runtime.plist), all from sign-engine.sh --plan, then its
+#     <…>.zip.sha256 (shasum format), the app's signing plan <…>.sign.tsv and the entitlement list it names
+#     (<…>.entitlements-app.plist), both from sign-engine.sh --plan, then its
 #     sheet <…>.txt last (KEY=value: commit, version, path, sha256, SIGN_PLAN, SIGN_PLAN_SHA256…), and verifies
 #     the deposit. Never overwrites: a commit already deposited is refused before building.
 #   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
@@ -37,6 +39,7 @@ SIGNER="${TREELAB_SIGN_ENGINE:-$ROOT/scripts/treelab/sign-engine.sh}"
 if [[ -n "${TREELAB_STAPLER:-}" ]]; then STAPLER=("$TREELAB_STAPLER"); else STAPLER=(xcrun stapler); fi
 if [[ -n "${TREELAB_SPCTL:-}" ]]; then SPCTL=("$TREELAB_SPCTL"); else SPCTL=(/usr/sbin/spctl); fi
 DEST="$HOME/LAB/echanges/moteur"
+WORK_DIR=""
 MODE=package
 ARGS=()
 
@@ -47,6 +50,7 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dest) [[ $# -ge 2 ]] || refuse "--dest needs a folder"; DEST="$2"; shift 2 ;;
+    --work) [[ $# -ge 2 && -n "$2" ]] || refuse "--work needs a folder"; WORK_DIR="$2"; shift 2 ;;
     --verify) MODE=verify; shift ;;
     --compare) MODE=compare; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -55,6 +59,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 if [[ "$MODE" == package ]] && ((${#ARGS[@]} > 0)); then refuse "unexpected argument ${ARGS[0]} (see --help)"; fi
+if [[ "$MODE" != package && -n "$WORK_DIR" ]]; then refuse "--work only goes with packaging"; fi
 
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/treelab-package.XXXXXX")"
 # Files of a deposit not finished yet: removed if the script stops before the sheet is in place.
@@ -268,7 +273,14 @@ compare_mode() {
 
 # --- package --------------------------------------------------------------------------------------
 
-tree_state() { git -C "$ROOT" status --porcelain --untracked-files=normal; }
+# tree_state: what makes the tree differ from its commit; a source file git ignores would be built unseen (the build
+# tools' own folders, .build and target, aside).
+tree_state() {
+  git -C "$ROOT" status --porcelain --untracked-files=normal
+  git -C "$ROOT" ls-files --others --ignored --exclude-standard -- \
+    Sources CLI Packages Native TunnelExtension |
+    awk '/\.(swift|c|cc|cpp|h|m|mm|metal|rs|s|S)$/ && !/(^|\/)\.build\// && !/^Native\/[^\/]+\/target\// { print "!! " $0 }'
+}
 
 package_mode() {
   local commit short state existing
@@ -284,8 +296,10 @@ package_mode() {
   [[ -z "$existing" ]] || refuse "commit $short already deposited, never overwritten: $existing"
   find "$DEST" -maxdepth 1 -name ".*-$short.*.partial" -delete
 
-  local work="$ROOT/build/treelab-package"
-  rm -rf "$work"
+  local work="${WORK_DIR:-$ROOT/build/treelab-package}"
+  if [[ -z "$WORK_DIR" ]]; then rm -rf "$work"
+  else mkdir "$work" 2>/dev/null || refuse "the work folder is already there, or cannot be created: $work"
+    work="$(cd "$work" && pwd -P)"; fi
   echo "==> Build from scratch: $BUILD_SCRIPT --output $work"
   "$BUILD_SCRIPT" --output "$work" || die "build failed (nothing deposited)"
   local apps=("$work"/*.app)
@@ -337,7 +351,7 @@ package_mode() {
     echo "# Moteur $name : archive ditto du commit $short et son empreinte."
     echo "# Vérifier : scripts/treelab/package.sh --verify <cette fiche> ; sans le script, depuis ce dossier :"
     echo "#   shasum -a 256 -c $base.zip.sha256"
-    echo "# Signer : scripts/treelab/sign-engine.sh --apply $base.sign.tsv <app dépaquetée> <identité> (plan et listes à côté)."
+    echo "# Essayer son plan de signature, ad hoc : scripts/treelab/sign-engine.sh --apply $base.sign.tsv <app dépaquetée> - (liste à côté)."
     echo "ARCHIVE=$base.zip"
     echo "ARCHIVE_PATH=$zip"
     echo "SHA256=$sha"

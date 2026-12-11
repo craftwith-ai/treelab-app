@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks a built Treelab.app: arm64, ad hoc signature that verifies, sh.treelab.app,
+# Checks a built Treelab.app: arm64, ad hoc signature that verifies, hardened, with the app's rights alone
+# (sign-engine.sh --check), sh.treelab.app,
 # named Treelab, inert update feed, no door open to macOS (app-doors.py), own keychain group,
 # no PostHog or Sentry SDK (files, symbols, collection domains).
 # Exits non-zero at the first mismatch (every SDK leftover is listed before failing).
@@ -39,6 +40,8 @@ ok "codesign -dv: Signature=adhoc"
 grep -q '^Identifier=sh\.treelab\.app$' <<< "$signature" || fail "code signing identifier is not sh.treelab.app"
 /usr/bin/codesign --verify --deep --strict "$APP" 2>&1 || fail "codesign --verify --deep --strict failed"
 ok "codesign --verify --deep --strict"
+"$ROOT/scripts/treelab/sign-engine.sh" --check "$APP" > /dev/null || fail "hardened runtime or entitlements"
+ok "hardened runtime on every code, the app's entitlements alone"
 
 # An empty feed falls back to cmux's public appcast: the feed must be the loopback one.
 feed="$(key SUFeedURL)"

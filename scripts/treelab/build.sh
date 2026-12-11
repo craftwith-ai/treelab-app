@@ -181,16 +181,8 @@ if [[ -d "$HELPER" ]]; then cp "$BRAND/icons/ComputerUseHelper.icns" "$HELPER/Co
 cp "$BRAND/themes/Treelab" "$BRAND/themes/Treelab Light" "$APP/Contents/Resources/ghostty/themes/"
 
 echo "==> Ad hoc signature"
-# Nested code whose resources changed first (helper, network extension, Dock tile plugin),
-# keeping its identity; check-identity.sh verifies the whole bundle (--deep --strict).
-for nested in "$HELPER" "$APP"/Contents/Library/SystemExtensions/*.systemextension "$APP"/Contents/PlugIns/*.plugin; do
-  [[ -d "$nested" ]] || continue
-  /usr/bin/codesign --force --sign - --timestamp=none --preserve-metadata=identifier,entitlements,flags,runtime "$nested"
-done
-# Like upstream's ad hoc Release (scripts/reload.sh), the app is built without entitlements
-# (CODE_SIGN_ENTITLEMENTS= above): keychain groups and personal-information access need a
-# signing team. check-identity.sh fails if any entitlement still names cmux.
-/usr/bin/codesign --force --sign - --timestamp=none "$APP"
+# Every code of the bundle, hardened, with the rights it uses and no other (one source with the signed engine).
+run "$ROOT/scripts/treelab/sign-engine.sh" "$APP" -
 
 LINKS_AFTER="$(links_state)"
 if [[ "$LINKS_BEFORE" != "$LINKS_AFTER" ]]; then

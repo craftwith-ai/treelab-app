@@ -1,48 +1,56 @@
 #!/usr/bin/env bash
-# Signs the Treelab engine by its signing plan, inside out, and delivers a notarized copy of a deposited archive.
+# Signs the Treelab engine by its signing plan, inside out, and delivers a notarized copy of the commit it builds.
 #
 # Usage:
-#   scripts/treelab/sign-engine.sh <app> <identity>
-#     Signs <app> in place by its signing plan, the one --plan writes and --apply applies (one source): what needs a
-#     provisioning profile removed first, as upstream does (the Cloud system extension, Sparkle's XPC services), then
-#     each code target, the deepest first and never with --deep: nested apps, frameworks, plugins and loose Mach-O
-#     files, then the app. Hardened runtime and an Apple timestamp everywhere (none for "-"). Entitlements by role: the
-#     app gets scripts/treelab/treelab.entitlements; the Mach-O helpers of Contents/Resources/bin (and libexec) and
-#     the apps of Contents/Library get cmux-helper.entitlements; everything else none. Then checks the result:
-#     codesign --verify --deep --strict, the removed paths gone, and on every Mach-O the same team, the hardened
-#     runtime and a timestamp.
-#     <identity>: a "Developer ID Application: <name> (<team>)" name listed by
-#     `security find-identity -v -p codesigning`, or "-" (ad hoc, for tests).
+#   scripts/treelab/sign-engine.sh <app> -
+#     Signs <app> in place, ad hoc, by its signing plan, the one --plan writes and --apply applies (one source): what
+#     needs a provisioning profile removed first, as upstream does (the Cloud system extension, Sparkle's XPC
+#     services), then each code target, the deepest first and never with --deep: nested apps, frameworks, plugins and
+#     loose Mach-O files, then the app. Hardened runtime everywhere. Entitlements: the app gets
+#     scripts/treelab/treelab-adhoc.entitlements (treelab.entitlements plus what an ad hoc app needs to load the
+#     libraries it embeds), everything else none. Then checks the result: codesign --verify --deep --strict, the
+#     removed paths gone, and on every Mach-O the same team, the hardened runtime and the expected entitlements.
+#     Ad hoc only: --deposit alone signs with an identity.
+#   scripts/treelab/sign-engine.sh --check <app>
+#     Checks a signed app without touching it, as the signature above does: the ad hoc entitlements on an ad hoc app,
+#     treelab.entitlements on one signed by a team.
 #   scripts/treelab/sign-engine.sh --plan <app> <dir> <base>
-#     Writes the signing plan of <app> without touching it: <dir>/<base>.sign.tsv and the entitlement lists its lines
-#     name, <base>.entitlements-app.plist and <base>.entitlements-runtime.plist (byte for byte copies of the files
-#     above). One line per path, tab-separated, "." being the app: "<path> remove", then "<path> sign -" or
-#     "<path> sign <list> <sha256>", the deepest code first, the app last; "#" lines comment it. Never overwrites.
+#     Writes the signing plan of <app> without touching it: <dir>/<base>.sign.tsv and the entitlement list it names,
+#     <base>.entitlements-app.plist (a byte for byte copy of treelab.entitlements). One line per path, tab-separated,
+#     "." being the app: "<path> remove", then "<path> sign -" or "<path> sign <list> <sha256>", the deepest code
+#     first, the app last; "#" lines comment it. Never overwrites.
 #     Prints SIGN_PLAN=<plan> and SIGN_PLAN_SHA256=<its sha256>.
-#   scripts/treelab/sign-engine.sh --apply <plan> <app> <identity>
+#   scripts/treelab/sign-engine.sh --apply <plan> <app> -
 #     Checks the plan against <app> before any change: every line well formed; every path "." or relative, inside
 #     the app without a link above it, present and listed once; every list a plain .plist name next to the plan, with the sha256 its line
 #     gives and no entitlement that needs a provisioning profile; every code target of the app (outside the removed
-#     paths) signed exactly once, after the code it holds. Then removes, signs line by line and checks the result
-#     as the ordinary signature does.
-#   scripts/treelab/sign-engine.sh --deposit <sheet> <identity> --notary-profile <profile>
-#     Checks the deposited archive again (package.sh --verify <sheet>), signs its app as is (never a rebuild) by the
-#     signing plan deposited with it when the sheet names one (SIGN_PLAN), otherwise as the ordinary signature does,
-#     notarizes it (notarytool submit --wait with the keychain profile, then its log: Accepted, no issue), staples
-#     the ticket, has Gatekeeper judge a quarantined copy of the final archive (accepted, source=Notarized Developer
-#     ID), then deposits next to the sheet <base>-developer-id.zip, .zip.sha256, .txt (its sheet) and .notary.json
-#     (Apple's log), and verifies them with package.sh --verify. Never overwrites; nothing is left on a failure.
-# Exit: 0 done, 1 a check failed (nothing deposited), 2 refused before any change (usage, no app, an identity missing
-# from the keychain or not a Developer ID Application one, an entitlement that needs a provisioning profile, a
-# deposit or a plan already there, a plan that does not match the app).
-# Env: TREELAB_APP_ENTITLEMENTS replaces the app's entitlement file; TREELAB_SIGN_TIMESTAMP=none signs without a timestamp (tests); TREELAB_NOTARYTOOL, TREELAB_STAPLER and
-# TREELAB_SPCTL replace xcrun notarytool, xcrun stapler and spctl.
+#     paths) signed exactly once, after the code it holds. Then removes, signs line by line, ad hoc, and checks the
+#     result as the ordinary signature does, the expected entitlements being the plan's.
+#   scripts/treelab/sign-engine.sh --deposit <identity> --notary-profile <profile> [--dest <dir>]
+#     Builds the clean commit itself (package.sh, in private folders: nothing already built or deposited is read), signs
+#     the app by its signing plan with treelab.entitlements and an Apple timestamp, checks it as above, notarizes it
+#     (notarytool submit --wait with the keychain profile, then its log: Accepted, no issue), staples the ticket, has
+#     Gatekeeper judge a quarantined copy of the final archive (accepted, source=Notarized Developer ID), then deposits
+#     in <dir> (default ~/LAB/echanges/moteur) <Name>-<version>-<build>-<commit12>-developer-id.zip, .zip.sha256, .txt
+#     (its sheet) and .notary.json (Apple's log), and verifies them with package.sh --verify. Never overwrites;
+#     nothing is left on a failure.
+#     <identity>: a "Developer ID Application: <name> (<team>)" name listed by
+#     `security find-identity -v -p codesigning`, or "-" (ad hoc, for tests).
+# Exit: 0 done, 1 a check failed (nothing deposited), 2 refused before any change (usage, no app, an identity given
+# without --deposit, missing from the keychain or not a Developer ID Application one, a changed tree, an entitlement
+# that needs a provisioning profile, a deposit or a plan already there, a plan that does not match the app).
+# Env: TREELAB_APP_ENTITLEMENTS replaces the app's entitlement file (ad hoc only; --check ignores it);
+# TREELAB_SIGN_TIMESTAMP=none signs without a timestamp (tests); TREELAB_NOTARYTOOL, TREELAB_STAPLER and
+# TREELAB_SPCTL replace xcrun notarytool, xcrun stapler and spctl. With an identity, --deposit ignores the stand-ins
+# package.sh takes for the build, its check and the signer.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-APP_ENTITLEMENTS="${TREELAB_APP_ENTITLEMENTS:-$HERE/treelab.entitlements}"
-HELPER_ENTITLEMENTS="$ROOT/cmux-helper.entitlements"
+TEAM_LIST="$HERE/treelab.entitlements"
+ADHOC_LIST="$HERE/treelab-adhoc.entitlements"
+APP_ENTITLEMENTS="${TREELAB_APP_ENTITLEMENTS:-$TEAM_LIST}"
+ADHOC_ENTITLEMENTS="${TREELAB_APP_ENTITLEMENTS:-$ADHOC_LIST}"
 PACKAGE="$HERE/package.sh"
 SIGNER="$HERE/$(basename "${BASH_SOURCE[0]}")"
 SIGNER="${SIGNER#"$ROOT"/}"
@@ -58,6 +66,7 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 
 MODE=sign
 PROFILE=""
+DEST=""
 ARGS=()
 # set_mode <mode>: one mode per run.
 set_mode() { [[ "$MODE" == sign ]] || refuse "one mode at a time: --$MODE and --$1 (see --help)"; MODE="$1"; }
@@ -66,6 +75,8 @@ while [[ $# -gt 0 ]]; do
     --deposit) set_mode deposit; shift ;;
     --plan) set_mode plan; shift ;;
     --apply) set_mode apply; shift ;;
+    --check) set_mode check; shift ;;
+    --dest) [[ $# -ge 2 && -n "$2" ]] || refuse "--dest needs a folder"; DEST="$2"; shift 2 ;;
     --notary-profile) [[ $# -ge 2 && -n "$2" ]] || refuse "--notary-profile needs a keychain profile"; PROFILE="$2"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     -) ARGS+=("$1"); shift ;;
@@ -74,13 +85,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "$MODE" in
-  sign) ((${#ARGS[@]} == 2)) || refuse "expected <app> <identity> (see --help)" ;;
-  deposit) ((${#ARGS[@]} == 2)) || refuse "expected --deposit <sheet> <identity> --notary-profile <profile> (see --help)" ;;
+  sign) ((${#ARGS[@]} == 2)) || refuse "expected <app> - (see --help)" ;;
+  check) ((${#ARGS[@]} == 1)) || refuse "expected --check <app> (see --help)" ;;
+  deposit) ((${#ARGS[@]} == 1)) || refuse "expected --deposit <identity> --notary-profile <profile> [--dest <dir>] (see --help)" ;;
   plan) ((${#ARGS[@]} == 3)) || refuse "expected --plan <app> <dir> <base> (see --help)" ;;
-  apply) ((${#ARGS[@]} == 3)) || refuse "expected --apply <plan> <app> <identity> (see --help)" ;;
+  apply) ((${#ARGS[@]} == 3)) || refuse "expected --apply <plan> <app> - (see --help)" ;;
 esac
 if [[ "$MODE" == deposit && -z "$PROFILE" ]]; then refuse "--deposit needs --notary-profile <profile>"; fi
 if [[ "$MODE" != deposit && -n "$PROFILE" ]]; then refuse "--notary-profile only goes with --deposit"; fi
+if [[ "$MODE" != deposit && -n "$DEST" ]]; then refuse "--dest only goes with --deposit"; fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/treelab-sign.XXXXXX")"
 TMP="$(cd "$TMP" && pwd -P)"
@@ -109,6 +122,13 @@ check_identity() {
     refuse "signing identity '$1' is not a valid identity of this keychain (security find-identity -v -p codesigning)"
 }
 
+# adhoc_only <identity>: an app or a plan given to this script is signed ad hoc only; an identity signs what this very
+# run built.
+adhoc_only() {
+  [[ "$1" == - ]] || refuse "'$1' only signs an app built by the same run: use --deposit, or - (ad hoc) to try"
+  TIMESTAMP=(--timestamp=none)
+}
+
 # forbidden_keys <entitlements>: the keys that need a provisioning profile, or that notarization refuses.
 forbidden_keys() {
   /usr/bin/python3 -I - "$1" <<'PY'
@@ -125,9 +145,10 @@ for key in sorted(data):
 PY
 }
 
+# check_entitlements <file…>: refuses an entitlement file that is missing, or that cannot be signed with.
 check_entitlements() {
   local file keys
-  for file in "$APP_ENTITLEMENTS" "$HELPER_ENTITLEMENTS"; do
+  for file in "$@"; do
     [[ -f "$file" ]] || refuse "entitlements not found: $file"
     keys="$(forbidden_keys "$file" 2>"$TMP/plist.err")" || refuse "cannot read entitlements $file: $(tail -1 "$TMP/plist.err")"
     [[ -z "$keys" ]] || refuse "$file asks for $(paste -sd ' ' - <<< "$keys"): these need a provisioning profile or block notarization"
@@ -189,22 +210,6 @@ code_targets() {
   echo .
 }
 
-# role_of <path>: app for ".", runtime for the executables of Contents/Resources/bin and libexec and the apps of
-# Contents/Library, "-" (no entitlements) for everything else.
-role_of() {
-  local rel="$1" rest
-  if [[ "$rel" == . ]]; then echo app; return; fi
-  for rest in Contents/Resources/bin/ Contents/Resources/libexec/ Contents/Library/; do
-    if [[ "$rel" == "$rest"* && "${rel#"$rest"}" != */* ]] && [[ "$rest" != Contents/Library/ || "$rel" == *.app ]]; then
-      echo runtime; return
-    fi
-  done
-  echo -
-}
-
-# list_source <role>: the repository's entitlement file of a role.
-list_source() { if [[ "$1" == runtime ]]; then echo "$HELPER_ENTITLEMENTS"; else echo "$APP_ENTITLEMENTS"; fi; }
-
 # plan_header <base>: the plan's comment lines, in French, for whoever applies it without this script.
 plan_header() {
   cat <<HEADER
@@ -217,22 +222,22 @@ plan_header() {
 # Chaque signature : codesign --force --options runtime --timestamp [--entitlements <liste>] --sign <identité> <chemin>,
 #   jamais --deep (sans horodatage pour l'identité ad hoc « - »).
 # Choix : l'extension système du tunnel Cloud et les services XPC de Sparkle demandent un profil de provisionnement,
-#   donc retirés ; liste « app » sur l'app ; liste « runtime » sur les exécutables de Contents/Resources/bin et libexec
-#   et sur les apps de Contents/Library ; aucun droit ailleurs.
-# Appliquer : scripts/treelab/sign-engine.sh --apply <plan> <app> <identité> (contrôle tout avant de toucher l'app).
+#   donc retirés ; liste « app » sur l'app ; aucun droit ailleurs.
+# Essayer, ad hoc : scripts/treelab/sign-engine.sh --apply <plan> <app> - (contrôle tout avant de toucher l'app).
 HEADER
 }
 
-# write_plan <app> <dir> <base>: writes <dir>/<base>.sign.tsv and the lists its lines name, the plan last; never
+# write_plan <app> <dir> <base>: writes <dir>/<base>.sign.tsv and the app's entitlement list, the plan last; never
 # overwrites, nothing left on a failure. The written plan in WRITTEN_PLAN.
 write_plan() {
-  local app="$1" dir="$2" base="$3" plan f rel role list
+  local app="$1" dir="$2" base="$3" plan f rel list
   [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || refuse "the plan's base '$base' is not a plain name"
   [[ -d "$dir" && -w "$dir" ]] || refuse "cannot write to $dir"
   dir="$(cd "$dir" && pwd -P)"
   [[ "$dir" != "$app" && "$dir" != "$app"/* ]] || refuse "the plan of $app cannot be written inside it"
   plan="$dir/$base.sign.tsv"
-  for f in "$plan" "$dir/$base.entitlements-app.plist" "$dir/$base.entitlements-runtime.plist"; do
+  list="$dir/$base.entitlements-app.plist"
+  for f in "$plan" "$list"; do
     [[ ! -e "$f" && ! -L "$f" ]] || refuse "already written, never overwritten: $f"
   done
   [[ -z "$(find "$app" \( -name $'*\n*' -o -name $'*\t*' \) -print -quit)" ]] ||
@@ -241,22 +246,15 @@ write_plan() {
   code_targets "$app" "$TMP/plan.removals" > "$TMP/plan.targets"
   plan_header "$base" > "$TMP/plan.tsv"
   while IFS= read -r rel; do printf '%s\tremove\n' "$rel"; done < "$TMP/plan.removals" >> "$TMP/plan.tsv"
-  : > "$TMP/plan.roles"
   while IFS= read -r rel; do
-    role="$(role_of "$rel")"
-    if [[ "$role" == - ]]; then printf '%s\tsign\t-\n' "$rel"; continue; fi
-    grep -qxF "$role" "$TMP/plan.roles" || echo "$role" >> "$TMP/plan.roles"
-    printf '%s\tsign\t%s\t%s\n' "$rel" "$base.entitlements-$role.plist" "$(sha256_of "$(list_source "$role")")"
+    if [[ "$rel" != . ]]; then printf '%s\tsign\t-\n' "$rel"; continue; fi
+    printf '.\tsign\t%s\t%s\n' "$(basename "$list")" "$(sha256_of "$APP_ENTITLEMENTS")"
   done < "$TMP/plan.targets" >> "$TMP/plan.tsv"
-  # The lists first, the plan last; noclobber opens each new file exclusively, and only a file this run created is
+  # The list first, the plan last; noclobber opens each new file exclusively, and only a file this run created is
   # removed on a failure (another run's file is never touched).
-  while IFS= read -r role; do
-    f="$(list_source "$role")"
-    list="$dir/$base.entitlements-$role.plist"
-    (set -C; cat "$f" > "$list") 2>/dev/null || refuse "already written meanwhile, never overwritten: $list"
-    PENDING+=("$list")
-    cmp -s "$f" "$list" || die "the copy of $f does not match it (nothing written)"
-  done < "$TMP/plan.roles"
+  (set -C; cat "$APP_ENTITLEMENTS" > "$list") 2>/dev/null || refuse "already written meanwhile, never overwritten: $list"
+  PENDING+=("$list")
+  cmp -s "$APP_ENTITLEMENTS" "$list" || die "the copy of $APP_ENTITLEMENTS does not match it (nothing written)"
   (set -C; cat "$TMP/plan.tsv" > "$plan") 2>/dev/null || refuse "already written meanwhile, never overwritten: $plan"
   PENDING=()
   WRITTEN_PLAN="$plan"
@@ -350,18 +348,47 @@ apply_plan() {
   echo "==> signed ${#SIGN_PATHS[@]} code targets with ${identity}"
 }
 
-# sign_app <app> <identity>: the ordinary signature, its plan written in the scratch folder then applied.
-sign_app() {
-  mkdir -p "$TMP/own-plan"
-  write_plan "$1" "$TMP/own-plan" engine
-  read_plan "$WRITTEN_PLAN" "$1"
-  apply_plan "$1" "$2"
+# expected_list <path>: the entitlement file of a code target in SIGN_PATHS and SIGN_LISTS, or "-" (none).
+expected_list() {
+  local i
+  for ((i = 0; i < ${#SIGN_PATHS[@]}; i++)); do
+    if [[ "${SIGN_PATHS[i]}" == "$1" ]]; then echo "${SIGN_LISTS[i]}"; return; fi
+  done
+  echo -
 }
 
-# verify_app <app> <identity>: strict verification, then team, runtime and timestamp on every Mach-O, and the paths
-# the plan removed gone.
+# wrong_rights <rows>: "<path>: entitlements …" for each "<path><TAB><entitlements read><TAB><list expected, or ->"
+# line whose entitlements are not exactly the expected ones; an empty file holds none.
+wrong_rights() {
+  /usr/bin/python3 -I - "$1" <<'PY'
+import plistlib, sys
+
+def rights(path):
+    if path == "-":
+        return {}
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return plistlib.loads(data) if data.strip() else {}
+
+with open(sys.argv[1], encoding="utf-8", errors="surrogateescape") as rows:
+    for row in rows:
+        path, read, expected = row.rstrip("\n").split("\t")
+        have, want = rights(read), rights(expected)
+        words = [f"{word} {key}" for word, keys in (
+            ("unexpected", have.keys() - want.keys()), ("missing", want.keys() - have.keys()),
+            ("changed", {key for key in have.keys() & want.keys() if have[key] != want[key]})) for key in sorted(keys)]
+        if words:
+            print(f"{path}: entitlements {', '.join(words)}")
+PY
+}
+
+# verify_app <app> <identity> <label>: strict verification, then team, runtime, timestamp and entitlements (those of
+# SIGN_LISTS) on every Mach-O, and the paths of REMOVES gone; the app printed as <label>=. An empty identity accepts
+# the team that signed the app.
 verify_app() {
-  local app="$1" identity="$2" team want f rel info bad=() count=0
+  local app="$1" identity="$2" label="$3" team want f rel target info line bad=() count=0 main=0
+  mkdir "$TMP/rights"; : > "$TMP/rights/rows"
+  macho_files "$app" > "$TMP/rights/code" || die "cannot list the code of $app"
   /usr/bin/codesign --verify --deep --strict "$app" 2>"$TMP/verify.err" ||
     die "codesign --verify --deep --strict fails: $(head -3 "$TMP/verify.err" | tr '\n' ' ')"
   info="$(/usr/bin/codesign -dv --verbose=2 "$app" 2>&1)"
@@ -371,7 +398,7 @@ verify_app() {
   elif [[ "$identity" =~ \(([A-Z0-9]{10})\)$ ]]; then want="${BASH_REMATCH[1]}"; fi
   [[ -n "$team" && "$team" == "$want" ]] || die "the app's team is '$team', the identity's is '$want'"
   if [[ "$identity" != - && "$team" == "not set" ]]; then die "the app carries no team"; fi
-  if [[ "$identity" != - ]] && ! grep -qxF "Authority=$identity" <<< "$info"; then
+  if [[ -n "$identity" && "$identity" != - ]] && ! grep -qxF "Authority=$identity" <<< "$info"; then
     die "the app is not signed by '$identity': $(grep -m 1 '^Authority=' <<< "$info" || echo 'no Authority')"
   fi
   while IFS= read -r f; do
@@ -381,12 +408,23 @@ verify_app() {
     grep -qxF "TeamIdentifier=$team" <<< "$info" || bad+=("$rel: team")
     grep -q '^CodeDirectory.*flags=.*runtime' <<< "$info" || bad+=("$rel: hardened runtime")
     if [[ "${TIMESTAMP[0]}" == --timestamp ]] && ! grep -q '^Timestamp=' <<< "$info"; then bad+=("$rel: timestamp"); fi
-  done < <(macho_files "$app")
+    if ! /usr/bin/codesign -d --entitlements - --xml "$f" > "$TMP/rights/$count.plist" 2>/dev/null; then
+      bad+=("$rel: entitlements unreadable"); continue
+    fi
+    target="$(code_target "$f" | relative_to "$app")"
+    if [[ "$target" == . ]]; then main=1; fi
+    printf '%s\t%s\t%s\n' "$rel" "$TMP/rights/$count.plist" "$(expected_list "$target")" >> "$TMP/rights/rows"
+  done < "$TMP/rights/code"
+  [[ "$main" -eq 1 ]] ||
+    bad+=("Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null || true): not code that could be checked")
+  wrong_rights "$TMP/rights/rows" > "$TMP/rights/wrong" 2>"$TMP/rights/err" ||
+    die "cannot compare the entitlements of $app: $(tail -1 "$TMP/rights/err")"
+  while IFS= read -r line; do bad+=("$line"); done < "$TMP/rights/wrong"
   for rel in ${REMOVES[@]+"${REMOVES[@]}"}; do
     [[ ! -e "$app/$rel" && ! -L "$app/$rel" ]] || bad+=("$rel still there")
   done
   ((${#bad[@]} == 0)) || die "signature check failed: $(printf '%s; ' "${bad[@]}")"
-  echo "SIGNED=$app"
+  echo "$label=$app"
   echo "MACHO=$count"
   echo "TEAM_ID=$team"
   VERIFIED_TEAM="$team"
@@ -395,19 +433,38 @@ verify_app() {
 
 sign_mode() {
   local app="${ARGS[0]}" identity="${ARGS[1]}"
+  adhoc_only "$identity"
   [[ -d "$app" && -f "$app/Contents/Info.plist" ]] || refuse "no app bundle at $app"
   [[ -w "$app" ]] || refuse "cannot write to $app"
-  check_identity "$identity"
-  check_entitlements
+  check_entitlements "$APP_ENTITLEMENTS" "$ADHOC_ENTITLEMENTS"
   app="$(cd "$app" && pwd -P)"
-  sign_app "$app" "$identity"
-  verify_app "$app" "$identity"
+  mkdir "$TMP/own-plan"
+  write_plan "$app" "$TMP/own-plan" engine
+  read_plan "$WRITTEN_PLAN" "$app"
+  # The plan is the team's; the app, its last line, gets the ad hoc entitlements.
+  SIGN_LISTS[${#SIGN_LISTS[@]} - 1]="$ADHOC_ENTITLEMENTS"
+  apply_plan "$app" "$identity"
+  verify_app "$app" "$identity" SIGNED
+}
+
+check_mode() {
+  local app="${ARGS[0]}" identity=- list="$ADHOC_LIST" info rel
+  [[ -d "$app" && -f "$app/Contents/Info.plist" ]] || refuse "no app bundle at $app"
+  app="$(cd "$app" && pwd -P)"
+  info="$(/usr/bin/codesign -dv "$app" 2>&1 || true)"
+  if grep -qE '^TeamIdentifier=[A-Z0-9]{10}$' <<< "$info"; then identity=""; list="$TEAM_LIST"; fi
+  check_entitlements "$list"
+  REMOVES=(); SIGN_PATHS=(.); SIGN_LISTS=("$list")
+  removals "$app" > "$TMP/check.removals"
+  while IFS= read -r rel; do REMOVES+=("$rel"); done < "$TMP/check.removals"
+  TIMESTAMP=(--timestamp=none)
+  verify_app "$app" "$identity" CHECKED
 }
 
 plan_mode() {
   local app="${ARGS[0]}" dir="${ARGS[1]}" base="${ARGS[2]}"
   [[ -d "$app" && -f "$app/Contents/Info.plist" ]] || refuse "no app bundle at $app"
-  check_entitlements
+  check_entitlements "$APP_ENTITLEMENTS"
   app="$(cd "$app" && pwd -P)"
   write_plan "$app" "$dir" "$base"
   echo "SIGN_PLAN=$WRITTEN_PLAN"
@@ -416,13 +473,13 @@ plan_mode() {
 
 apply_mode() {
   local plan="${ARGS[0]}" app="${ARGS[1]}" identity="${ARGS[2]}"
+  adhoc_only "$identity"
   [[ -d "$app" && -f "$app/Contents/Info.plist" ]] || refuse "no app bundle at $app"
   [[ -w "$app" ]] || refuse "cannot write to $app"
-  check_identity "$identity"
   app="$(cd "$app" && pwd -P)"
   read_plan "$plan" "$app"
   apply_plan "$app" "$identity"
-  verify_app "$app" "$identity"
+  verify_app "$app" "$identity" SIGNED
 }
 
 # --- deposit ---------------------------------------------------------------------------------------
@@ -473,59 +530,49 @@ quarantine() {
 }
 
 deposit_mode() {
-  local sheet="${ARGS[0]}" identity="${ARGS[1]}"
-  [[ -f "$sheet" ]] || refuse "no sheet at $sheet"
-  local dir archive base out f
-  dir="$(cd "$(dirname "$sheet")" && pwd -P)"
-  sheet="$dir/$(basename "$sheet")"
-  archive="$(sheet_value "$sheet" ARCHIVE)"
-  [[ "$archive" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$ ]] || refuse "ARCHIVE '$archive' of $sheet is not a plain .zip name"
-  base="${archive%.zip}"
-  [[ "$base" != *-developer-id ]] || refuse "$sheet is already a Developer ID deposit"
-  out="$dir/$base-developer-id"
-  for f in "$out.zip" "$out.zip.sha256" "$out.txt" "$out.notary.json"; do
-    [[ ! -e "$f" ]] || refuse "already deposited, never overwritten: $f"
-  done
-  [[ -w "$dir" ]] || refuse "cannot write to $dir"
+  local identity="${ARGS[0]}" dir="${DEST:-$HOME/LAB/echanges/moteur}" commit base out f rc=0 stand_ins=()
   check_identity "$identity"
-  check_entitlements
+  if [[ "$identity" != - ]]; then
+    [[ -z "${TREELAB_APP_ENTITLEMENTS:-}" ]] ||
+      refuse "TREELAB_APP_ENTITLEMENTS replaces the app's entitlements: never with a signing identity"
+    stand_ins=(-u TREELAB_BUILD_SCRIPT -u TREELAB_CHECK_IDENTITY -u TREELAB_SIGN_ENGINE)
+  fi
+  check_entitlements "$APP_ENTITLEMENTS"
+  commit="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null)" || refuse "no commit in $ROOT"
+  mkdir -p "$dir" || refuse "cannot create $dir"
+  dir="$(cd "$dir" && pwd -P)"
+  [[ -w "$dir" ]] || refuse "cannot write to $dir"
+  f="$(find "$dir" -maxdepth 1 -name "[!.]*-${commit:0:12}-developer-id.*" | head -1)"
+  [[ -z "$f" ]] || refuse "already deposited, never overwritten: $f"
 
-  echo "==> Source deposit: package.sh --verify $sheet"
-  "$PACKAGE" --verify "$sheet" > "$TMP/source.out" 2>&1 ||
-    die "the source deposit does not verify (nothing deposited): $(grep -m 2 'FAIL' "$TMP/source.out" | tr '\n' ' ')"
-  local app_name app source_sha
-  source_sha="$(sheet_value "$sheet" SHA256)"
+  # What gets signed is built here and now, then archived, in folders only this run knows; package.sh refuses a changed
+  # tree (rc 2) and verifies its own deposit. Its output goes to the error stream: this run's KEY=value lines are its own.
+  echo "==> Building commit ${commit:0:12}: package.sh"
+  env ${stand_ins[@]+"${stand_ins[@]}"} "$PACKAGE" --work "$TMP/build" --dest "$TMP/source" >&2 || rc=$?
+  [[ "$rc" -ne 2 ]] || refuse "package.sh refused to build commit ${commit:0:12} (nothing deposited)"
+  [[ "$rc" -eq 0 ]] || die "package.sh could not build commit ${commit:0:12} (rc $rc, nothing deposited)"
+  local sheets=("$TMP/source"/*.txt) sheet archive app_name app
+  sheet="${sheets[0]}"
+  [[ ${#sheets[@]} -eq 1 && -f "$sheet" ]] || die "package.sh left no sheet (nothing deposited)"
+  [[ "$(sheet_value "$sheet" COMMIT)" == "$commit" ]] || die "the commit changed before the build (nothing deposited)"
+  archive="$(sheet_value "$sheet" ARCHIVE)"
+  base="${archive%.zip}"
+  out="$dir/$base-developer-id"
   app_name="$(sheet_value "$sheet" APP)"
   mkdir "$TMP/src"
-  ditto -x -k "$dir/$archive" "$TMP/src" || die "ditto cannot unpack $archive (nothing deposited)"
+  ditto -x -k "$TMP/source/$archive" "$TMP/src" || die "ditto cannot unpack $archive (nothing deposited)"
   app="$TMP/src/$app_name"
   [[ -d "$app" ]] || die "$archive holds no $app_name (nothing deposited)"
 
-  # The plan deposited with the archive when its sheet names one (package.sh --verify applied it ad hoc above):
-  # read from a private copy whose sha256 is the sheet's, so the plan applied is the one the sheet names.
-  local plan_name list_entitlements="${APP_ENTITLEMENTS#"$ROOT"/}"
-  plan_name="$(sheet_value "$sheet" SIGN_PLAN)"
-  if [[ -n "$plan_name" ]]; then
-    mkdir "$TMP/deposited-plan"
-    cp "$dir/$plan_name" "$TMP/deposited-plan/" || die "cannot copy the signing plan $plan_name (nothing deposited)"
-    while IFS= read -r f; do
-      if [[ "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.plist$ && -f "$dir/$f" ]]; then cp "$dir/$f" "$TMP/deposited-plan/"; fi
-    done < <(awk -F '\t' '!/^#/ && NF == 4 { print $3 }' "$TMP/deposited-plan/$plan_name" | LC_ALL=C sort -u)
-    [[ "$(sha256_of "$TMP/deposited-plan/$plan_name")" == "$(sheet_value "$sheet" SIGN_PLAN_SHA256)" ]] ||
-      die "the signing plan $plan_name changed since its check (nothing deposited)"
-    echo "==> Signing $app_name with $identity by its deposited plan $plan_name"
-    read_plan "$TMP/deposited-plan/$plan_name" "$app"
-    apply_plan "$app" "$identity"
-    list_entitlements="$(basename "${SIGN_LISTS[${#SIGN_LISTS[@]} - 1]}")"
-  else
-    echo "==> Signing $app_name with $identity"
-    sign_app "$app" "$identity"
-  fi
-  verify_app "$app" "$identity"
+  echo "==> Signing $app_name with $identity"
+  read_plan "$TMP/source/$(sheet_value "$sheet" SIGN_PLAN)" "$app"
+  apply_plan "$app" "$identity"
+  verify_app "$app" "$identity" SIGNED
 
   echo "==> Notarization: notarytool submit --keychain-profile $PROFILE --wait"
   ditto -c -k --keepParent "$app" "$TMP/submit.zip" || die "ditto cannot archive the signed app (nothing deposited)"
-  local rc=0 id status issues
+  local id status issues
+  rc=0
   "${NOTARYTOOL[@]}" submit "$TMP/submit.zip" --keychain-profile "$PROFILE" --wait --output-format json \
     > "$TMP/submit.json" 2> "$TMP/submit.err" || rc=$?
   id="$(json_field "$TMP/submit.json" id)"
@@ -565,22 +612,21 @@ deposit_mode() {
   authority="$(sed -n 's/^Authority=//p' <<< "$authority" | head -1)"
   [[ -n "$authority" ]] || authority=adhoc
   {
-    echo "# Moteur $(sheet_value "$sheet" NAME) signé Developer ID et notarisé : l'app de $archive signée telle quelle."
+    echo "# Moteur $(sheet_value "$sheet" NAME) fabriqué, signé Developer ID et notarisé par la même exécution."
     echo "# Vérifier : scripts/treelab/package.sh --verify <cette fiche> ; sans le script, depuis ce dossier :"
     echo "#   shasum -a 256 -c $base-developer-id.zip.sha256 ; puis sur l'app dépaquetée : spctl -a -vv -t exec $app_name"
     echo "ARCHIVE=$base-developer-id.zip"
     echo "ARCHIVE_PATH=$out.zip"
     echo "SHA256=$sha"
     echo "SIZE=$size"
-    for f in COMMIT REPOSITORY; do echo "$f=$(sheet_value "$sheet" "$f")"; done
+    for f in COMMIT REPOSITORY BUILDER CHECKER BUILT_AT XCODE; do echo "$f=$(sheet_value "$sheet" "$f")"; done
     echo "APP=$app_name"
     for f in NAME VERSION BUILD BUNDLE_ID; do echo "$f=$(sheet_value "$sheet" "$f")"; done
     echo "SIGNATURE=$authority"
     echo "TEAM_ID=$VERIFIED_TEAM"
     echo "IDENTITY=$identity"
     echo "SIGNER=$SIGNER"
-    echo "ENTITLEMENTS=$list_entitlements"
-    if [[ -n "$plan_name" ]]; then echo "SIGN_PLAN_APPLIED=$plan_name"; fi
+    echo "ENTITLEMENTS=${APP_ENTITLEMENTS#"$ROOT"/}"
     echo "MACHO=$VERIFIED_MACHO"
     echo "NOTARIZATION=Accepted"
     echo "NOTARY_SUBMISSION=$id"
@@ -588,9 +634,6 @@ deposit_mode() {
     echo "NOTARY_LOG=$base-developer-id.notary.json"
     echo "STAPLED=yes"
     echo "GATEKEEPER=$GATEKEEPER_SAID"
-    echo "SOURCE_ARCHIVE=$archive"
-    echo "SOURCE_SHA256=$source_sha"
-    echo "SOURCE_SHEET=$(basename "$sheet")"
     echo "SIGNED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "MACOS=$(sw_vers -productVersion) ($(sw_vers -buildVersion))"
   } > "$TMP/sheet.txt"
@@ -617,6 +660,7 @@ deposit_mode() {
 
 case "$MODE" in
   sign) sign_mode ;;
+  check) check_mode ;;
   plan) plan_mode ;;
   apply) apply_mode ;;
   deposit) deposit_mode ;;
