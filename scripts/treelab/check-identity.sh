@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks a built Treelab.app: arm64, ad hoc signature that verifies, sh.treelab.app,
-# named Treelab, empty update feed, treelab URL scheme, own keychain group,
+# named Treelab, inert update feed, no door open to macOS (app-doors.py), own keychain group,
 # no PostHog or Sentry SDK (files, symbols, collection domains).
 # Exits non-zero at the first mismatch (every SDK leftover is listed before failing).
 #
@@ -46,11 +46,8 @@ feed="$(key SUFeedURL)"
 [[ "$(key SUEnableAutomaticChecks)" == "false" ]] || fail "SUEnableAutomaticChecks is not false"
 ok "Sparkle feed inert ($feed), automatic checks off"
 
-schemes="$(key CFBundleURLTypes | awk '/CFBundleURLSchemes/{f=1; next} f && /\}/{f=0} f{gsub(/^ +/, ""); print}')"
-grep -qx 'treelab' <<< "$schemes" || fail "URL scheme treelab not registered"
-if grep -qx 'cmux' <<< "$schemes"; then fail "URL scheme cmux still registered"; fi
-if key CFBundleURLTypes | grep -q 'com\.cmuxterm\.app'; then fail "URL types still named after com.cmuxterm.app"; fi
-ok "URL scheme treelab (no cmux)"
+# No browser, "Open With", Services menu, link, AppleScript nor extension: every door is listed before failing.
+python3 -I "$ROOT/scripts/treelab/app-doors.py" check "$APP" || fail "doors open to macOS"
 
 entitlements="$(/usr/bin/codesign -d --entitlements :- "$APP" 2>/dev/null || true)"
 if grep -q 'com\.cmuxterm\.app' <<< "$entitlements"; then fail "entitlements still name com.cmuxterm.app"; fi

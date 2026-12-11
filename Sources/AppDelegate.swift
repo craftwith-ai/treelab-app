@@ -1636,6 +1636,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        // Treelab takes folders only from another program (`cmux <folder>`), never a link nor a file.
+        let urls = AppBranding.current.urlsAccepted(fromOtherApps: urls) { externalOpenURLIsDirectory($0) }
+        guard !urls.isEmpty else { return }
         #if DEBUG
         AuthDebugLog().log("auth.openURLs.received count=\(urls.count) summaries=\(urls.map(Self.authURLDebugSummary).joined(separator: "|"))")
         #endif
@@ -2032,7 +2035,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         SystemWideHotkeyController.shared.start()
         AgentHibernationController.shared.start()
         RendererRealizationController.shared.start()
-        NSApp.servicesProvider = self
+        if AppBranding.current.opensToOtherApps { NSApp.servicesProvider = self }
 
         StartupBreadcrumbLog.append("appDelegate.didFinish.bootstrap.begin")
         // Cover delegate lifecycles where SwiftUI has not called configure yet;

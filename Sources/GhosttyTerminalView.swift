@@ -9933,12 +9933,14 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                 keyEquivalent: ""
             )
             identifiersItem.target = self
-            let linkItem = menu.addItem(
-                withTitle: String(localized: "command.copySurfaceLink.title", defaultValue: "Copy Surface Link"),
-                action: #selector(copyCurrentSurfaceLink(_:)),
-                keyEquivalent: ""
-            )
-            linkItem.target = self
+            if AppBranding.current.opensToOtherApps {
+                let linkItem = menu.addItem(
+                    withTitle: String(localized: "command.copySurfaceLink.title", defaultValue: "Copy Surface Link"),
+                    action: #selector(copyCurrentSurfaceLink(_:)),
+                    keyEquivalent: ""
+                )
+                linkItem.target = self
+            }
         }
         if let contextMenuSession {
             observeContextMenuEnd(menu, session: contextMenuSession)

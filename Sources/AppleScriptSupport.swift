@@ -1,4 +1,5 @@
 import AppKit
+import CmuxFoundation
 import CmuxPanes
 
 private enum AppleScriptStrings {
@@ -90,7 +91,8 @@ extension NSApplication {
         // appleScriptAutomationEnabled() always returns false.
         // Once the fork is updated, this can revert to:
         //   GhosttyApp.shared.appleScriptAutomationEnabled()
-        return true
+        // Treelab accepts no script: its terminal is reached from Treelab only.
+        return AppBranding.current.opensToOtherApps
     }
 
     @discardableResult

@@ -72,6 +72,7 @@ enum DefaultTerminalRegistration {
     }
 
     static func setAsDefault(bundleURL: URL = Bundle.main.bundleURL) async throws {
+        guard AppBranding.current.opensToOtherApps else { return }
         let normalizedBundleURL = normalizedApplicationURL(bundleURL) ?? bundleURL.standardizedFileURL.resolvingSymlinksInPath()
         var didAttemptHandlerUpdate = false
         defer {
@@ -428,6 +429,7 @@ extension AppDelegate {
     }
 
     func claimAuthCallbackURLSchemes() {
+        guard AppBranding.current.opensToOtherApps else { return }
         // Pin the current build's callback scheme so auth, SSH, and navigation deeplinks
         // route back to this app instead of an unrelated LaunchServices entry.
         let bundleURL = Bundle.main.bundleURL
