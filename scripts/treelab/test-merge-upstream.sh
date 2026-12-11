@@ -229,6 +229,14 @@ git fetch -q upstream
 fork="$(git rev-parse HEAD)"
 guard() { rc=0; out="$(python3 -I "$BUILD_CHAIN" --check --fork "$fork" --since "$fork" 2>&1)" || rc=$?; }
 guard; expect "G: no merge yet, rc 0 (got $rc)" test "$rc" -eq 0
+git merge -q --no-ff --no-commit upstream/main >/dev/null 2>&1 || true
+expect "G: a merge in progress" merging
+guard; expect "G: ...not committed yet, rc 1 (got $rc)" test "$rc" -eq 1
+git merge --abort
+git switch -q -c ours && mkdir -p scripts && echo ours > scripts/ours.sh && git add -A && git commit -q -m "ours" && git switch -q main
+git merge -q --no-ff --no-commit ours >/dev/null 2>&1 || true
+guard; expect "G: a merge of our own in progress, rc 0 (got $rc)" test "$rc" -eq 0
+git merge --abort
 git merge -q --no-ff -m "by hand" upstream/main >/dev/null 2>&1 || { git rm -r -q -f --ignore-unmatch web cmux-tui/relays; git commit -q --no-edit; }
 guard
 expect "G: merged by hand, rc 1 (got $rc)" test "$rc" -eq 1

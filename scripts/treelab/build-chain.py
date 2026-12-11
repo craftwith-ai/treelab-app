@@ -10,6 +10,7 @@ Usage: build-chain.py --staged              what the merge in progress changes (
            every upstream merge since <since> carries its review: the fingerprint of what it changes, in a line
            `Build-chain-reviewed: <fingerprint>` of its message, or of a later commit of this fork (<fork> is this
            fork's first commit: a merge with a parent that does not come from it brings upstream in).
+           An upstream merge in progress that changes the build chain has no review yet.
            It sees merges only: upstream squashed or cherry-picked into a commit of ours goes unseen, so an
            upstream merge is delivered as a merge.
 
@@ -92,6 +93,16 @@ def show(found):
         print(f"CHAIN_DIGEST={digest(found)}")
 
 
+def merging():
+    """The commits the merge in progress brings in; none without one."""
+    path = git("rev-parse", "--git-path", "MERGE_HEAD").decode().strip()
+    try:
+        with open(path) as file:
+            return file.read().split()
+    except FileNotFoundError:
+        return []
+
+
 def check(fork, since):
     fork, since, head = (git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
                          for ref in (fork, since, "HEAD"))
@@ -110,6 +121,12 @@ def check(fork, since):
         if found and digest(found) not in reviewed:
             unreviewed += 1
             print(f"UNREVIEWED={merge} CHAIN_FILES={len(found)} CHAIN_DIGEST={digest(found)}")
+    for merge in merging():
+        # Not committed, but its files are there, and they are what would run.
+        found = [] if is_ancestor(fork, merge) else changes("HEAD")
+        if found:
+            unreviewed += 1
+            print(f"UNREVIEWED={merge} CHAIN_FILES={len(found)} (merge in progress)")
     print(f"UNREVIEWED_MERGES={unreviewed}")
     if unreviewed:
         print("An upstream merge above changes what the build runs, with no review. Read it (git diff <merge>^1 <merge>;\n"
