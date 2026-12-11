@@ -1836,7 +1836,7 @@ class TerminalController {
             var signInURL: String?
             v2MainSync {
                 MainActor.assumeIsolated {
-                    signInURL = self.accountFlow?.manualSignInURL.absoluteString
+                    signInURL = self.accountFlow?.manualSignInURL?.absoluteString
                 }
             }
             var result: [String: Any] = [:]

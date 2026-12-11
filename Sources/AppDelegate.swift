@@ -1638,8 +1638,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        // Treelab: launched by a link, this runs before `applicationDidFinishLaunching` and may ask a modal question: the
-        // engine takes its Dock icon first, or the question would belong to an app no one can find.
+        // Treelab takes folders only from another program (`cmux <folder>`), never a link nor a file.
+        let urls = AppBranding.current.urlsAccepted(fromOtherApps: urls) { externalOpenURLIsDirectory($0) }
+        guard !urls.isEmpty else { return }
+        // Launched with a folder, this runs before `applicationDidFinishLaunching` and shows its window at once: the
+        // engine takes its Dock icon first.
         if !isRunningUnderXCTestCached { syncActivationPolicy() }
         #if DEBUG
         AuthDebugLog().log("auth.openURLs.received count=\(urls.count) summaries=\(urls.map(Self.authURLDebugSummary).joined(separator: "|"))")
@@ -2032,7 +2035,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         SystemWideHotkeyController.shared.start()
         AgentHibernationController.shared.start()
         RendererRealizationController.shared.start()
-        NSApp.servicesProvider = self
+        if AppBranding.current.opensToOtherApps { NSApp.servicesProvider = self }
 
         StartupBreadcrumbLog.append("appDelegate.didFinish.bootstrap.begin")
         // Cover delegate lifecycles where SwiftUI has not called configure yet;

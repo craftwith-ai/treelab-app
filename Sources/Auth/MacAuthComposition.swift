@@ -188,7 +188,8 @@ struct MacAuthComposition {
             callbackRouter: callbackRouter,
             makeSignInURL: { AuthEnvironment.signInURL(callbackState: $0) },
             callbackScheme: { AuthEnvironment.callbackScheme },
-            openExternalURL: { NSWorkspace.shared.open($0) },
+            // Treelab registers no callback link: a browser sign-in's answer would go to whoever claimed it.
+            openExternalURL: { AppBranding.current.opensToOtherApps && NSWorkspace.shared.open($0) },
             approveUnsolicitedCallback: { await UnsolicitedAuthCallbackApprovalPrompt.present($0) },
             beginSignOut: {
                 // Tear down local Cloud VM workspaces before the coordinator

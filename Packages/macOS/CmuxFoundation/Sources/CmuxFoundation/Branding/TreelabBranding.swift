@@ -36,6 +36,11 @@ public struct AppBranding: Equatable, Sendable {
     /// the Pro offer, feedback, update checks, and the Settings sections for mobile, Cloud,
     /// devices and networking. Treelab hides those entries (their code stays).
     public let offersManaflowServices: Bool
+    /// Whether macOS and other programs may open the app: web, SSH and deep links, "Open With",
+    /// the Services menu, AppleScript, and the commands that lead there (default terminal, copied
+    /// links). Treelab's terminal is reached from Treelab only, so it keeps these doors shut (their
+    /// code stays); `scripts/treelab/app-doors.py` removes their declarations from the built app.
+    public let opensToOtherApps: Bool
     /// The accent of the app's own chrome (`#RRGGBB` for light and dark appearances), drawn in the
     /// default accent mode. `nil` keeps upstream's cmux blue.
     public let accentHex: AppearancePair?
@@ -140,6 +145,7 @@ public struct AppBranding: Equatable, Sendable {
         urlScheme: "cmux",
         forcedManagedPolicyKeys: [],
         offersManaflowServices: true,
+        opensToOtherApps: true,
         accentHex: nil,
         defaultTerminalThemeNames: nil,
         creditsUpstream: false,
@@ -167,6 +173,7 @@ public struct AppBranding: Equatable, Sendable {
             "DisableAICredentialUpload",
         ],
         offersManaflowServices: false,
+        opensToOtherApps: false,
         // treelab.sh's green on dark; a darker green reads on light chrome (6.35:1 on white).
         accentHex: AppearancePair(light: "#3D6B0F", dark: "#B6F27A"),
         // Shipped in Contents/Resources/ghostty/themes by scripts/treelab/build.sh.
@@ -181,6 +188,18 @@ public struct AppBranding: Equatable, Sendable {
         // Beside its socket, never in the user's cmux folder (lane dossier-cmuxterm, 2026-12-01).
         userStateLocation: .stateDirectory
     )
+
+    /// The URLs the app acts on among those another program asks it to open: all of them, or folders
+    /// only for a brand that does not open to other apps (`cmux <folder>` hands its folder to the
+    /// running app through `open -a`).
+    ///
+    /// - Parameters:
+    ///   - urls: What the other program sent, in order.
+    ///   - isDirectory: Whether a URL is a folder on disk.
+    /// - Returns: The accepted URLs, in order.
+    public func urlsAccepted(fromOtherApps urls: [URL], isDirectory: (URL) -> Bool) -> [URL] {
+        opensToOtherApps ? urls : urls.filter { $0.isFileURL && isDirectory($0) }
+    }
 
     /// The About panel's line crediting upstream cmux by Manaflow under the GPL, in the app's
     /// language (`Treelab.xcstrings`), or `nil` when the brand does not credit upstream.

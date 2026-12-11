@@ -33,6 +33,9 @@
 # audit-moteur), so a change that lets a measuring tool drive the engine outside the team's stand-in, launch it in
 # another socket mode than cmuxOnly, or lose a stop signal on its way to the run turns this red without launching it.
 #
+# The doors test (lane portes-moteur), so a change that lets a built app offer itself to macOS again (links, "Open
+# With", Services, scripts) past check-identity.sh turns this red without building it.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
@@ -64,6 +67,7 @@ TREELAB_CHECKS=(
   "python3 scripts/treelab/test-engine-perf.py"
   "bash scripts/treelab/test-hidden-mode-check.sh"
   "bash scripts/treelab/test-app-access-check.sh"
+  "bash scripts/treelab/test-app-doors.sh"
 )
 
 cd "$ROOT"

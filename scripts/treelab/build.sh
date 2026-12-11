@@ -30,7 +30,6 @@ DERIVED_DATA="${DERIVED_DATA:-$OUTPUT_DIR/DerivedData}"
 APP_NAME="Treelab"
 BUNDLE_ID="sh.treelab.app"
 URL_SCHEME="treelab"
-UPSTREAM_BUNDLE_ID="com.cmuxterm.app"
 
 cd "$ROOT"
 
@@ -126,6 +125,9 @@ mkdir -p "$OUTPUT_DIR"
 APP="$OUTPUT_DIR/$APP_NAME.app"
 rm -rf "$APP"
 ditto "$BUILT_APP" "$APP"
+# Xcode registers its own copy, named after upstream and with every door open, with macOS: take it back.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$LSREGISTER" -u "$BUILT_APP" || true
 PLIST="$APP/Contents/Info.plist"
 pb() { /usr/libexec/PlistBuddy -c "$1" "$PLIST"; }
 set_string() { pb "Set :$1 $2" 2>/dev/null || pb "Add :$1 string $2"; }
@@ -144,12 +146,8 @@ plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
 # Starts with no Dock icon: a hidden launch (the private app's `open -g -j … --hidden`) never flashes one. The app
 # sets its own policy from `applicationDidFinishLaunching`: a visible launch and "Always Visible" get the icon back.
 plutil -replace LSUIElement -bool YES "$PLIST"
-# URL types are named after the bundle id at build time.
-count="$(pb 'Print :CFBundleURLTypes' | grep -c '^    Dict {' || true)"
-for ((i = 0; i < count; i++)); do
-  name="$(pb "Print :CFBundleURLTypes:$i:CFBundleURLName" 2>/dev/null || true)"
-  [[ "$name" == "$UPSTREAM_BUNDLE_ID"* ]] && pb "Set :CFBundleURLTypes:$i:CFBundleURLName ${BUNDLE_ID}${name#"$UPSTREAM_BUNDLE_ID"}"
-done
+# No door open to macOS: no link, "Open With", Services menu nor AppleScript (the terminal is reached from Treelab).
+python3 -I "$ROOT/scripts/treelab/app-doors.py" close "$APP"
 
 echo "==> Brand: texts, icons, terminal themes"
 BRAND="$ROOT/scripts/treelab/brand"

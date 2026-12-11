@@ -1,4 +1,5 @@
 import AppKit
+import CmuxFoundation
 import SwiftUI
 
 /// Menu-open-deferred wrapper for a sidebar row's workspace context menu.
@@ -303,10 +304,12 @@ extension TabItemView {
         }
         .disabled(targetIds.isEmpty)
 
-        Button(copyWorkspaceLinkLabel) {
-            copyWorkspaceLinksToPasteboard(targetIds)
+        if AppBranding.current.opensToOtherApps {
+            Button(copyWorkspaceLinkLabel) {
+                copyWorkspaceLinksToPasteboard(targetIds)
+            }
+            .disabled(targetIds.isEmpty)
         }
-        .disabled(targetIds.isEmpty)
 
         if !isMulti {
             Button(String(localized: "contextMenu.showWorkspaceInFinder", defaultValue: "Show in Finder")) {
