@@ -5,7 +5,7 @@
 # Usage:
 #   scripts/treelab/package.sh [--dest <dir>] [--work <dir>]
 #     Clean commit only (no changed or untracked file, no source file git ignores outside the build tools' folders).
-#     Builds from scratch with scripts/treelab/build.sh
+#     Builds from scratch with scripts/treelab/build.sh --fresh (no cache of a former build)
 #     into build/treelab-package/ (emptied first), or into <dir> of --work (created by this run, refused if it is
 #     already there), checks the app with check-identity.sh, then deposits
 #     in <dir> (default ~/LAB/echanges/moteur): <Name>-<version>-<build>-<commit12>.zip (ditto),
@@ -300,8 +300,8 @@ package_mode() {
   if [[ -z "$WORK_DIR" ]]; then rm -rf "$work"
   else mkdir "$work" 2>/dev/null || refuse "the work folder is already there, or cannot be created: $work"
     work="$(cd "$work" && pwd -P)"; fi
-  echo "==> Build from scratch: $BUILD_SCRIPT --output $work"
-  "$BUILD_SCRIPT" --output "$work" || die "build failed (nothing deposited)"
+  echo "==> Build from scratch: $BUILD_SCRIPT --fresh --output $work"
+  "$BUILD_SCRIPT" --fresh --output "$work" || die "build failed (nothing deposited)"
   local apps=("$work"/*.app)
   [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]] || die "expected one app in $work (nothing deposited)"
   local app="${apps[0]}"

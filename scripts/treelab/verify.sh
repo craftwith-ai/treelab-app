@@ -36,6 +36,10 @@
 # The doors test (lane portes-moteur), so a change that lets a built app offer itself to macOS again (links, "Open
 # With", Services, scripts) past check-identity.sh turns this red without building it.
 #
+# The build inputs test (lane audit-moteur), so a change that lets the build download its terminal, take a cache it
+# has not checked or move a package past its pin turns this red. Then the upstream merge guard and its test, so an
+# upstream merge that changes what the build runs, committed without its review, turns this red.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
@@ -69,6 +73,9 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-hidden-mode-check.sh"
   "bash scripts/treelab/test-app-access-check.sh"
   "bash scripts/treelab/test-app-doors.sh"
+  "bash scripts/treelab/test-build-inputs.sh"
+  "python3 scripts/treelab/build-chain.py --check"
+  "bash scripts/treelab/test-merge-upstream.sh"
 )
 
 cd "$ROOT"

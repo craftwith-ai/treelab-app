@@ -6,7 +6,7 @@
 #   A. without the variable, the helper is built with cmux/crash (upstream unchanged);
 #   B. with CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR=treelab/crash, it is built with treelab/crash;
 #   C. a helper cached for cmux/crash is never reused for another folder: Zig builds again;
-#   D. scripts/treelab/build.sh hands the build treelab/crash and a helper cache of its own;
+#   D. scripts/treelab/build.sh hands the build treelab/crash and no helper cache;
 #   E. the bundled-resources phase rebuilds when the folder changes (it is in its fingerprint).
 # A fake Zig records its arguments and writes an empty helper: nothing is compiled.
 # Usage: scripts/treelab/test-ghostty-helper-crash-dir.sh   (exit 0 = all pass)
@@ -81,10 +81,10 @@ if grep -qE '^[[:space:]]*CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="treelab/crash
 else
   fail "D build.sh does not set CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR=treelab/crash"
 fi
-if grep -qE '^[[:space:]]*CMUX_GHOSTTY_HELPER_CACHE_DIR="\$HOME/\.cache/treelab/ghostty-cli-helper"$' "$BUILD"; then
-  pass "D build.sh keeps its helper cache in its own folder"
+if grep -qE '^[[:space:]]*CMUX_DISABLE_GHOSTTY_HELPER_CACHE=1$' "$BUILD"; then
+  pass "D build.sh never takes the helper from a cache"
 else
-  fail "D build.sh does not set CMUX_GHOSTTY_HELPER_CACHE_DIR under ~/.cache/treelab"
+  fail "D build.sh does not set CMUX_DISABLE_GHOSTTY_HELPER_CACHE=1"
 fi
 
 # E
