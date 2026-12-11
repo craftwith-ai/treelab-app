@@ -27,8 +27,8 @@
 #     paths) signed exactly once, after the code it holds. Then removes, signs line by line, ad hoc, and checks the
 #     result as the ordinary signature does, the expected entitlements being the plan's.
 #   scripts/treelab/sign-engine.sh --deposit <identity> --notary-profile <profile> [--dest <dir>]
-#     Builds the clean commit itself (package.sh, into a private folder: nothing already deposited is read), signs the
-#     app by its signing plan with treelab.entitlements and an Apple timestamp, checks it as above, notarizes it
+#     Builds the clean commit itself (package.sh, in private folders: nothing already built or deposited is read), signs
+#     the app by its signing plan with treelab.entitlements and an Apple timestamp, checks it as above, notarizes it
 #     (notarytool submit --wait with the keychain profile, then its log: Accepted, no issue), staples the ticket, has
 #     Gatekeeper judge a quarantined copy of the final archive (accepted, source=Notarized Developer ID), then deposits
 #     in <dir> (default ~/LAB/echanges/moteur) <Name>-<version>-<build>-<commit12>-developer-id.zip, .zip.sha256, .txt
@@ -386,8 +386,9 @@ PY
 # SIGN_LISTS) on every Mach-O, and the paths of REMOVES gone; the app printed as <label>=. An empty identity accepts
 # the team that signed the app.
 verify_app() {
-  local app="$1" identity="$2" label="$3" team want f rel target info line bad=() count=0
+  local app="$1" identity="$2" label="$3" team want f rel target info line bad=() count=0 main=0
   mkdir "$TMP/rights"; : > "$TMP/rights/rows"
+  macho_files "$app" > "$TMP/rights/code" || die "cannot list the code of $app"
   /usr/bin/codesign --verify --deep --strict "$app" 2>"$TMP/verify.err" ||
     die "codesign --verify --deep --strict fails: $(head -3 "$TMP/verify.err" | tr '\n' ' ')"
   info="$(/usr/bin/codesign -dv --verbose=2 "$app" 2>&1)"
@@ -411,8 +412,11 @@ verify_app() {
       bad+=("$rel: entitlements unreadable"); continue
     fi
     target="$(code_target "$f" | relative_to "$app")"
+    if [[ "$target" == . ]]; then main=1; fi
     printf '%s\t%s\t%s\n' "$rel" "$TMP/rights/$count.plist" "$(expected_list "$target")" >> "$TMP/rights/rows"
-  done < <(macho_files "$app")
+  done < "$TMP/rights/code"
+  [[ "$main" -eq 1 ]] ||
+    bad+=("Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist" 2>/dev/null || true): not code that could be checked")
   wrong_rights "$TMP/rights/rows" > "$TMP/rights/wrong" 2>"$TMP/rights/err" ||
     die "cannot compare the entitlements of $app: $(tail -1 "$TMP/rights/err")"
   while IFS= read -r line; do bad+=("$line"); done < "$TMP/rights/wrong"
@@ -541,10 +545,10 @@ deposit_mode() {
   f="$(find "$dir" -maxdepth 1 -name "[!.]*-${commit:0:12}-developer-id.*" | head -1)"
   [[ -z "$f" ]] || refuse "already deposited, never overwritten: $f"
 
-  # What gets signed is built here and now, in a folder only this run knows; package.sh refuses a changed tree (rc 2)
-  # and verifies its own deposit. Its output goes to the error stream: this run's KEY=value lines are its own.
+  # What gets signed is built here and now, then archived, in folders only this run knows; package.sh refuses a changed
+  # tree (rc 2) and verifies its own deposit. Its output goes to the error stream: this run's KEY=value lines are its own.
   echo "==> Building commit ${commit:0:12}: package.sh"
-  env ${stand_ins[@]+"${stand_ins[@]}"} "$PACKAGE" --dest "$TMP/source" >&2 || rc=$?
+  env ${stand_ins[@]+"${stand_ins[@]}"} "$PACKAGE" --work "$TMP/build" --dest "$TMP/source" >&2 || rc=$?
   [[ "$rc" -ne 2 ]] || refuse "package.sh refused to build commit ${commit:0:12} (nothing deposited)"
   [[ "$rc" -eq 0 ]] || die "package.sh could not build commit ${commit:0:12} (rc $rc, nothing deposited)"
   local sheets=("$TMP/source"/*.txt) sheet archive app_name app

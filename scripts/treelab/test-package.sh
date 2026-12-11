@@ -158,6 +158,11 @@ check "A: one build into build/treelab-package" grep -qx "build $REPO/build/tree
 check "A: identity check run on the built app" grep -qx "check $REPO/build/treelab-package/Treelab.app" "$WORK/stub.log"
 check "A: stdout gives the sheet" out_has "^SHEET=$SHEET$"
 
+DEST_WORK="$WORK/dest-work"
+run_pkg --dest "$DEST_WORK" --work "$WORK/own-work"
+check "A: --work, rc 0 (got $RC)" test "$RC" -eq 0
+check "A: ...built there" grep -qx "build $WORK/own-work" "$WORK/stub.log"
+
 # --- B. verification ----------------------------------------------------------------------------
 run_pkg --verify --dest "$DEST"
 check "B: --verify (every sheet of --dest) rc 0 (got $RC)" test "$RC" -eq 0
@@ -173,6 +178,21 @@ check "B: shasum -a 256 -c agrees without the script" \
 
 # --- C. refusals before any build ---------------------------------------------------------------
 before="$(builds)"
+mkdir -p "$WORK/taken"; printf 'kept\n' > "$WORK/taken/file"
+run_pkg --dest "$WORK/dest-taken" --work "$WORK/taken"
+check "C: a work folder already there refused rc 2 (got $RC)" test "$RC" -eq 2
+check "C: ...left as it was" test "$(cat "$WORK/taken/file" 2>/dev/null)" = kept
+check "C: ...without building" test "$(builds)" = "$before"
+printf 'tmp/\n' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/Packages/P/Sources/tmp" "$REPO/Packages/P/.build/tmp"
+printf 'let a = 1\n' > "$REPO/Packages/P/.build/tmp/made.swift"
+printf 'let a = 1\n' > "$REPO/Packages/P/Sources/tmp/slipped.swift"
+run_pkg --dest "$WORK/dest-ignored"
+check "C: a source file git ignores refused rc 2 (got $RC)" test "$RC" -eq 2
+check "C: ...the refusal names it" err_has "Sources/tmp/slipped.swift"
+check "C: ...not one the build tools made" test -z "$(grep -F made.swift "$WORK/err")"
+check "C: ...without building" test "$(builds)" = "$before"
+rm "$REPO/Packages/P/Sources/tmp/slipped.swift"
 run_pkg --dest "$DEST"
 check "C: same commit already deposited refused rc 2 (got $RC)" test "$RC" -eq 2
 check "C: ...without building" test "$(builds)" = "$before"

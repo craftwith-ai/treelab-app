@@ -31,7 +31,7 @@
 #      a path that is not code, a path listed twice, a list asking for an entitlement that needs a profile, a path
 #      through a link inside the app;
 #   H. --check: rc 0 on the app the ordinary signature leaves, untouched; rc 1, naming the path, for an app or a helper
-#      without the hardened runtime, a right too many or too few on the app, a right on a helper; rc 2 without an app.
+#      without the hardened runtime, a right too many or too few on the app, a right on a helper, an executable that is not code; rc 2 without an app.
 # Usage: scripts/treelab/test-sign-engine.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -201,6 +201,7 @@ cat > "$WORK/stub-build.sh" <<'STUB'
 set -euo pipefail
 while [[ $# -gt 0 ]]; do case "$1" in --output) out="$2"; shift 2 ;; *) shift ;; esac; done
 echo "build $out" >> "$STUB_LOG"
+echo "mode $(stat -f %Lp "$(dirname "$out")")" >> "$STUB_LOG"
 [[ "${FAKE_BUILD_RC:-0}" == 0 ]] || exit 1
 mkdir -p "$out"; ditto "$FAKE_APP" "$out/Treelab.app"
 STUB
@@ -272,6 +273,10 @@ SRC_SUM="$(shasum -a 256 "$DEST/$BASE.zip" "$DEST/$BASE.txt" "$DEST/$BASE.zip.sh
 rc=0; "${DEPOSIT[@]}" - --notary-profile test-profile --dest "$DEST" > "$WORK/c.out" 2> "$WORK/c.err" || rc=$?
 check "C1 deposit rc 0 (got $rc: $(tail -1 "$WORK/c.err"))" test "$rc" -eq 0
 check "C1 built by this run, once" test "$(builds)" -eq 1
+built="$(sed -n 's/^build //p' "$STUB_LOG" | head -1)"
+check "C1 ...in a folder of its own, outside the checkout and closed to other accounts" \
+  test -n "$built" -a "${built#"$REPO"/}" == "$built" -a "$(sed -n 's/^mode //p' "$STUB_LOG" | head -1)" == 700
+check "C1 ...removed after" test ! -e "$built"
 OUT="$DEST/$BASE-developer-id"
 for f in "$OUT.zip" "$OUT.zip.sha256" "$OUT.txt" "$OUT.notary.json"; do
   check "C2 deposited ${f##*/}" test -f "$f"
@@ -518,6 +523,7 @@ no_runtime_helper() { resign "$APP/Contents/Resources/bin/helper"; seal; }
 more_app() { rights "$WORK/h.plist" "$ADHOC_LIST" com.apple.security.automation.apple-events; resign "$APP" --options runtime --entitlements "$WORK/h.plist"; }
 fewer_app() { resign "$APP" --options runtime --entitlements "$TEAM_LIST"; }
 more_helper() { rights "$WORK/h.plist" "" com.apple.security.cs.allow-jit; resign "$APP/Contents/Resources/bin/helper" --options runtime --entitlements "$WORK/h.plist"; seal; }
+script_app() { printf '#!/bin/sh\nexit 0\n' > "$APP/Contents/MacOS/Treelab"; seal; }
 left_by_xcode() { rm -rf "$APP"; ditto "$FAKE" "$APP"; }
 h_bad "H2 the app without the hardened runtime" "Contents/MacOS/Treelab: hardened runtime" no_runtime_app
 h_bad "H3 a helper without the hardened runtime" "Contents/Resources/bin/helper: hardened runtime" no_runtime_helper
@@ -525,6 +531,7 @@ h_bad "H4 a right too many on the app" "com.apple.security.automation.apple-even
 h_bad "H5 a right too few on the app" "com.apple.security.cs.disable-library-validation" fewer_app
 h_bad "H6 a right on a helper" "Contents/Resources/bin/helper: entitlements" more_helper
 h_bad "H7 the app as Xcode leaves it" "hardened runtime" left_by_xcode
+h_bad "H9 an app whose executable is a script" "Contents/MacOS/Treelab" script_app
 rc=0; "$SCRIPT" --check "$WORK/none.app" > /dev/null 2>&1 || rc=$?
 check "H8 no app: rc 2 (got $rc)" test "$rc" -eq 2
 
