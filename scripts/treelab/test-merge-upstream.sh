@@ -4,7 +4,13 @@
 #      alone, the rest of the upstream change lands, the merge is committed;
 #   B. a conflict outside the removed folders stops the script (rc != 0), merge left in place,
 #      the removed folder already resolved;
-#   C. a dirty tree is refused before any merge.
+#   C. a dirty tree is refused before any merge;
+#   D. a BUSL folder upstream adds stops the script;
+#   E. a merge that changes what the build runs or signs with (scripts, Xcode project, entitlements, package pins,
+#      submodules…) is not committed until the fingerprint of what was reviewed is given back;
+#   F. ...also after a conflict solved by hand;
+#   G. build-chain.py --check names an upstream merge committed without it, wherever the review note is missing,
+#      changed since, or written by upstream, and leaves every other merge alone.
 # Usage: scripts/treelab/test-merge-upstream.sh   (exit 0 = all pass)
 set -euo pipefail
 
@@ -125,6 +131,143 @@ expect "D: MERGE=busl-unknown" grep -qx 'MERGE=busl-unknown' <<< "$out"
 expect "D: folder listed in LICENSE named" grep -qx 'BUSL_UNKNOWN=workers/foo' <<< "$out"
 expect "D: folder with a BUSL LICENSE file named" grep -qx 'BUSL_UNKNOWN=tools/bar' <<< "$out"
 expect "D: merge left in place, nothing committed" test -e "$(git rev-parse --git-path MERGE_HEAD)"
+cd "$WORK"
+
+# E. upstream changes one file of each kind the build runs or signs with, and an ordinary one.
+BUILD_CHAIN="${BUILD_CHAIN_SCRIPT:-$(dirname "$SCRIPT")/build-chain.py}"
+value() { sed -n "s/^$1=//p" <<< "$out"; }
+merging() { test -e "$(git rev-parse --git-path MERGE_HEAD)"; }
+chain_change() { # chain_change <upstream checkout>
+  mkdir -p "$1/scripts" "$1/tui/scripts/ci" "$1/app.xcodeproj/xcshareddata" "$1/Pkg" "$1/native/.cargo"
+  echo run > "$1/scripts/build.sh"
+  echo run > "$1/tui/scripts/ci/job.py"
+  printf 'run\n' > "$1/scripts/odd \"name\".sh"
+  echo project > "$1/app.xcodeproj/project.pbxproj"
+  echo scheme > "$1/app.xcodeproj/xcshareddata/app.xcscheme"
+  echo rights > "$1/app.entitlements"
+  echo pins > "$1/Pkg/Package.resolved"
+  echo manifest > "$1/Pkg/Package.swift"
+  echo build > "$1/native/build.rs"
+  echo config > "$1/native/.cargo/config.toml"
+  echo settings > "$1/App.xcconfig"
+  mkdir -p "$1/cased/.Cargo" "$1/linked"
+  echo build > "$1/cased/Build.rs"
+  echo config > "$1/cased/.Cargo/config.toml"
+  ln -s ../tui "$1/linked/.cargo"
+  printf '[submodule "lib"]\n\tpath = lib\n\turl = https://example.invalid/lib\n' > "$1/.gitmodules"
+  git -C "$1" update-index --add --cacheinfo "160000,$(git -C "$1" rev-parse HEAD),lib"
+  printf 'line 1\nline 2 upstream\nline 3\n' > "$1/Sources/App.swift"
+  git -C "$1" add -A -- ':!lib'
+  git -C "$1" commit -q -m "upstream build change"
+}
+CHAIN_PATHS=(scripts/build.sh tui/scripts/ci/job.py 'scripts/odd "name".sh' app.xcodeproj/project.pbxproj
+  app.xcodeproj/xcshareddata/app.xcscheme app.entitlements Pkg/Package.resolved Pkg/Package.swift native/build.rs
+  native/.cargo/config.toml App.xcconfig .gitmodules lib cased/Build.rs cased/.Cargo/config.toml linked/.cargo)
+new_pair e
+chain_change "$WORK/e-upstream"
+cd "$WORK/e-fork"
+git fetch -q upstream
+fork_head="$(git rev-parse HEAD)"
+rc=0; out="$("$SCRIPT" upstream/main 2>/dev/null)" || rc=$?
+expect "E: rc 1 (got $rc)" test "$rc" -eq 1
+expect "E: MERGE=review" grep -qx 'MERGE=review' <<< "$out"
+for path in "${CHAIN_PATHS[@]}"; do expect "E: CHAIN=$path" grep -qxF "CHAIN=$path" <<< "$out"; done
+expect "E: the ordinary file is not listed" test -z "$(grep -F 'Sources/App.swift' <<< "$out" || true)"
+expect "E: CHAIN_FILES=${#CHAIN_PATHS[@]}" grep -qx "CHAIN_FILES=${#CHAIN_PATHS[@]}" <<< "$out"
+digest="$(value CHAIN_DIGEST)"
+expect "E: a fingerprint of 64 characters" test "${#digest}" -eq 64
+expect "E: nothing committed" test "$(git rev-parse HEAD)" = "$fork_head"
+expect "E: merge left in place" merging
+for args in "--continue" "--continue --reviewed $(printf '%064d' 0)" "--continue --reviewed"; do
+  rc=0
+  # shellcheck disable=SC2086 # one option per word
+  "$SCRIPT" $args >/dev/null 2>&1 || rc=$?
+  expect "E: '$args' refused (got $rc)" test "$rc" -ne 0 -a "$(git rev-parse HEAD)" = "$fork_head"
+done
+echo later > scripts/build.sh
+rc=0; "$SCRIPT" --continue --reviewed "$digest" >/dev/null 2>&1 || rc=$?
+expect "E: a file changed and not staged is refused (got $rc)" test "$rc" -ne 0 -a "$(git rev-parse HEAD)" = "$fork_head"
+git add scripts/build.sh
+rc=0; "$SCRIPT" --continue --reviewed "$digest" >/dev/null 2>&1 || rc=$?
+expect "E: a file changed since the review is refused (got $rc)" test "$rc" -ne 0 -a "$(git rev-parse HEAD)" = "$fork_head"
+echo run > scripts/build.sh && git add scripts/build.sh
+rc=0; out="$("$SCRIPT" --continue --reviewed "$digest" 2>/dev/null)" || rc=$?
+expect "E: with the reviewed fingerprint, committed (got $rc)" test "$rc" -eq 0
+expect "E: MERGE=committed" grep -qx 'MERGE=committed' <<< "$out"
+expect "E: two parents" test "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3
+expect "E: the review is written in the commit" test "$(git log -1 --format='%(trailers:key=Build-chain-reviewed,valueonly)')" = "$digest"
+rc=0; "$SCRIPT" --continue >/dev/null 2>&1 || rc=$?
+expect "E: --continue without a merge is refused (got $rc)" test "$rc" -eq 2
+rc=0; "$SCRIPT" --no-commit upstream/main >/dev/null 2>&1 || rc=$?
+expect "E: up to date afterwards (got $rc)" test "$rc" -eq 0
+cd "$WORK"
+
+# F. a conflict, solved by hand, in a merge that also changes a script.
+new_pair f
+(cd "$WORK/f-fork" && printf 'line 1\nline 2 fork\nline 3\n' > Sources/App.swift && git commit -q -am "fork change")
+chain_change "$WORK/f-upstream"
+cd "$WORK/f-fork"
+git fetch -q upstream
+fork_head="$(git rev-parse HEAD)"
+rc=0; out="$("$SCRIPT" upstream/main 2>/dev/null)" || rc=$?
+expect "F: the conflict comes first" grep -qx 'MERGE=conflict' <<< "$out"
+rc=0; out="$("$SCRIPT" --continue 2>/dev/null)" || rc=$?
+expect "F: --continue, conflict still there (got $rc)" test "$rc" -eq 1 -a "$(git rev-parse HEAD)" = "$fork_head"
+printf 'line 1\nline 2 both\nline 3\n' > Sources/App.swift && git add Sources/App.swift
+rc=0; out="$("$SCRIPT" --continue 2>/dev/null)" || rc=$?
+expect "F: solved, the review is asked (got $rc)" test "$rc" -eq 1
+expect "F: MERGE=review" grep -qx 'MERGE=review' <<< "$out"
+rc=0; "$SCRIPT" --continue --reviewed "$(value CHAIN_DIGEST)" >/dev/null 2>&1 || rc=$?
+expect "F: reviewed, committed (got $rc)" test "$rc" -eq 0 -a "$(git rev-parse HEAD)" != "$fork_head"
+cd "$WORK"
+
+# G. the guard, on a fork whose first own commit and starting point are known.
+new_pair g
+chain_change "$WORK/g-upstream"
+cd "$WORK/g-fork"
+git fetch -q upstream
+fork="$(git rev-parse HEAD)"
+guard() { rc=0; out="$(python3 -I "$BUILD_CHAIN" --check --fork "$fork" --since "$fork" 2>&1)" || rc=$?; }
+guard; expect "G: no merge yet, rc 0 (got $rc)" test "$rc" -eq 0
+git merge -q --no-ff --no-commit upstream/main >/dev/null 2>&1 || true
+expect "G: a merge in progress" merging
+guard; expect "G: ...not committed yet, rc 1 (got $rc)" test "$rc" -eq 1
+git merge --abort
+git switch -q -c ours && mkdir -p scripts && echo ours > scripts/ours.sh && git add -A && git commit -q -m "ours" && git switch -q main
+git merge -q --no-ff --no-commit ours >/dev/null 2>&1 || true
+guard; expect "G: a merge of our own in progress, rc 0 (got $rc)" test "$rc" -eq 0
+git merge --abort
+git merge -q --no-ff -m "by hand" upstream/main >/dev/null 2>&1 || { git rm -r -q -f --ignore-unmatch web cmux-tui/relays; git commit -q --no-edit; }
+guard
+expect "G: merged by hand, rc 1 (got $rc)" test "$rc" -eq 1
+expect "G: ...the merge is named" grep -qF "$(git rev-parse HEAD)" <<< "$out"
+digest="$(sed -n 's/.*CHAIN_DIGEST=\([0-9a-f]\{64\}\).*/\1/p' <<< "$out" | head -1)"
+git commit -q --allow-empty -m "note" --trailer "Build-chain-reviewed: $(printf '%064d' 0)"
+guard; expect "G: another fingerprint, rc 1 (got $rc)" test "$rc" -eq 1
+git commit -q --allow-empty -m "note" --trailer "Build-chain-reviewed: $digest"
+guard; expect "G: reviewed afterwards, rc 0 (got $rc)" test "$rc" -eq 0
+git switch -q -c lane "$fork" && echo own > own.txt && mkdir -p scripts && echo own > scripts/own.sh && git add -A && git commit -q -m "own script"
+git merge -q --no-ff -m "sync" main >/dev/null 2>&1
+guard; expect "G: our own branches merged, rc 0 (got $rc)" test "$rc" -eq 0
+# Upstream writes the note itself: its commits do not count.
+cd "$WORK/g-upstream" && echo again > scripts/build.sh && git add scripts/build.sh && git commit -q -m "upstream again"
+cd "$WORK/g-fork" && git fetch -q upstream && git merge -q --no-ff -m "by hand" upstream/main >/dev/null 2>&1
+git branch -q nested && git switch -q -c beside HEAD^1 && git commit -q --allow-empty -m "beside"
+git merge -q --no-ff --no-commit nested >/dev/null 2>&1 || true
+guard; expect "G: our own branch in progress, with an upstream merge not reviewed, rc 1 (got $rc)" test "$rc" -eq 1
+git merge --abort && git switch -q lane
+guard
+digest="$(sed -n 's/.*CHAIN_DIGEST=\([0-9a-f]\{64\}\).*/\1/p' <<< "$out" | head -1)"
+git reset -q --keep HEAD^1
+(cd "$WORK/g-upstream" && git commit -q --allow-empty -m "upstream note" --trailer "Build-chain-reviewed: $digest")
+git fetch -q upstream && git merge -q --no-ff -m "by hand" upstream/main >/dev/null 2>&1
+guard; expect "G: a note written by upstream does not count, rc 1 (got $rc)" test "$rc" -eq 1
+git commit -q --amend -m "by hand" --trailer "Build-chain-reviewed: $digest"
+guard; expect "G: the note in the merge itself, rc 0 (got $rc)" test "$rc" -eq 0
+echo more > scripts/build.sh && git add scripts/build.sh && git commit -q --amend --no-edit
+guard; expect "G: the merge changed since, rc 1 (got $rc)" test "$rc" -eq 1
+rc=0; python3 -I "$BUILD_CHAIN" --check --fork "$fork" --since 0000000000000000000000000000000000000000 >/dev/null 2>&1 || rc=$?
+expect "G: a starting point that does not exist is an error, not a pass (got $rc)" test "$rc" -eq 2
 cd "$WORK"
 
 if ((failures > 0)); then

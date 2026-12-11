@@ -58,6 +58,7 @@ cat > "$WORK/stub-build.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 out=""
+echo "options $*" >> "$STUB_LOG"
 while [[ $# -gt 0 ]]; do case "$1" in --output) out="$2"; shift 2 ;; *) shift ;; esac; done
 echo "build $out" >> "$STUB_LOG"
 [[ "${STUB_BUILD_FAIL:-0}" == 1 ]] && { echo "stub build failed" >&2; exit 1; }
@@ -155,6 +156,8 @@ check "A: the plan signs the app with its list and fingerprint" grep -qxF \
 check "A: the sheet says how to apply the plan" grep -q '^# .*sign-engine.sh --apply' "$SHEET"
 check "A: the deposit's verification applied the plan" out_has "^SIGN_PLAN_VERIFIED=$PLAN$"
 check "A: one build into build/treelab-package" grep -qx "build $REPO/build/treelab-package" "$WORK/stub.log"
+check "A: ...with nothing kept from a former build" \
+  grep -qx -- "options --fresh --output $REPO/build/treelab-package" "$WORK/stub.log"
 check "A: identity check run on the built app" grep -qx "check $REPO/build/treelab-package/Treelab.app" "$WORK/stub.log"
 check "A: stdout gives the sheet" out_has "^SHEET=$SHEET$"
 

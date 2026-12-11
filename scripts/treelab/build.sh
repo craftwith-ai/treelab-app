@@ -2,12 +2,17 @@
 # Builds Treelab.app from this checkout: Release, arm64, bundle id sh.treelab.app,
 # inert Sparkle feed, ad hoc signature, its own DerivedData, no global CLI links.
 #
-# Usage: scripts/treelab/build.sh [--output <dir>] [--derived-data <dir>]
+# Usage: scripts/treelab/build.sh [--fresh] [--output <dir>] [--derived-data <dir>]
+#   --fresh         takes nothing kept from a former build: no cache, and empty folders only (a delivery)
 #   --output        where Treelab.app is written (default: build/treelab)
 #   --derived-data  Xcode DerivedData for this build (default: build/treelab/DerivedData)
 #
 # The build runs in a scrubbed environment: no CMUX_* or GHOSTTY_* variable inherited
 # from the terminal (often the user's own cmux) reaches xcodebuild or the build phases.
+# It takes what is pinned and checked: the terminal compiled here from its submodule (ghosttykit.sh), the Swift
+# packages of Package.resolved, the Computer Use helper's pinned commit; nor does it build an upstream merge that
+# changes the build before its review (build-chain.py). Of a former build, an ordinary one keeps the compiled terminal
+# (checked again), the helper's source (checked again) and Xcode's and Cargo's own folders; --fresh keeps nothing.
 # Then it puts the brand on the built copy (texts, icons, terminal themes; scripts/treelab/brand/).
 # Prints "App path: <path>" on success; check it with scripts/treelab/check-identity.sh,
 # scripts/treelab/check-brand.sh and scripts/treelab/check-icons.sh.
@@ -16,22 +21,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUTPUT_DIR="$ROOT/build/treelab"
 DERIVED_DATA=""
+FRESH=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --fresh) FRESH=1; shift ;;
     --output) OUTPUT_DIR="${2:?--output needs a value}"; shift 2 ;;
     --derived-data) DERIVED_DATA="${2:?--derived-data needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
     *) echo "error: unknown option $1" >&2; exit 2 ;;
   esac
 done
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
 DERIVED_DATA="${DERIVED_DATA:-$OUTPUT_DIR/DerivedData}"
+if ((FRESH)); then
+  for dir in "$OUTPUT_DIR" "$DERIVED_DATA"; do
+    [[ -z "$(ls -A "$dir" 2>/dev/null)" ]] || { echo "error: --fresh needs an empty folder: $dir" >&2; exit 2; }
+  done
+fi
 
 APP_NAME="Treelab"
 BUNDLE_ID="sh.treelab.app"
 URL_SCHEME="treelab"
 
 cd "$ROOT"
+
+# Before anything the merge brought runs.
+python3 -I "$ROOT/scripts/treelab/build-chain.py" --check >/dev/null ||
+  { echo "error: an upstream merge changes the build and was not reviewed (scripts/treelab/build-chain.py --check)" >&2; exit 1; }
 
 # Submodules first: the Zig pin below is read from ghostty/build.zig.zon, absent in a fresh clone.
 echo "==> Submodules (ghostty, vendor/bonsplit)"
@@ -43,6 +61,20 @@ RUSTUP_BIN="$(brew --prefix rustup 2>/dev/null || echo /opt/homebrew/opt/rustup)
 # Ghostty pins Zig by major.minor (ghostty/build.zig.zon); Homebrew's plain `zig` is often newer.
 # shellcheck source=scripts/ghostty-zig-version.sh
 source "$ROOT/scripts/ghostty-zig-version.sh"
+if ((FRESH)); then
+  GHOSTTYKIT_CACHE="$OUTPUT_DIR/ghosttykit"
+  rm -rf "$ROOT"/Native/*/target
+else
+  # A folder of its own: the former one (ghosttykit) also held downloaded copies, under the same names.
+  GHOSTTYKIT_CACHE="$HOME/.cache/treelab/ghosttykit-compiled"
+fi
+# Zig's cache is this build's: of the user's, only the packages, whose content Zig checks when it unpacks them.
+ZIG_CACHE="$OUTPUT_DIR/zig-cache"
+rm -rf "$ZIG_CACHE"
+mkdir -p "$ZIG_CACHE/p"
+for package in "$HOME"/.cache/zig/p/*.tar.gz; do
+  if [[ -f "$package" ]]; then cp "$package" "$ZIG_CACHE/p/"; fi
+done
 ZIG_MINOR="$(ghostty_minimum_zig_version "$ROOT" | cut -d. -f1,2)"
 ZIG_BIN="$(brew --prefix "zig@$ZIG_MINOR" 2>/dev/null || true)/bin"
 [[ -x "$ZIG_BIN/zig" ]] || { echo "error: Zig $ZIG_MINOR missing (brew install zig@$ZIG_MINOR)" >&2; exit 1; }
@@ -52,11 +84,14 @@ CLEAN_ENV=(
   TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" TERM="${TERM:-dumb}"
   PATH="$ZIG_BIN:$HOME/.cargo/bin:$RUSTUP_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   CMUX_WIREGUARD_GO_REQUIRE="${CMUX_WIREGUARD_GO_REQUIRE:-0}"
-  CMUX_GHOSTTYKIT_CACHE_DIR="$HOME/.cache/treelab/ghosttykit"
+  CMUX_GHOSTTYKIT_CACHE_DIR="$GHOSTTYKIT_CACHE"
+  CMUX_GHOSTTYKIT_NO_PREBUILT=1
+  ZIG_GLOBAL_CACHE_DIR="$ZIG_CACHE"
   # The ghostty helper bundled in the app keeps Sentry on: a crash of it writes a report under
-  # ~/.local/state/<subdir>, Treelab's folder, never cmux's; its build cache stays Treelab's too.
+  # ~/.local/state/<subdir>, Treelab's folder, never cmux's. It is built, never taken from a cache, which upstream
+  # checks only against a file of that same cache.
   CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="treelab/crash"
-  CMUX_GHOSTTY_HELPER_CACHE_DIR="$HOME/.cache/treelab/ghostty-cli-helper"
+  CMUX_DISABLE_GHOSTTY_HELPER_CACHE=1
   # Upstream's build names the Computer Use helper with it (name, permission prompts); the
   # helper's folder keeps upstream's name, the runtime looks it up by that path.
   CMUX_CUA_HELPER_DISPLAY_NAME="$APP_NAME Computer Use"
@@ -90,17 +125,32 @@ CUA_REPO="$(sed -n 's/^CMUX_CUA_REPO_URL="${CMUX_CUA_REPO_URL:-\(.*\)}"$/\1/p' s
 [[ -n "$CUA_PIN" && -n "$CUA_REPO" ]] || { echo "error: cmux-cua pin unreadable in scripts/build-cmux-cua.sh" >&2; exit 1; }
 CUA_MIRROR="$HOME/.cache/treelab/cmux-cua.git"
 CUA_SRC="$OUTPUT_DIR/cmux-cua-src"
-[[ -d "$CUA_MIRROR" ]] || run git clone --quiet --bare "$CUA_REPO" "$CUA_MIRROR"
-run git -C "$CUA_MIRROR" cat-file -e "$CUA_PIN^{commit}" 2>/dev/null || run git -C "$CUA_MIRROR" fetch --quiet origin "$CUA_PIN"
-run git -C "$CUA_MIRROR" update-ref refs/treelab/pinned "$CUA_PIN"
-rm -rf "$CUA_SRC"
-run git clone --quiet --shared --no-checkout "$CUA_MIRROR" "$CUA_SRC"
-run git -C "$CUA_SRC" checkout --quiet --detach "$CUA_PIN"
+# The pinned commit of <source>: git names what it receives by its content, so the pin vouches for every file.
+cua_checkout() { # cua_checkout <source>
+  rm -rf "$CUA_SRC"
+  run git init --quiet "$CUA_SRC" &&
+    run git -C "$CUA_SRC" fetch --quiet --depth 1 "$1" "$CUA_PIN" &&
+    run git -C "$CUA_SRC" checkout --quiet --detach "$CUA_PIN"
+}
+cua_mirror() {
+  [[ -d "$CUA_MIRROR" ]] || run git clone --quiet --bare "$CUA_REPO" "$CUA_MIRROR" || return 1
+  run git -C "$CUA_MIRROR" cat-file -e "$CUA_PIN^{commit}" 2>/dev/null ||
+    run git -C "$CUA_MIRROR" fetch --quiet origin "$CUA_PIN" || return 1
+  run git -C "$CUA_MIRROR" update-ref refs/treelab/pinned "$CUA_PIN"
+}
+if ((FRESH)); then
+  cua_checkout "$CUA_REPO"
+elif ! { cua_mirror && cua_checkout "file://$CUA_MIRROR"; }; then
+  echo "==> $CUA_MIRROR does not give the pinned commit: taking it from $CUA_REPO"
+  cua_checkout "$CUA_REPO" || { echo "error: cmux-cua $CUA_PIN unavailable" >&2; exit 1; }
+  # Only now that it can be done without: the next build makes it again.
+  rm -rf "$CUA_MIRROR"
+fi
 run git -C "$CUA_SRC" apply "$ROOT/scripts/treelab/cmux-cua-no-telemetry.patch"
 CLEAN_ENV+=(CMUX_CUA_SRC="$CUA_SRC")
 
-echo "==> GhosttyKit (pinned prebuilt, Zig build as fallback)"
-run "$ROOT/scripts/ensure-ghosttykit.sh"
+echo "==> GhosttyKit (compiled here from the pinned submodule)"
+run "$ROOT/scripts/treelab/ghosttykit.sh"
 
 echo "==> xcodebuild Release arm64 -> $DERIVED_DATA"
 run xcodebuild \
@@ -109,6 +159,7 @@ run xcodebuild \
   -configuration Release \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath "$DERIVED_DATA" \
+  -onlyUsePackageVersionsFromResolvedFile \
   ARCHS=arm64 \
   ONLY_ACTIVE_ARCH=YES \
   CODE_SIGN_IDENTITY=- \
