@@ -137,6 +137,8 @@ wired() { # <script> <action>
 }
 wired build.sh close
 wired check-identity.sh check
+# The upstream-named copy Xcode builds first keeps its doors: macOS must forget it.
+if grep -qE '^"\$LSREGISTER" -u "\$BUILT_APP"' "$HERE/build.sh"; then pass "build.sh unregisters Xcode's copy"; else fail "build.sh leaves Xcode's copy registered"; fi
 
 ((failures == 0)) || { echo "FAILED: $failures" >&2; exit 1; }
 echo "PASS: app-doors.py"

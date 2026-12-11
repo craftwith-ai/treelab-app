@@ -125,6 +125,9 @@ mkdir -p "$OUTPUT_DIR"
 APP="$OUTPUT_DIR/$APP_NAME.app"
 rm -rf "$APP"
 ditto "$BUILT_APP" "$APP"
+# Xcode registers its own copy, named after upstream and with every door open, with macOS: take it back.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$LSREGISTER" -u "$BUILT_APP" || true
 PLIST="$APP/Contents/Info.plist"
 pb() { /usr/libexec/PlistBuddy -c "$1" "$PLIST"; }
 set_string() { pb "Set :$1 $2" 2>/dev/null || pb "Add :$1 string $2"; }
