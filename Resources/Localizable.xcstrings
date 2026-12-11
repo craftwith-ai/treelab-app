@@ -539239,6 +539239,131 @@
         }
       }
     },
+    "settings.automation.socketMode.frozenNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم هذا الإصدار هذا الوضع دائمًا: لا تُقبل الأوامر إلا من العمليات التي بدأت في طرفيات cmux، ومن التطبيق الموقّع الذي شغّل cmux. لا يوسّع هذا الوضعَ أيُّ متغير بيئة أو تفضيل أو مفتاح في cmux.json."
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ova verzija uvijek koristi ovaj način: naredbe mogu slati samo procesi pokrenuti u cmux terminalima i potpisana aplikacija koja je pokrenula cmux. Nijedna varijabla okruženja, postavka ni ključ u cmux.json ne proširuje ovaj način."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne version bruger altid denne tilstand: kun processer startet i cmux-terminaler og den signerede app, der startede cmux, kan sende kommandoer. Ingen miljøvariabel, indstilling eller nøgle i cmux.json udvider den."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version verwendet immer diesen Modus: Nur Prozesse, die in cmux-Terminals gestartet wurden, und die signierte App, die cmux gestartet hat, können ihm Befehle senden. Keine Umgebungsvariable, keine Einstellung und kein Schlüssel in cmux.json erweitert ihn."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build always uses this mode: only processes started in cmux terminals, and the signed app that launched cmux, can send it commands. No environment variable, preference or cmux.json key widens it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión usa siempre este modo: solo los procesos iniciados en terminales de cmux, y la app firmada que abrió cmux, pueden enviarle comandos. Ninguna variable de entorno, preferencia ni clave de cmux.json lo amplía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version utilise toujours ce mode : seuls les processus lancés dans les terminaux cmux, et l’app signée qui a lancé cmux, peuvent lui envoyer des commandes. Aucune variable d’environnement, préférence ni clé de cmux.json ne l’élargit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione usa sempre questa modalità: solo i processi avviati nei terminali cmux, e l’app firmata che ha avviato cmux, possono inviargli comandi. Nessuna variabile d’ambiente, preferenza o chiave di cmux.json la amplia."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このビルドは常にこのモードを使います。cmux ターミナルで起動したプロセスと、cmux を起動した署名済みアプリだけがコマンドを送信できます。環境変数、環境設定、cmux.json のキーのいずれでも、このモードは広がりません。"
+          }
+        },
+        "km": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "កំណែនេះតែងតែប្រើរបៀបនេះ៖ មានតែដំណើរការដែលបានចាប់ផ្ដើមក្នុងទែមីណាល់ cmux និងកម្មវិធីដែលបានចុះហត្ថលេខាដែលបានបើក cmux ប៉ុណ្ណោះ ដែលអាចផ្ញើពាក្យបញ្ជាបាន។ គ្មានអថេរបរិស្ថាន ចំណូលចិត្ត ឬកូនសោក្នុង cmux.json ណាមួយពង្រីករបៀបនេះបានទេ។"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 빌드는 항상 이 모드를 사용합니다. cmux 터미널에서 시작된 프로세스와 cmux 앱을 실행한 서명된 앱만 명령을 보낼 수 있습니다. 환경 변수, 환경설정, cmux.json 키 중 어느 것으로도 이 모드를 넓힐 수 없습니다."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne versjonen bruker alltid denne modusen: bare prosesser startet i cmux-terminaler og den signerte appen som startet cmux, kan sende kommandoer. Ingen miljøvariabel, innstilling eller nøkkel i cmux.json utvider den."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta wersja zawsze używa tego trybu: polecenia mogą wysyłać tylko procesy uruchomione w terminalach cmux oraz podpisana aplikacja, która uruchomiła cmux. Żadna zmienna środowiskowa, preferencja ani klucz w cmux.json nie rozszerza tego trybu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão usa sempre este modo: apenas processos iniciados em terminais do cmux, e o app assinado que abriu o cmux, podem enviar comandos a ele. Nenhuma variável de ambiente, preferência ou chave do cmux.json o amplia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта сборка всегда использует этот режим: отправлять команды могут только процессы, запущенные в терминалах cmux, и подписанное приложение, которое запустило cmux. Никакая переменная окружения, настройка или ключ в cmux.json не расширяет этот режим."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รุ่นนี้ใช้โหมดนี้เสมอ: เฉพาะกระบวนการที่เริ่มในเทอร์มินัล cmux และแอปที่ลงชื่อแล้วซึ่งเปิด cmux เท่านั้นที่ส่งคำสั่งได้ ไม่มีตัวแปรสภาพแวดล้อม การตั้งค่า หรือคีย์ใน cmux.json ใดที่ขยายโหมดนี้ได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sürüm her zaman bu modu kullanır: yalnızca cmux terminallerinde başlatılan işlemler ve cmux uygulamasını başlatan imzalı uygulama komut gönderebilir. Hiçbir ortam değişkeni, tercih veya cmux.json anahtarı bu modu genişletmez."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ця збірка завжди використовує цей режим: надсилати команди можуть лише процеси, запущені в терміналах cmux, і підписаний застосунок, який запустив cmux. Жодна змінна середовища, налаштування чи ключ у cmux.json не розширює цей режим."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本始终使用此模式：只有在 cmux 终端中启动的进程，以及启动 cmux 的已签名应用，才能向其发送命令。任何环境变量、偏好设置或 cmux.json 键都无法放宽此模式。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本一律使用此模式：只有在 cmux 終端機中啟動的程序，以及啟動 cmux 的已簽署 App，才能向其傳送指令。任何環境變數、偏好設定或 cmux.json 鍵都無法放寬此模式。"
+          }
+        }
+      }
+    },
     "settings.automation.socketMode.managed": {
       "extractionState": "manual",
       "localizations": {

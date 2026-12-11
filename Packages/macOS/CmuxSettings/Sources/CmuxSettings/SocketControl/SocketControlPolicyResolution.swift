@@ -11,18 +11,23 @@ public struct SocketControlPolicyResolution: Equatable, Sendable {
     /// of the wrong type or an unsupported/broader string, and `nil` when the
     /// socket mode is unmanaged.
     public let forcedValueStatus: String?
+    /// Whether this build keeps the socket in `cmuxOnly` whatever the environment, the user's
+    /// setting or `cmux.json` asks (Treelab); a configuration profile still owns `mode`.
+    public let freezesMode: Bool
 
     /// Creates a resolved policy snapshot.
     public init(
         mode: SocketControlMode,
         configuredMode: SocketControlMode,
         source: SocketControlPolicySource,
-        forcedValueStatus: String? = nil
+        forcedValueStatus: String? = nil,
+        freezesMode: Bool = false
     ) {
         self.mode = mode
         self.configuredMode = configuredMode
         self.source = source
         self.forcedValueStatus = forcedValueStatus
+        self.freezesMode = freezesMode
     }
 
     /// Whether a configuration profile owns the effective mode.

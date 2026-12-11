@@ -8,6 +8,8 @@
 #
 #   start   launch the engine hidden in cmuxOnly (open -g -j --env CMUX_SOCKET_MODE=cmuxOnly … --hidden), as the
 #           private app does (engine contract v1); refuses if a Treelab (sh.treelab.app) already runs. Records its pid.
+#           With --widen, the launch asks for full open access instead (CMUX_SOCKET_MODE=allowAll, CMUX_SOCKET_ENABLE=1,
+#           -socketControlMode allowAll), which Treelab ignores: check then proves the socket stayed in cmuxOnly.
 #   check   against the running engine: the CLI of an ordinary shell is refused (the engine's "Access denied" message,
 #           in any of its languages); the stand-in app meets the team's requirement (codesign --verify -R) and
 #           gets ping -> PONG and rpc engine.status rc 0; stand-in -> bash (lab's role) -> CLI -> PONG; the ad hoc
@@ -17,9 +19,9 @@
 #   stop    rpc engine.stop sent by the stand-in app: rc 0, the process gone within 10 s.
 #   red     against an engine built without the rule (--app of a base build): start, then the stand-in app is
 #           refused like an ordinary shell, then the engine this phase started is terminated (nothing admits a stop).
-#   all     start, check, stop.
+#   all     start, check, stop (--widen applies to its start).
 #
-# Usage: scripts/treelab/app-access-check.sh [--app path/to/Treelab.app] <phase>
+# Usage: scripts/treelab/app-access-check.sh [--app path/to/Treelab.app] [--widen] <phase>
 # Never aims at the user's cmux (com.cmuxterm.app) nor at another app id: the bundle must be sh.treelab.app.
 # Exits 0 when every check of the phase holds, 1 at the first failed check, 2 on bad usage or when the keychain holds
 # no Apple Development identity of team G7Z5T23RVC (probe/team-standin.sh says so; nothing is run).
@@ -34,16 +36,20 @@ DURABLE_REQUIREMENT='anchor apple generic and identifier "dev.treelab.app" and c
 STATE_DIR="$(perl -e 'print((getpwuid($<))[7])')/.local/state/treelab"
 WORK="${TMPDIR:-/tmp}/treelab-app-access-check"
 PHASE=""
+WIDEN=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --app) APP="${2:?--app needs a value}"; shift 2 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --widen) WIDEN=1; shift ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     start|check|stop|red|all) PHASE="$1"; shift ;;
     *) echo "error: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 [[ -n "$PHASE" ]] || { echo "error: name a phase (see --help)" >&2; exit 2; }
+[[ "$WIDEN" == 0 || "$PHASE" == start || "$PHASE" == all ]] \
+  || { echo "error: --widen goes with start or all only" >&2; exit 2; }
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
@@ -189,14 +195,18 @@ phase_start() {
   not_running || fail "a Treelab ($BUNDLE_ID) already runs: quit it first ($(presence))"
   rm -f "$WORK/pid"
   local before; before="$(stat -f %m "$STATE_DIR/last-socket-path" 2>/dev/null || echo 0)"
-  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
-    open -g -j --env CMUX_SOCKET_MODE=cmuxOnly "$APP" --args --hidden
+  local launch=(--env CMUX_SOCKET_MODE=cmuxOnly "$APP" --args --hidden) asked="cmuxOnly"
+  if [[ "$WIDEN" == 1 ]]; then
+    launch=(--env CMUX_SOCKET_MODE=allowAll --env CMUX_SOCKET_ENABLE=1 "$APP" --args --hidden -socketControlMode allowAll)
+    asked="allowAll (CMUX_SOCKET_MODE, CMUX_SOCKET_ENABLE=1, -socketControlMode)"
+  fi
+  env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin:/usr/sbin:/sbin" open -g -j "${launch[@]}"
   wait_for 30 socket_path_newer_than "$before" || fail "Treelab did not write a new socket path within 30 s"
   SOCKET="$(socket_path)" || exit 1
   wait_for 30 socket_answers || fail "Treelab does not answer on $SOCKET within 30 s"
   local pid; pid="$(only_engine_at_app)" || fail "expected a single $BUNDLE_ID, run from $APP ($(presence))"
   echo "$pid" >"$WORK/pid"
-  ok "engine launched hidden in cmuxOnly by open (pid $pid, socket $SOCKET)"
+  ok "engine launched hidden by open, asked for $asked (pid $pid, socket $SOCKET)"
 }
 
 phase_check() {
