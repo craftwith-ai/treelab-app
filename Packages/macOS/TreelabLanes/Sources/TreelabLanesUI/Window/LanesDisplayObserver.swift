@@ -92,14 +92,15 @@ public final class LanesDisplayObserver {
         })
     }
 
-    /// One `Void` per notification: the `Notification` itself, not Sendable, never leaves this nonisolated task.
+    /// One `Void` per notification, the `Notification` itself left behind. Subscribed before this returns, so a change
+    /// right after `start()` is heard; `notifications(named:)` in a task of its own subscribes only once that task runs.
     private nonisolated static func signals(_ center: NotificationCenter, _ name: Notification.Name) -> AsyncStream<Void> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-            let task = Task.detached {
-                for await _ in center.notifications(named: name) { continuation.yield() }
-                continuation.finish()
+            // Only ever handed back to the center, whose methods may be called from any thread.
+            nonisolated(unsafe) let token = center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                continuation.yield()
             }
-            continuation.onTermination = { _ in task.cancel() }
+            continuation.onTermination = { _ in center.removeObserver(token) }
         }
     }
 
