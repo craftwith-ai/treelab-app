@@ -24,7 +24,7 @@
 # that lets an over, invalid or refused case pass as green turns this red (it runs a fake idle-cpu.sh, never Treelab).
 #
 # The entitlement and network-host guards and their tests (lane audit-moteur), so a merge that changes
-# the macOS entitlements Treelab signs with, or names a new host in the shipped code, turns this red
+# the macOS entitlements Treelab signs with or the way it signs, or names a new host in the shipped code, turns this red
 # until check-entitlements.allow or check-hosts.allow says so.
 #
 # The engine speed measure's offline test (lane audit-moteur), so a change to engine-perf.py or its probe that
@@ -62,6 +62,7 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-idle-budget.sh"
   "python3 scripts/treelab/check-entitlements.py"
   "python3 scripts/treelab/test-check-entitlements.py"
+  "bash scripts/treelab/test-sign-engine.sh"
   "python3 scripts/treelab/check-hosts.py"
   "python3 scripts/treelab/test-check-hosts.py"
   "python3 scripts/treelab/test-engine-perf.py"

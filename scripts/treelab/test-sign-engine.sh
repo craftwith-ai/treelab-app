@@ -150,6 +150,7 @@ check "A12 the app's main executable keeps its bundle id" \
 
 check "A13 the team's rights: JIT, microphone, camera, location, nothing else" test "$(file_keys "$TEAM_LIST")" == \
   "com.apple.security.cs.allow-jit com.apple.security.device.audio-input com.apple.security.device.camera com.apple.security.personal-information.location"
+# shellcheck disable=SC2046  # one key per word
 check "A13 ...the ad hoc ones add library validation off, nothing else" test "$APP_KEYS" == \
   "$(printf '%s\n' $(file_keys "$TEAM_LIST") com.apple.security.cs.disable-library-validation | LC_ALL=C sort | paste -sd ' ' -)"
 rc=0; "$APP/Contents/MacOS/Treelab" > /dev/null 2>&1 || rc=$?

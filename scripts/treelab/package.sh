@@ -7,8 +7,8 @@
 #     Clean commit only (no changed or untracked file). Builds from scratch with scripts/treelab/build.sh
 #     into build/treelab-package/ (emptied first), checks the app with check-identity.sh, then deposits
 #     in <dir> (default ~/LAB/echanges/moteur): <Name>-<version>-<build>-<commit12>.zip (ditto),
-#     <…>.zip.sha256 (shasum format), the app's signing plan <…>.sign.tsv and the entitlement lists it names
-#     (<…>.entitlements-app.plist, <…>.entitlements-runtime.plist), all from sign-engine.sh --plan, then its
+#     <…>.zip.sha256 (shasum format), the app's signing plan <…>.sign.tsv and the entitlement list it names
+#     (<…>.entitlements-app.plist), both from sign-engine.sh --plan, then its
 #     sheet <…>.txt last (KEY=value: commit, version, path, sha256, SIGN_PLAN, SIGN_PLAN_SHA256…), and verifies
 #     the deposit. Never overwrites: a commit already deposited is refused before building.
 #   scripts/treelab/package.sh --verify [<sheet>…] [--dest <dir>]
@@ -337,7 +337,7 @@ package_mode() {
     echo "# Moteur $name : archive ditto du commit $short et son empreinte."
     echo "# Vérifier : scripts/treelab/package.sh --verify <cette fiche> ; sans le script, depuis ce dossier :"
     echo "#   shasum -a 256 -c $base.zip.sha256"
-    echo "# Signer : scripts/treelab/sign-engine.sh --apply $base.sign.tsv <app dépaquetée> <identité> (plan et listes à côté)."
+    echo "# Essayer son plan de signature, ad hoc : scripts/treelab/sign-engine.sh --apply $base.sign.tsv <app dépaquetée> - (liste à côté)."
     echo "ARCHIVE=$base.zip"
     echo "ARCHIVE_PATH=$zip"
     echo "SHA256=$sha"

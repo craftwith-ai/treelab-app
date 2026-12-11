@@ -87,13 +87,12 @@ chmod +x "$WORK/stub-build.sh" "$WORK/stub-check.sh" "$WORK/stub-signer.sh"
 REPO="$WORK/repo"
 mkdir -p "$REPO/scripts/treelab"
 if [[ -f "$SCRIPT" ]]; then cp "$SCRIPT" "$REPO/scripts/treelab/package.sh"; fi
-# The signer the deposit asks for its plan, with the entitlement files it copies next to the plan.
-cp "$HERE/sign-engine.sh" "$HERE/treelab.entitlements" "$REPO/scripts/treelab/"
-cp "$HERE/../../cmux-helper.entitlements" "$REPO/"
+# The signer the deposit asks for its plan, with the entitlement file it copies next to the plan.
+cp "$HERE/sign-engine.sh" "$HERE/treelab.entitlements" "$HERE/treelab-adhoc.entitlements" "$REPO/scripts/treelab/"
 printf 'build/\n' > "$REPO/.gitignore"
 printf 'engine\n' > "$REPO/README"
 git -C "$REPO" init -q
-git -C "$REPO" add .gitignore README scripts cmux-helper.entitlements
+git -C "$REPO" add .gitignore README scripts
 git -C "$REPO" -c user.name=test -c user.email=test@example.invalid commit -q -m init
 HEAD_SHA="$(git -C "$REPO" rev-parse HEAD)"
 SHORT="${HEAD_SHA:0:12}"
@@ -147,7 +146,7 @@ APP_LIST="$DEST/$BASE.entitlements-app.plist"
 check "A: signing plan $BASE.sign.tsv deposited" test -f "$PLAN"
 check "A: its app list deposited, treelab.entitlements byte for byte" \
   cmp -s "$REPO/scripts/treelab/treelab.entitlements" "$APP_LIST"
-check "A: no runtime list (this app has no helper)" test ! -e "$DEST/$BASE.entitlements-runtime.plist"
+check "A: ...and no other list" test "$(find "$DEST" -name "$BASE.entitlements-*" | wc -l | tr -d ' ')" -eq 1
 check "A: sheet SIGN_PLAN = the plan's plain name" test "$(value SIGN_PLAN "$SHEET" 2>/dev/null)" = "$BASE.sign.tsv"
 check "A: sheet SIGN_PLAN_SHA256 = shasum of the plan" \
   test "$(value SIGN_PLAN_SHA256 "$SHEET" 2>/dev/null)" = "$(shasum -a 256 "$PLAN" 2>/dev/null | cut -c1-64)"
@@ -178,7 +177,7 @@ run_pkg --dest "$DEST"
 check "C: same commit already deposited refused rc 2 (got $RC)" test "$RC" -eq 2
 check "C: ...without building" test "$(builds)" = "$before"
 check "C: ...and says it is already there" err_has "already"
-for f in "$BASE.sign.tsv" "$BASE.entitlements-runtime.plist"; do
+for f in "$BASE.sign.tsv" "$BASE.entitlements-app.plist"; do
   mkdir -p "$WORK/dest-$f"; printf 'other\n' > "$WORK/dest-$f/$f"
   run_pkg --dest "$WORK/dest-$f"
   check "C: $f already there refused rc 2 (got $RC)" test "$RC" -eq 2
