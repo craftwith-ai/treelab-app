@@ -239,6 +239,30 @@ import Testing
             == CmuxStateDirectory.url(homeDirectory: accountHome).path + "/cmux-501.sock")
     }
 
+    // MARK: - Doors open to macOS
+
+    /// Treelab's terminal is reached from Treelab only: no link, file, Services menu nor script
+    /// opens it. cmux keeps upstream's doors.
+    @Test func treelabOpensNoDoorToOtherAppsAndCmuxKeepsThem() {
+        #expect(!AppBranding.treelab.opensToOtherApps)
+        #expect(AppBranding.cmux.opensToOtherApps)
+    }
+
+    /// `cmux <folder>` hands its folder to the running app through `open -a`: folders stay
+    /// accepted, everything else another program sends is ignored.
+    @Test func treelabAcceptsOnlyFoldersFromAnotherProgram() throws {
+        let folder = URL(fileURLWithPath: "/Users/test-user/project", isDirectory: true)
+        let sent = [
+            try #require(URL(string: "https://example.com")),
+            try #require(URL(string: "ssh://host")),
+            try #require(URL(string: "treelab://workspace/1")),
+            URL(fileURLWithPath: "/Users/test-user/run.command", isDirectory: false),
+            folder,
+        ]
+        #expect(AppBranding.treelab.urlsAccepted(fromOtherApps: sent, isDirectory: \.hasDirectoryPath) == [folder])
+        #expect(AppBranding.cmux.urlsAccepted(fromOtherApps: sent, isDirectory: \.hasDirectoryPath) == sent)
+    }
+
     // MARK: - Keychain names
 
     @Test func treelabNamesItsKeychainSecretsAfterItsOwnIdentifier() {

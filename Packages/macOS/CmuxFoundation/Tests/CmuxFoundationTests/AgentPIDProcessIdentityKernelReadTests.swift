@@ -169,6 +169,104 @@ struct AgentPIDProcessIdentityKernelReadTests {
         #expect(!AgentPIDProcessIdentity.hasExitedWithoutReaping(pid: Int32.max))
     }
 
+    // Presence checks ask, for every PID recorded by a session hook, whether nothing runs
+    // under it any more; most are long gone (lot-02 panneau-sobre).
+    @Test func vanishedPIDIsGoneWithoutWalkingTheProcessTable() {
+        var walks: [pid_t] = []
+        let live = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: false
+        )
+        let gone = AgentPIDProcessIdentity.hasExitedOrVanished(
+            pid: 4_242,
+            directRead: { _ in .absent },
+            processTable: { pid in
+                walks.append(pid)
+                return live
+            }
+        )
+        #expect(gone)
+        #expect(walks.isEmpty)
+    }
+
+    @Test func refusedPIDIsJudgedByOneTableRead() {
+        var walks: [pid_t] = []
+        func gone(_ entry: AgentPIDProcessIdentity.KernelRecord?) -> Bool {
+            AgentPIDProcessIdentity.hasExitedOrVanished(
+                pid: 7,
+                directRead: { _ in .refused },
+                processTable: { pid in
+                    walks.append(pid)
+                    return entry
+                }
+            )
+        }
+        let zombie = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: true
+        )
+        let live = AgentPIDProcessIdentity.KernelRecord(
+            startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: false
+        )
+        #expect(gone(zombie))
+        #expect(!gone(live))
+        // The table no longer lists it: left to the caller's probe, as before.
+        #expect(!gone(nil))
+        #expect(walks == [7, 7, 7])
+    }
+
+    @Test func ownProcessIsJudgedByItsDirectRecord() {
+        var walks = 0
+        func gone(_ record: AgentPIDProcessIdentity.KernelRecord) -> Bool {
+            AgentPIDProcessIdentity.hasExitedOrVanished(
+                pid: 9,
+                directRead: { _ in .record(record) },
+                processTable: { _ in
+                    walks += 1
+                    return nil
+                }
+            )
+        }
+        #expect(!gone(.init(startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: false)))
+        #expect(gone(.init(startSeconds: 1, startMicroseconds: 2, parentPID: 1, hasExited: true)))
+        #expect(walks == 0)
+    }
+
+    @Test func invalidPIDIsNeverJudgedGone() {
+        var reads = 0
+        for pid: pid_t in [0, -1] {
+            let gone = AgentPIDProcessIdentity.hasExitedOrVanished(
+                pid: pid,
+                directRead: { _ in
+                    reads += 1
+                    return .absent
+                },
+                processTable: { _ in
+                    reads += 1
+                    return nil
+                }
+            )
+            #expect(!gone)
+        }
+        #expect(reads == 0)
+    }
+
+    @Test func kernelAnswersMatchTheRule() throws {
+        #expect(!AgentPIDProcessIdentity.hasExitedOrVanished(pid: getpid()))
+        if geteuid() != 0 {
+            // launchd, another user's process: read from the table, running.
+            #expect(!AgentPIDProcessIdentity.hasExitedOrVanished(pid: 1))
+        }
+        let sleeper = try spawnSleep()
+        #expect(!AgentPIDProcessIdentity.hasExitedOrVanished(pid: sleeper))
+        kill(sleeper, SIGKILL)
+        var info = siginfo_t()
+        #expect(waitid(P_PID, id_t(sleeper), &info, WEXITED | WNOWAIT) == 0)
+        // Exited, not reaped: a zombie.
+        #expect(AgentPIDProcessIdentity.hasExitedOrVanished(pid: sleeper))
+        _ = waitpid(sleeper, nil, 0)
+        // Reaped: no process at all.
+        #expect(AgentPIDProcessIdentity.hasExitedOrVanished(pid: sleeper))
+    }
+
     private struct SpawnFailure: Error {
         let code: Int32
     }

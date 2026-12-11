@@ -1,4 +1,5 @@
 public import Foundation
+import os
 
 /// Runs lab as a child process: its exact path, the arguments as a list, no shell, an empty
 /// standard input.
@@ -71,6 +72,9 @@ public struct ProcessLabCommandRunner: LabCommandRunning {
         process.standardError = errors
         let outputFD = output.fileHandleForReading.fileDescriptor
         let errorFD = errors.fileHandleForReading.fileDescriptor
+        // Set before `run()`, so an end that comes at once is never missed; no thread blocks on lab's end.
+        let ended = ProcessEnd()
+        process.terminationHandler = { _ in ended.signal() }
         do {
             try process.run()
         } catch {
@@ -84,7 +88,8 @@ public struct ProcessLabCommandRunner: LabCommandRunning {
             process.terminate()
         }
         let (out, err) = await (outData, errData)
-        process.waitUntilExit()
+        // lab may close its outputs before it ends: its exit code is still awaited.
+        await ended.wait()
         deadline.cancel()
         if process.terminationReason == .uncaughtSignal, process.terminationStatus == SIGTERM {
             throw LanesProblem.labUnavailable("lab \(command.arguments.prefix(2).joined(separator: " ")) did not finish in time")
@@ -106,5 +111,41 @@ public struct ProcessLabCommandRunner: LabCommandRunning {
             }
             return data
         }.value
+    }
+}
+
+/// lab's end: said once by `Process.terminationHandler`, on a Foundation thread, and awaited once by
+/// ``ProcessLabCommandRunner/run(_:)``, whichever comes first.
+private final class ProcessEnd: Sendable {
+    private enum Phase: Sendable {
+        case running
+        case awaited(CheckedContinuation<Void, Never>)
+        case ended
+    }
+
+    // Lock carve-out (cmux-architecture): a synchronous termination handler and the awaiting task race to resume one
+    // continuation exactly once; a short, non-blocking compare-and-set, never domain state.
+    private let phase = OSAllocatedUnfairLock<Phase>(initialState: .running)
+
+    /// lab ended: resumes the awaiting task, or lets the next wait return at once.
+    func signal() {
+        let waiter = phase.withLock { phase -> CheckedContinuation<Void, Never>? in
+            defer { phase = .ended }
+            if case let .awaited(continuation) = phase { return continuation }
+            return nil
+        }
+        waiter?.resume()
+    }
+
+    /// Returns once lab has ended.
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alreadyEnded = phase.withLock { phase -> Bool in
+                if case .ended = phase { return true }
+                phase = .awaited(continuation)
+                return false
+            }
+            if alreadyEnded { continuation.resume() }
+        }
     }
 }

@@ -9217,9 +9217,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         if runtimeOutcome != .openURL,
            let resolvedPoint, let terminalSurface,
            let workspace = terminalSurface.owningWorkspace(),
-           workspace.remoteConfiguration?.transport == .ssh,
-           workspace.terminalLinkIsRemoteTerminal(terminalSurface.id),
-           let panel = workspace.terminalPanel(for: terminalSurface.id),
+           let panel = workspace.remoteFilePreviewClickPanel(for: terminalSurface.id),
            let snapshot = visibleWordPathSnapshot(at: resolvedPoint, panel: panel) {
             let tokens = RemoteTerminalPathResolver().tokens(in: snapshot.line, column: snapshot.column)
             _ = openRemoteFilePreview(tokens: tokens)
@@ -9935,12 +9933,14 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
                 keyEquivalent: ""
             )
             identifiersItem.target = self
-            let linkItem = menu.addItem(
-                withTitle: String(localized: "command.copySurfaceLink.title", defaultValue: "Copy Surface Link"),
-                action: #selector(copyCurrentSurfaceLink(_:)),
-                keyEquivalent: ""
-            )
-            linkItem.target = self
+            if AppBranding.current.opensToOtherApps {
+                let linkItem = menu.addItem(
+                    withTitle: String(localized: "command.copySurfaceLink.title", defaultValue: "Copy Surface Link"),
+                    action: #selector(copyCurrentSurfaceLink(_:)),
+                    keyEquivalent: ""
+                )
+                linkItem.target = self
+            }
         }
         if let contextMenuSession {
             observeContextMenuEnd(menu, session: contextMenuSession)
