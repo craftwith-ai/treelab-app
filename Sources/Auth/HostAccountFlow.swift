@@ -2,6 +2,7 @@ import CmuxCloud
 import CmuxProductAnalytics
 import AppKit
 import CMUXAuthCore
+import CmuxFoundation
 import CMUXMobileCore
 import CmuxAuthRuntime
 import CmuxSettingsUI
@@ -184,11 +185,13 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     func startSignInForPane() -> URL? {
         noteSignInStarted()
         browserSignIn.beginSignIn()
-        return browserSignIn.activeAttemptSignInURL
+        return activeSignInURL
     }
 
+    /// The URL to finish the sign-in in the user's own browser, or `nil` when the brand owns no
+    /// callback link (Treelab): the browser would hand the answer to whichever app claimed it.
     var activeSignInURL: URL? {
-        browserSignIn.activeAttemptSignInURL
+        AppBranding.current.opensToOtherApps ? browserSignIn.activeAttemptSignInURL : nil
     }
 
     /// Runs the same hosted Stack sign-in used by every UI entrypoint, while
@@ -199,9 +202,9 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     }
 
     /// Issues the manual hosted Stack sign-in URL through the same callback
-    /// state owner as interactive sign-in.
-    var manualSignInURL: URL {
-        browserSignIn.manualSignInURL
+    /// state owner as interactive sign-in; `nil` like ``activeSignInURL``.
+    var manualSignInURL: URL? {
+        AppBranding.current.opensToOtherApps ? browserSignIn.manualSignInURL : nil
     }
 
     /// Completes an external hosted Stack callback through the shared attempt.
@@ -217,7 +220,7 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     }
 
     func openSignInInDefaultBrowser() {
-        guard let url = browserSignIn.activeAttemptSignInURL else { return }
+        guard let url = activeSignInURL else { return }
         _ = openSignInURLInDefaultBrowser(url)
     }
 
