@@ -565,8 +565,10 @@ struct cmuxApp: App {
                 splitCommandButton(title: String(localized: "menu.app.reloadConfiguration", defaultValue: "Reload Configuration"), shortcut: menuShortcut(for: .reloadConfiguration)) {
                     dispatchReloadConfigurationMenuCommand()
                 }
-                Button(String(localized: "menu.app.makeDefaultTerminal", defaultValue: "Make cmux the Default Terminal")) {
-                    DefaultTerminalUserAction.setAsDefault(debugSource: "menu.makeDefaultTerminal")
+                if AppBranding.current.opensToOtherApps {
+                    Button(String(localized: "menu.app.makeDefaultTerminal", defaultValue: "Make cmux the Default Terminal")) {
+                        DefaultTerminalUserAction.setAsDefault(debugSource: "menu.makeDefaultTerminal")
+                    }
                 }
                 Divider()
                 Toggle(

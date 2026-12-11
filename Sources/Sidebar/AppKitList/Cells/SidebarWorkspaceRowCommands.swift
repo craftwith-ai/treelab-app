@@ -783,16 +783,18 @@ struct SidebarWorkspaceRowMenuBuilder {
                 includeRefs: false
             )
         })
-        let copyLinkLabel = label(
-            multi: String(localized: "contextMenu.copyWorkspaceLinks", defaultValue: "Copy Workspace Links"),
-            single: String(localized: "contextMenu.copyWorkspaceLink", defaultValue: "Copy Workspace Link"))
-        menu.addItem(item(copyLinkLabel, enabled: !targetIds.isEmpty) { [weak tabManager, commands] in
-            guard let tabManager else { return }
-            WorkspaceSurfaceIdentifierClipboardText.copyWorkspaceLinks(
-                commands.contextMenuWorkspaceIds,
-                resolvingStableIdsFrom: tabManager.tabs
-            )
-        })
+        if AppBranding.current.opensToOtherApps {
+            let copyLinkLabel = label(
+                multi: String(localized: "contextMenu.copyWorkspaceLinks", defaultValue: "Copy Workspace Links"),
+                single: String(localized: "contextMenu.copyWorkspaceLink", defaultValue: "Copy Workspace Link"))
+            menu.addItem(item(copyLinkLabel, enabled: !targetIds.isEmpty) { [weak tabManager, commands] in
+                guard let tabManager else { return }
+                WorkspaceSurfaceIdentifierClipboardText.copyWorkspaceLinks(
+                    commands.contextMenuWorkspaceIds,
+                    resolvingStableIdsFrom: tabManager.tabs
+                )
+            })
+        }
         if !isMulti {
             let finderPath = commands.snapshotProvider()?.finderDirectoryPath
             menu.addItem(item(
