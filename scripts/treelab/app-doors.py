@@ -11,7 +11,7 @@ declares these doors in Resources/Info.plist, which stays untouched so upstream 
 of conflicts: build.sh closes them on the built copy.
 
 close removes the doors of the app's own Info.plist (Services, URL and document types, AppleScript)
-and every .sdef of the bundle. What it does not know how to remove, check refuses.
+and every .sdef and extension point of the bundle. What it does not know how to remove, check refuses.
 check reads every Info.plist of the bundle, nested apps and extensions included, and lists every
 door; it exits 1 when there is one, so a door an upstream merge adds never ships unnoticed.
 Both exit 2 on a usage or read error, never 0.
@@ -28,7 +28,9 @@ import sys
 CLOSED_KEYS = ("NSServices", "CFBundleURLTypes", "CFBundleDocumentTypes", "NSAppleScriptEnabled", "OSAScriptingDefinition")
 # Doors upstream does not open today: refused, a person decides.
 REFUSED_KEYS = CLOSED_KEYS + ("NSUserActivityTypes", "NSExtension", "EXAppExtensionAttributes")
-REFUSED_NAMES = re.compile(r"(\.sdef|\.appex|^Metadata\.appintents)$", re.IGNORECASE)
+# Files upstream ships: the AppleScript dictionary, and the public point other apps' sidebar extensions attach to.
+CLOSED_SUFFIXES = (".sdef", ".appextensionpoint")
+REFUSED_NAMES = re.compile(r"(\.sdef|\.appextensionpoint|\.appex|^Metadata\.appintents)$", re.IGNORECASE)
 
 
 class ReadError(Exception):
@@ -72,10 +74,10 @@ def close(app: str) -> int:
             del data[key]
         with open(path, "wb") as handle:
             plistlib.dump(data, handle, fmt=form, sort_keys=False)
-    dictionaries = [rel for rel, name in entries(app) if name.lower().endswith(".sdef")]
-    for rel in dictionaries:
+    files = [rel for rel, name in entries(app) if name.lower().endswith(CLOSED_SUFFIXES)]
+    for rel in files:
         os.unlink(os.path.join(app, rel))
-    print(f"CLOSED={len(doors) + len(dictionaries)} {' '.join(doors + dictionaries)}".rstrip())
+    print(f"CLOSED={len(doors) + len(files)} {' '.join(doors + files)}".rstrip())
     return 0
 
 

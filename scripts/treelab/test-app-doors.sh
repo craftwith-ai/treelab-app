@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests scripts/treelab/app-doors.py on throwaway app bundles (nothing is built, launched or registered):
-#   A. "close" removes every door of the app's own Info.plist and every .sdef, keeps every other key and file
+#   A. "close" removes every door of the app's own Info.plist and every .sdef and extension point, keeps every other key and file
 #      and the plist's format (XML or binary); a second pass changes nothing;
 #   B. "check" passes on the closed app, and refuses it as soon as one door is put back, whichever it is and
 #      wherever it is in the bundle (nested app, extension), naming it;
@@ -46,6 +46,8 @@ write("Contents/Library/Helper.app/Contents/Info.plist", {"CFBundleIdentifier": 
 write("Contents/Resources/en.lproj/Localizable.strings", {"quit": "Quit"})
 with open(os.path.join(app, "Contents/Resources/cmux.sdef"), "w", encoding="utf-8") as handle:
     handle.write("<dictionary/>\n")
+write("Contents/Extensions/com.cmuxterm.app.cmux.sidebar.appextensionpoint",
+      {"com.cmuxterm.app.cmux.sidebar": {"EXExtensionPointIsPublic": True}})
 PY
 }
 
@@ -77,8 +79,8 @@ for kind in xml binary; do
   keys="$(python3 -I -c 'import plistlib,sys; print(" ".join(plistlib.load(open(sys.argv[1], "rb"))))' "$APP/Contents/Info.plist")"
   if [[ "$keys" == "CFBundleIdentifier NSAppleEventsUsageDescription UTExportedTypeDeclarations" ]]; then
     pass "$kind: only the doors are removed"; else fail "$kind: keys left: $keys"; fi
-  if [[ ! -e "$APP/Contents/Resources/cmux.sdef" && -f "$APP/Contents/Resources/en.lproj/Localizable.strings" ]]; then
-    pass "$kind: .sdef removed, other files kept"; else fail "$kind: files left: $(find "$APP" -type f | tr '\n' ' ')"; fi
+  if [[ ! -e "$APP/Contents/Resources/cmux.sdef" && -z "$(find "$APP" -name '*.appextensionpoint')" && -f "$APP/Contents/Resources/en.lproj/Localizable.strings" ]]; then
+    pass "$kind: .sdef and extension point removed, other files kept"; else fail "$kind: files left: $(find "$APP" -type f | tr '\n' ' ')"; fi
   expected="<?xml "; [[ "$kind" != binary ]] || expected="bplist"
   if [[ "$(head -c 6 "$APP/Contents/Info.plist")" == "$expected" ]]; then pass "$kind: format kept"; else fail "$kind: format changed"; fi
   before="$(shasum "$APP/Contents/Info.plist")"
@@ -108,7 +110,8 @@ put_back NSExtension '<dict><key>NSExtensionPointIdentifier</key><string>com.app
 put_back EXAppExtensionAttributes '<dict><key>EXExtensionPointIdentifier</key><string>x</string></dict>'
 # CFBundle reads a key with a platform suffix as the key itself.
 put_back NSServices-macos '<array/>'
-for item in Contents/Resources/Other.SDEF Contents/PlugIns/Share.appex Contents/Resources/Metadata.appintents; do
+for item in Contents/Resources/Other.SDEF Contents/PlugIns/Share.appex Contents/Resources/Metadata.appintents \
+  Contents/Extensions/x.sidebar.appextensionpoint; do
   copy_of "$CLOSED"
   mkdir -p "$COPY/$(dirname "$item")"
   if [[ "$item" == *.SDEF ]]; then echo x > "$COPY/$item"; else mkdir "$COPY/$item"; fi
