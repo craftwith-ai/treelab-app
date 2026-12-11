@@ -119,6 +119,13 @@ public struct EngineVisibility: Sendable, Equatable {
         mode == .hidden && !terminalShown
     }
 
+    /// Launched by the private app (`open -g -j … --hidden`) with "Always Visible" on, the engine is the ordinary app: its
+    /// launch window comes on screen, leaving `-j`'s hidden state without asking for the front (`-g` keeps it behind).
+    /// A plain `open -j` without `--hidden` stays hidden, as for any Mac app.
+    public var launchUnhidesWithoutActivation: Bool {
+        launchedHidden && alwaysVisible
+    }
+
     /// After a death, upstream asks in a modal alert whether to reopen the agent sessions the saved session did not bring
     /// back (when its automatic resume is off). Hidden with no terminal shown, nobody is there to answer and the alert
     /// would put an engine window on screen: the engine does not ask. Those sessions stay reachable through
@@ -138,6 +145,33 @@ public struct EngineVisibility: Sendable, Equatable {
     /// terminal: its terminals and agents go on. Another window, say a second one opened by ⌘N, closes as usual.
     public func closeHidesTerminal(isLastMainWindow: Bool) -> Bool {
         mode == .hidden && isLastMainWindow
+    }
+
+    /// How a new main window comes on screen (`AppDelegate.createMainWindow`).
+    public enum WindowArrival: Sendable, Equatable {
+        /// Hidden mode with no terminal asked: the window exists, kept off screen until "Open the terminal".
+        case staysOffScreen
+        /// A creation without focus intent (the socket, the menu's session reopen): ordered front, the focus left alone.
+        case ordersFront
+        /// Shown and made the engine's key window; whether the engine comes forward is left to macOS's launch.
+        case becomesKeyWithoutFront
+        /// Shown, made key, and the engine asks for the front.
+        case comesForward
+    }
+
+    /// `activationAsked`: the creation asks for the window's focus. `activationSuppressed`: a socket command without
+    /// focus intent is running. `atLaunch`: a window the launch itself creates (the first one, then the other windows
+    /// of the saved session).
+    ///
+    /// panneau-sobre lot 03 (Alex, 2026-12-06, then 2026-12-10, « Toujours derrière »): the launch's window never asks for
+    /// the front, whatever the launch, so `open -g` leaves the engine behind and `open -j` keeps it hidden. Launched as an
+    /// agent (`LSUIElement`), the engine is not brought forward by macOS's own launch request either (it comes before the
+    /// first window): it stays behind by `open` and a double-click too, a measured macOS limit Alex accepted. A window
+    /// asked later by a gesture (⌘N, the menu bar) still comes forward.
+    public func windowArrival(activationAsked: Bool, activationSuppressed: Bool, atLaunch: Bool) -> WindowArrival {
+        if mode == .hidden, !terminalShown { return .staysOffScreen }
+        if !activationAsked || activationSuppressed { return .ordersFront }
+        return atLaunch ? .becomesKeyWithoutFront : .comesForward
     }
 
     /// `appActive`: the app is the front app when the reopen arrives (an `open -g` leaves it in the background).

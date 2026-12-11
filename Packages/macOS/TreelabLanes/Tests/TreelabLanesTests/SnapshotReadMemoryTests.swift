@@ -120,7 +120,8 @@ struct SnapshotReadMemoryTests {
         // A window far longer than the burst takes to emit: every event lands inside it.
         let service = LanesService(reader: SnapshotFolderReader(folder: snap), runner: RecordingLabRunner(), readerPID: 777,
                                    files: ScriptedWatcher(), entries: entries, exits: ScriptedExits(),
-                                   burstWindow: Self.burstWindow)
+                                   pace: LanesPace(shownRead: Self.burstWindow, shownRefresh: .milliseconds(500),
+                                                   hiddenRead: .seconds(30), hiddenRefresh: .seconds(30)))
         await service.start()
         try await Task.sleep(for: .milliseconds(200))
         let before = await service.folderReads

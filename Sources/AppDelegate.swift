@@ -572,6 +572,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     lazy var treelabLanes: LanesModel = UserDefaults.standard.string(forKey: "TreelabLanesDemo")
         .map { LanesModel.demo(folder: URL(fileURLWithPath: $0), readerPID: getpid()) }
         ?? LanesModel.live(home: FileManager.default.homeDirectoryForCurrentUser, readerPID: getpid())
+    /// Treelab: pauses the lanes panel while no main window shows it, and reads it again when one does.
+    lazy var treelabLanesDisplay = LanesDisplayObserver(model: treelabLanes) { [weak self] in self?.isMainTerminalWindow($0) ?? false }
     let cloudBannerDismissalStore: CloudBannerDismissalStore
     /// Composition-root owner for the persisted per-SSH-machine clipboard-write policy.
     let sshClipboardWriteTrustStore: SSHClipboardWriteTrustStore
@@ -1639,6 +1641,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Treelab takes folders only from another program (`cmux <folder>`), never a link nor a file.
         let urls = AppBranding.current.urlsAccepted(fromOtherApps: urls) { externalOpenURLIsDirectory($0) }
         guard !urls.isEmpty else { return }
+        // Launched with a folder, this runs before `applicationDidFinishLaunching` and shows its window at once: the
+        // engine takes its Dock icon first.
+        if !isRunningUnderXCTestCached { syncActivationPolicy() }
         #if DEBUG
         AuthDebugLog().log("auth.openURLs.received count=\(urls.count) summaries=\(urls.map(Self.authURLDebugSummary).joined(separator: "|"))")
         #endif
@@ -1715,15 +1720,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh), so a hidden launch
-        // never flashes one; the policy is set here, before the launch finishes, so a visible launch gets its icon back
-        // as early as possible. `applicationDidFinishLaunching` applies the same policy again.
-        guard !isRunningUnderXCTestCached else { return }
-        MenuBarOnlySettings.normalizeLegacyStoredPreference()
-        syncActivationPolicy()
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Start the one browser-availability watcher before any gated view or
         // menu mounts: it is lazy, and its consumers only observe its
@@ -1786,6 +1782,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSApp.setActivationPolicy(.regular)
         } else {
             MenuBarOnlySettings.normalizeLegacyStoredPreference()
+            // Treelab: the built app starts with no Dock icon (`LSUIElement`, scripts/treelab/build.sh) and takes it here,
+            // not in `applicationWillFinishLaunching`. Between the two, AppKit asks for the front on its own (the launch's
+            // open event), with the app's activation count: macOS refuses a background launch (`open -g`) for 60 s at 0,
+            // and becoming `.regular` before makes it 1 (measured, panneau-sobre lot 03).
             syncActivationPolicy()
         }
         StartupBreadcrumbLog.append("appDelegate.didFinish.activationPolicy.synced")
@@ -4236,6 +4236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 for windowSnapshot in additionalWindows {
                     let windowId = self.createMainWindow(
                         sessionWindowSnapshot: windowSnapshot,
+                        atLaunch: true, // Treelab (panneau-sobre lot 03): restored by the launch, no front asked.
                         excludingStableIdentitiesFromSessionSnapshot: excludedStableIdentities,
                         excludingWorkspaceIdsFromSessionSnapshot: excludedWorkspaceIds
                     )
@@ -8553,7 +8554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return
             }
             if self.shouldDeferInitialMainWindowBootstrapForExternalConfirmation { self.didScheduleInitialMainWindowBootstrap = false; return }
-            self.bootstrapInitialMainWindowIfNeeded(debugSource: debugSource)
+            // Treelab (panneau-sobre lot 03): the launch's window leaves the front to macOS's launch (`open -g` stays behind).
+            self.bootstrapInitialMainWindowIfNeeded(debugSource: debugSource, atLaunch: true)
         }
     }
 
@@ -8577,7 +8579,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func bootstrapInitialMainWindowIfNeeded(
         debugSource: String,
         shouldActivate: Bool = true,
-        suppressWelcome: Bool = false
+        suppressWelcome: Bool = false,
+        atLaunch: Bool = false
     ) -> UUID {
         reserveInitialSocketPathIfNeeded()
         // Restored terminals can execute their short `cmux restore` input as
@@ -8587,7 +8590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         reconcileSocketListenerConfiguration(source: "bootstrapInitialMainWindow.preRestore")
         let windowId = ensureInitialMainWindowIfNeeded(
             shouldActivate: shouldActivate,
-            suppressWelcome: suppressWelcome
+            suppressWelcome: suppressWelcome,
+            atLaunch: atLaunch
         )
         if let manager = tabManagerFor(windowId: windowId)
             ?? mainWindowContexts.values.first(where: { $0.windowId == windowId })?.tabManager
@@ -8611,15 +8615,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @discardableResult
     func ensureInitialMainWindowIfNeeded(
         shouldActivate: Bool = true,
-        suppressWelcome: Bool = false
+        suppressWelcome: Bool = false,
+        atLaunch: Bool = false
     ) -> UUID {
         for context in sortedMainWindowContextsForSessionSnapshot() {
             guard let window = resolvedWindow(for: context) else { continue }
             if shouldActivate {
+                if atLaunch { unhideEngineLaunchWithoutActivationIfNeeded() }
                 mainWindowVisibilityController.focus(
                     window,
                     reason: .ensureInitialWindow,
                     activation: .none,
+                    unhide: !atLaunch,
                     respectActivationSuppression: false
                 )
             }
@@ -8629,7 +8636,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return createMainWindow(
             initialTerminalInput: suppressWelcome ? "" : nil,
             preferredWindowId: startupPrimaryWindowIdForInitialMainWindow(),
-            shouldActivate: shouldActivate
+            shouldActivate: shouldActivate,
+            atLaunch: atLaunch
         )
     }
 
@@ -10738,6 +10746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sessionWindowSnapshot: SessionWindowSnapshot? = nil,
         preferredWindowId: UUID? = nil,
         shouldActivate: Bool = true,
+        atLaunch: Bool = false,
         sourceWindow preferredSourceWindow: NSWindow? = nil,
         remapClosedPanelHistoryFromSessionSnapshot: Bool = true,
         excludingStableIdentitiesFromSessionSnapshot: Set<UUID> = [],
@@ -11022,14 +11031,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         tabManager.refreshWindowTitle()
         publishCmuxWindowLifecycle(name: "window.created", windowId: windowId, origin: "create")
         installFileDropOverlay(on: window, tabManager: tabManager)
-        if EngineMode.shared.isHidden, !EngineMode.shared.terminalRequested {
-            // Treelab hidden mode: the window exists, kept off screen until "Open the terminal".
-        } else if !shouldActivate || TerminalController.shouldSuppressSocketCommandActivation() {
+        let engineMode = EngineMode.shared
+        switch EngineVisibility(
+            launchedHidden: engineMode.launchedHidden,
+            alwaysVisible: engineMode.alwaysVisible,
+            terminalShown: engineMode.terminalRequested
+        ).windowArrival(
+            activationAsked: shouldActivate,
+            activationSuppressed: TerminalController.shouldSuppressSocketCommandActivation(),
+            atLaunch: atLaunch
+        ) {
+        case .staysOffScreen:
+            break // Treelab hidden mode: the window exists, kept off screen until "Open the terminal".
+        case .ordersFront:
             window.orderFront(nil)
             if shouldActivate, TerminalController.socketCommandAllowsInAppFocusMutations() {
                 setActiveMainWindow(window)
             }
-        } else {
+        case .becomesKeyWithoutFront:
+            // The launch's windows never ask the front: launched as an agent, the engine stays behind by `open -g`, `open`
+            // and a double-click alike (measured macOS limit, accepted in lot 03); `open -j` keeps it hidden.
+            unhideEngineLaunchWithoutActivationIfNeeded()
+            mainWindowVisibilityController.focus(
+                window,
+                reason: .createMainWindow,
+                activation: .none,
+                unhide: false,
+                respectActivationSuppression: false
+            )
+        case .comesForward:
             mainWindowVisibilityController.focus(
                 window,
                 reason: .createMainWindow,
@@ -21102,6 +21132,7 @@ extension AppDelegate {
         // The indicators and the banner follow the Mac between Dorée dark and light.
         TreelabPaletteCenter.shared.followMacAppearance()
         treelabLanes.start()
+        treelabLanesDisplay.start()
     }
 }
 
@@ -21194,6 +21225,18 @@ extension AppDelegate {
         let shown = mainWindowsForVisibilityController().contains { $0.isVisible || $0.isMiniaturized }
         mode.setTerminalRequested(shown)
         syncActivationPolicy()
+    }
+
+    /// See `EngineVisibility.launchUnhidesWithoutActivation`: the private app's launch with "Always Visible" on leaves
+    /// `-j`'s hidden state without taking the front.
+    func unhideEngineLaunchWithoutActivationIfNeeded() {
+        let mode = EngineMode.shared
+        guard NSApp.isHidden, EngineVisibility(
+            launchedHidden: mode.launchedHidden,
+            alwaysVisible: mode.alwaysVisible,
+            terminalShown: mode.terminalRequested
+        ).launchUnhidesWithoutActivation else { return }
+        NSApp.unhideWithoutActivation()
     }
 
     /// A second `open` of the running engine: in hidden mode with the terminal not shown, `open -g` stays hidden.

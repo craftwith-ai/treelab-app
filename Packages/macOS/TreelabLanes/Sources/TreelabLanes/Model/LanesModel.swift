@@ -16,11 +16,34 @@ public final class LanesModel {
     private let service: LanesService
     private let locator = LaneLocator()
     private var stateTask: Task<Void, Never>?
+    /// The last on-screen state sent, so the service hears each change once.
+    private var displayed: Bool?
+    /// Sends the on-screen state to the service in order; only the newest waiting one is kept.
+    private let displayChanges: AsyncStream<Bool>.Continuation
 
     /// Creates the model.
     /// - Parameter service: the link to lab's snapshot.
     public init(service: LanesService) {
         self.service = service
+        let (changes, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        displayChanges = continuation
+        // One reader, so the service hears the changes in the order they were made.
+        Task {
+            for await shown in changes { await service.setDisplayed(shown) }
+        }
+    }
+
+    deinit {
+        displayChanges.finish()
+    }
+
+    /// Says whether the lanes panel is on screen (``LanesDisplayRule``): off screen, the service
+    /// publishes nothing; back on screen, it reads lab's files again at once.
+    /// - Parameter shown: `true` when a window shows the lanes.
+    public func setDisplayed(_ shown: Bool) {
+        guard shown != displayed else { return }
+        displayed = shown
+        displayChanges.yield(shown)
     }
 
     /// Starts following lab. Calling it again does nothing.
