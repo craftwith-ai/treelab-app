@@ -11049,8 +11049,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 setActiveMainWindow(window)
             }
         case .becomesKeyWithoutFront:
-            // The launch's windows never ask the front: launched as an agent, the engine stays behind by `open -g`, `open`
-            // and a double-click alike (measured macOS limit, accepted in lot 03); `open -j` keeps it hidden.
+            // The launch's windows never ask the front: launched as an agent, the engine stays behind by `open -g` (lot 03),
+            // and by `open` and a Finder double-click, whose launch request macOS refuses (panneau-sobre lot 04);
+            // `open -j` keeps it hidden.
             unhideEngineLaunchWithoutActivationIfNeeded()
             mainWindowVisibilityController.focus(
                 window,
