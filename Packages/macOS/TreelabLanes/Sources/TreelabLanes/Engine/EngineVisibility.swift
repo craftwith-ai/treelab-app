@@ -165,9 +165,9 @@ public struct EngineVisibility: Sendable, Equatable {
     ///
     /// panneau-sobre lot 03 (Alex, 2026-12-06, then 2026-12-10, « Toujours derrière »): the launch's window never asks for
     /// the front, whatever the launch, so `open -g` leaves the engine behind and `open -j` keeps it hidden. Launched as an
-    /// agent (`LSUIElement`), the engine is not brought forward by macOS's own launch request either (it comes before the
-    /// first window): it stays behind by `open` and a double-click too, a measured macOS limit Alex accepted. A window
-    /// asked later by a gesture (⌘N, the menu bar) still comes forward.
+    /// agent (`LSUIElement`), the engine is not brought forward by macOS's own launch request either: macOS refuses it
+    /// ("activation count being 0"), so it stays behind by `open` and a Finder double-click too (measured in lot 04, as
+    /// Alex chose). A window asked later by a gesture (⌘N, the menu bar) still comes forward.
     public func windowArrival(activationAsked: Bool, activationSuppressed: Bool, atLaunch: Bool) -> WindowArrival {
         if mode == .hidden, !terminalShown { return .staysOffScreen }
         if !activationAsked || activationSuppressed { return .ordersFront }
