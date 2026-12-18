@@ -19,6 +19,8 @@ Environment:
   CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR
                    Folder under $XDG_STATE_HOME (~/.local/state) where the helper writes its
                    crash reports (default: cmux/crash).
+  CMUX_GHOSTTY_HELPER_SENTRY=false
+                   Build the helper without Sentry: it writes no crash report (default: Ghostty's choice).
 EOF
 }
 
@@ -42,6 +44,7 @@ else
 fi
 CACHE_SCHEMA="ghostty-cli-helper-cache-v1"
 CRASH_REPORT_SUBDIR="${CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR:-cmux/crash}"
+HELPER_SENTRY="${CMUX_GHOSTTY_HELPER_SENTRY:-}"
 
 zig_binary_arch() {
   local zig_path="$1"
@@ -87,6 +90,7 @@ zig_sha256=$zig_fingerprint
 requested_target=${target:-native}
 effective_target=${effective_target:-native}
 crash_report_subdir=$CRASH_REPORT_SUBDIR
+sentry=${HELPER_SENTRY:-default}
 sdk=$sdk_version
 macos=$host_version
 host_arch=$host_arch
@@ -391,6 +395,9 @@ build_helper() {
 
   if [[ -n "$effective_target" ]]; then
     args+=("-Dtarget=$effective_target")
+  fi
+  if [[ "$HELPER_SENTRY" == "false" ]]; then
+    args+=(-Dsentry=false)
   fi
 
   echo "Building Ghostty CLI helper with $zig_bin${target:+ for $target}"

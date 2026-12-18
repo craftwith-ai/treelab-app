@@ -1,0 +1,40 @@
+{
+  "about": "Third-party code built into Treelab, checked by scripts/treelab/check-third-party.py (verify.sh). files: byte-for-byte copies of a published file. trees: vendored packages, sha256 of their files (see the script). A change is read first, then its new sha256 is recorded here.",
+  "files": [
+    {"name": "marked", "version": "13.0.3", "path": "Resources/markdown-viewer/marked.min.js",
+     "url": "https://cdn.jsdelivr.net/npm/marked@13.0.3/marked.min.js",
+     "sha256": "5adea7d8ee41a700fccc14bb9d503104f0470cc17a84ad3e167d3f5251eae0da"},
+    {"name": "highlight.js", "version": "11.10.0", "path": "Resources/markdown-viewer/highlight.min.js",
+     "url": "https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js",
+     "sha256": "471ef9ae90c407af440fcdc48edfeeb562106b3267bd12d99071c162fb52ed32"},
+    {"name": "mermaid", "version": "11.4.1", "path": "Resources/markdown-viewer/mermaid.min.js",
+     "url": "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js",
+     "sha256": "a43bc1afd446f9c4cc66ac5dd45d02e8d65e26fc5344ec0ef787f88d6ddb6f9e"},
+    {"name": "vega", "version": "5.30.0", "path": "Resources/markdown-viewer/vega.min.js",
+     "url": "https://cdn.jsdelivr.net/npm/vega@5.30.0/build/vega.min.js",
+     "sha256": "e432c751a6363f4a61da62920cc7d7ebd13cf09d82949f8f486248f8071dc3ce"},
+    {"name": "vega-lite", "version": "5.21.0", "path": "Resources/markdown-viewer/vega-lite.min.js",
+     "url": "https://cdn.jsdelivr.net/npm/vega-lite@5.21.0/build/vega-lite.min.js",
+     "sha256": "cd32314b1e76e7d879dc9f0534b62be714df03554486c7ca2381abfd0a92d2f4"},
+    {"name": "vega-embed", "version": "6.26.0", "path": "Resources/markdown-viewer/vega-embed.min.js",
+     "url": "https://cdn.jsdelivr.net/npm/vega-embed@6.26.0/build/vega-embed.min.js",
+     "sha256": "072c054f2a6310725e038c38a71e00052705e31835632462c9717a23a384e895"}
+  ],
+  "trees": [
+    {"name": "StackAuth (Stack Auth Swift SDK)", "path": "vendor/stack-auth-swift-sdk-prerelease",
+     "version": "v0.0.3 (c4d40d14890e399765dfd7210508ee96f9fd9a49), with cmux's edits",
+     "url": "https://github.com/stack-auth/swift-sdk-prerelease",
+     "sha256": "83b9409f7fba74a1ec6db8b097f369c15ec48815139cf0b128c5bf56b989c5d9"},
+    {"name": "WireGuardKit (wireguard-apple)", "path": "vendor/WireGuardKit",
+     "version": "1.0.16-27 (2fec12a6e1f6e3460b6ee483aa00ad29cddadab1), with cmux's edits; wireguard-go pinned by its go.sum",
+     "url": "https://github.com/WireGuard/wireguard-apple",
+     "sha256": "8f576311d1d9073e8322c95be17d82000460f9f72c93e49d2a680b9960a66cde"}
+  ],
+  "rust": [
+    {"crate": "Native/CommandPaletteNucleoFFI", "build": "scripts/build-command-palette-nucleo-ffi.sh"}
+  ],
+  "required": [
+    {"file": "scripts/treelab/build.sh", "text": "CMUX_GHOSTTY_HELPER_SENTRY=false"},
+    {"file": "scripts/build-ghostty-cli-helper.sh", "text": "args+=(-Dsentry=false)"}
+  ]
+}
