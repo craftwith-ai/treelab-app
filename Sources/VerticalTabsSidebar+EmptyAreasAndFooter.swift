@@ -78,33 +78,19 @@ struct SidebarAccountButtonPresentation: Equatable {
     }
 }
 
-enum SidebarFooterControl: CaseIterable, Equatable {
-    case account
-    case mobileConnect
-    case help
-    case cloud
-    case shortcutDiscovery
-    case upgrade
-    case extensions
-    case update
-}
-
 enum SidebarFooterPresentationPolicy {
-    static func isVisible(
-        _ control: SidebarFooterControl,
-        presentationMode: WorkspacePresentationModeSettings.Mode,
-        branding: AppBranding = .current
-    ) -> Bool {
-        // A brand without Manaflow's services (Treelab) shows no account button and no Pro badge.
-        if !branding.offersManaflowServices, control == .account || control == .upgrade { return false }
-        return presentationMode != .minimal || control == .upgrade
+    /// A brand without Manaflow's services (Treelab) shows no account button.
+    static func isAccountButtonVisible(isEnabled: Bool, branding: AppBranding = .current) -> Bool {
+        isEnabled && branding.offersManaflowServices
     }
 
     static func isUpgradeVisible(
         isProActive: Bool,
-        isProStatusKnown: Bool = true
+        isProStatusKnown: Bool = true,
+        branding: AppBranding = .current
     ) -> Bool {
-        isProStatusKnown && !isProActive
+        // A brand without Manaflow's services (Treelab) shows no Pro badge.
+        branding.offersManaflowServices && isProStatusKnown && !isProActive
     }
 }
 
