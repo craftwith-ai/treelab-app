@@ -56,7 +56,7 @@ rc=0
   FAKE_LOG="$WORK/logs" FAKE_TARGET="$WORK/target" FAKE_LIB="$WORK/stand-in.dylib" \
   CMUX_NUCLEO_FFI_TARGETS=aarch64-apple-darwin \
   /bin/bash "$REPO/scripts/build-command-palette-nucleo-ffi.sh") >"$WORK/out" 2>&1 || rc=$?
-[[ $rc -eq 0 ]] && pass "the build ends rc 0" || fail "the build ended rc $rc: $(tail -5 "$WORK/out")"
+if [[ $rc -eq 0 ]]; then pass "the build ends rc 0"; else fail "the build ended rc $rc: $(tail -5 "$WORK/out")"; fi
 
 # A
 if grep -q 'build .*--locked' "$WORK/logs/cargo" 2>/dev/null; then

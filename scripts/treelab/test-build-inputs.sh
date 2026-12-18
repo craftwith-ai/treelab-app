@@ -96,7 +96,7 @@ CUA_PIN="$(git -C "$WORK/cua-src" rev-parse HEAD)"
 
 REPO="$WORK/repo"
 git init -q "$REPO"
-mkdir -p "$REPO/scripts/treelab" "$REPO/Native/DiffSidecar"
+mkdir -p "$REPO/scripts/treelab" "$REPO/Native/DiffSidecar" "$REPO/Native/CommandPaletteNucleoFFI"
 for file in build.sh ghosttykit.sh; do
   if [[ -f "$SOURCE/scripts/treelab/$file" ]]; then cp "$SOURCE/scripts/treelab/$file" "$REPO/scripts/treelab/"; fi
 done
@@ -121,6 +121,7 @@ cat > "$REPO/scripts/treelab/cmux-cua-no-telemetry.patch" <<'PATCH'
 +no telemetry
 PATCH
 echo 'channel = "1.88.0"' > "$REPO/Native/DiffSidecar/rust-toolchain.toml"
+echo 'channel = "1.88.0"' > "$REPO/Native/CommandPaletteNucleoFFI/rust-toolchain.toml"
 echo '#include "ghostty/include/ghostty.h"' > "$REPO/ghostty.h"
 printf 'GhosttyKit.xcframework\nbuild/\n' > "$REPO/.gitignore"
 git -C "$REPO" submodule --quiet add "file://$WORK/ghostty-src" ghostty
