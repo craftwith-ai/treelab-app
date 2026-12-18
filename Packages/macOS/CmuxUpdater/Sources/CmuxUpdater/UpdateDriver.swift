@@ -346,6 +346,7 @@ final class UpdateDriver: NSObject, @preconcurrency SPUUserDriver {
     /// Try cmux NEXT (``EditionPreference``).
     func editionFeedURL(_ resolved: UpdateFeedResolver.Resolution) -> String {
         guard EditionPreference(defaults: editionDefaults).current == EditionPreference.nextValue,
+              UpdateFeedResolver.isCmuxReleaseFeed(resolved.url), // Treelab: an own feed never turns into NEXT's
               let next = resolved.channel.nextEditionFeedURL() else { return resolved.url }
         return next
     }
