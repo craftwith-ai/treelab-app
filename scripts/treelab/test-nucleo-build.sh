@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 CRATE="$REPO/Native/CommandPaletteNucleoFFI"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/treelab-nucleo-build.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
 
 failures=0
 pass() { echo "ok: $*"; }
@@ -24,7 +25,7 @@ xcrun clang -dynamiclib -o "$WORK/stand-in.dylib" "$WORK/lib.c"
 # Cargo writes the stand-in where the real build puts the library, under a target folder of the test.
 cat >"$WORK/bin/cargo" <<'SH'
 #!/bin/bash
-printf '%s|%s\n' "$PWD" "$*" >>"$FAKE_LOG/cargo"
+printf '%s|%s\n' "$(pwd -P)" "$*" >>"$FAKE_LOG/cargo"
 target=""
 while (($#)); do [[ "$1" == --target ]] && target="$2"; shift; done
 mkdir -p "$FAKE_TARGET/$target/release"
@@ -32,30 +33,24 @@ cp "$FAKE_LIB" "$FAKE_TARGET/$target/release/libcmux_command_palette_nucleo_ffi.
 SH
 cat >"$WORK/bin/rustup" <<'SH'
 #!/bin/bash
-printf '%s|%s\n' "$PWD" "$*" >>"$FAKE_LOG/rustup"
+printf '%s|%s\n' "$(pwd -P)" "$*" >>"$FAKE_LOG/rustup"
 [[ "$1 $2" == "target list" ]] && echo aarch64-apple-darwin
 exit 0
 SH
 chmod +x "$WORK/bin/cargo" "$WORK/bin/rustup"
 mkdir -p "$WORK/logs"
 
-# The script copies from $CRATE/target: point that folder at the test's while it runs.
-had_target=false
-if [[ -e "$CRATE/target" ]]; then mv "$CRATE/target" "$WORK/saved-target"; had_target=true; fi
-mkdir -p "$WORK/target"
-ln -s "$WORK/target" "$CRATE/target"
-restore() {
-  rm -f "$CRATE/target"
-  if $had_target; then mv "$WORK/saved-target" "$CRATE/target"; fi
-  rm -rf "$WORK"
-}
-trap restore EXIT
-
+# The script runs from a copy of its files, so the checkout's own target folder is never touched.
+COPY="$WORK/repo"
+mkdir -p "$COPY/scripts" "$COPY/Native/CommandPaletteNucleoFFI"
+cp "$REPO/scripts/build-command-palette-nucleo-ffi.sh" "$REPO/scripts/build-phase-caller-path.sh" "$COPY/scripts/"
+cp "$CRATE/Cargo.toml" "$CRATE/Cargo.lock" "$COPY/Native/CommandPaletteNucleoFFI/"
+if [[ -f "$CRATE/rust-toolchain.toml" ]]; then cp "$CRATE/rust-toolchain.toml" "$COPY/Native/CommandPaletteNucleoFFI/"; fi
 rc=0
 (cd "$WORK" && env -i HOME="$WORK" PATH="$WORK/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-  FAKE_LOG="$WORK/logs" FAKE_TARGET="$WORK/target" FAKE_LIB="$WORK/stand-in.dylib" \
+  FAKE_LOG="$WORK/logs" FAKE_TARGET="$COPY/Native/CommandPaletteNucleoFFI/target" FAKE_LIB="$WORK/stand-in.dylib" \
   CMUX_NUCLEO_FFI_TARGETS=aarch64-apple-darwin \
-  /bin/bash "$REPO/scripts/build-command-palette-nucleo-ffi.sh") >"$WORK/out" 2>&1 || rc=$?
+  /bin/bash "$COPY/scripts/build-command-palette-nucleo-ffi.sh") >"$WORK/out" 2>&1 || rc=$?
 if [[ $rc -eq 0 ]]; then pass "the build ends rc 0"; else fail "the build ended rc $rc: $(tail -5 "$WORK/out")"; fi
 
 # A
@@ -66,7 +61,7 @@ else
 fi
 
 # B
-crate_real="$(cd "$CRATE" && pwd -P)"
+crate_real="$(cd "$COPY/Native/CommandPaletteNucleoFFI" && pwd -P)"
 if [[ -s "$WORK/logs/cargo" ]] && ! grep -qv "^$crate_real|" "$WORK/logs/cargo" "$WORK/logs/rustup"; then
   pass "B rustup and Cargo run in the crate's folder"
 else

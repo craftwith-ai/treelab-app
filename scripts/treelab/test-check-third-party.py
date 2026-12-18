@@ -39,7 +39,7 @@ def tree_digest(files):
 def make_repo():
     root = tempfile.mkdtemp(prefix="treelab-third-party.")
     write(root, "Resources/viewer/lib.min.js", "lib 1.0\n")
-    sdk = {"Package.swift": "// sdk\n", "Sources/A.swift": "let a = 1\n"}
+    sdk = {"Package.swift": "// sdk\n", "Sources/A.swift": "let a = 1\n", ".gitignore": "out/\n"}
     for rel, text in sdk.items():
         write(root, f"vendor/sdk/{rel}", text)
     write(root, "vendor/sub/README.md", "a submodule\n")
@@ -56,6 +56,11 @@ def make_repo():
         "required": [{"file": "scripts/build.sh", "text": "HELPER_OPTION=off"}],
     }
     write(root, "scripts/treelab/third-party.json", json.dumps(manifest, indent=2))
+    write(root, "vendor/sdk/.gitignore", "out/\n")
+    git = ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(git + ["init", "-q"], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "fixture"], check=True)
     return root
 
 
@@ -83,8 +88,8 @@ def case(label, change, rc=1, needle=None):
 
 
 case("a clean checkout passes", lambda r: None, rc=0)
-case("SwiftPM's own folders in a vendored package are ignored",
-     lambda r: write(r, "vendor/sdk/.build/x.o", "obj"), rc=0)
+case("what a build leaves where git ignores it is not counted",
+     lambda r: write(r, "vendor/sdk/out/libwg.a", "obj"), rc=0)
 case("a listed file altered", lambda r: write(r, "Resources/viewer/lib.min.js", "lib 1.0 changed\n"),
      needle="Resources/viewer/lib.min.js")
 case("a listed file missing", lambda r: os.remove(os.path.join(r, "Resources/viewer/lib.min.js")),
@@ -104,6 +109,14 @@ case("a cargo build without --locked", lambda r: write(r, "scripts/build-crate.s
      needle="scripts/build-crate.sh")
 case("a build script with no cargo build", lambda r: write(r, "scripts/build-crate.sh", "echo none\n"),
      needle="scripts/build-crate.sh")
+case("a cargo build hidden by a comment", lambda r: write(r, "scripts/build-crate.sh", "cargo build --release  # --locked\n"),
+     needle="scripts/build-crate.sh")
+case("cargo b with extra spaces", lambda r: write(r, "scripts/build-crate.sh", "cargo  +1.88.0  b --release\n"),
+     needle="scripts/build-crate.sh")
+case("a cargo build over two lines", lambda r: write(r, "scripts/build-crate.sh", "cargo build \\\n  --locked --release\n"), rc=0)
+case("a required setting left only in a comment", lambda r: write(r, "scripts/build.sh", "# HELPER_OPTION=off\n"),
+     needle="HELPER_OPTION=off")
+case("a tracked vendored file deleted", lambda r: os.remove(os.path.join(r, "vendor/sdk/Sources/A.swift")), needle="vendor/sdk")
 case("a required build setting gone", lambda r: write(r, "scripts/build.sh", "HELPER_OPTION=on\n"),
      needle="HELPER_OPTION=off")
 

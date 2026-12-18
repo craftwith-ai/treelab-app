@@ -17,12 +17,13 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.request
 
 MANIFEST = "scripts/treelab/third-party.json"
-IGNORED_DIRS = {".build", ".swiftpm", ".git"}  # what SwiftPM or git leave in a package folder, never built in
-IGNORED_FILES = {".DS_Store"}
+IGNORED_DIRS = {".git", "node_modules"}
+CARGO_BUILD = re.compile(r"\bcargo\s+(\+\S+\s+)?(build|b)\b")
 
 
 def sha256_bytes(data):
@@ -34,18 +35,19 @@ def sha256_file(path):
         return sha256_bytes(f.read())
 
 
-def tree_files(root):
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
-        for name in files:
-            if name not in IGNORED_FILES:
-                path = os.path.join(folder, name)
-                yield os.path.relpath(path, root), path
+def tree_files(repo, rel):
+    """The files git would commit under rel: tracked ones and new ones it does not ignore (never build outputs)."""
+    listed = subprocess.run(["git", "-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel],
+                            capture_output=True, check=True).stdout.decode()
+    for path in sorted(set(filter(None, listed.split("\0")))):
+        full = os.path.join(repo, path)
+        if os.path.isfile(full):  # a tracked file deleted on disk is left out, so the digest changes
+            yield os.path.relpath(full, os.path.join(repo, rel)), full
 
 
-def tree_digest(root):
+def tree_digest(repo, rel):
     """sha256 of the lines "<sha256 of a file>  <its path>", sorted: content and names both count."""
-    lines = sorted(f"{sha256_file(path)}  {rel}\n" for rel, path in tree_files(root))
+    lines = sorted(f"{sha256_file(path)}  {name}\n" for name, path in tree_files(repo, rel))
     return sha256_bytes("".join(lines).encode())
 
 
@@ -55,6 +57,18 @@ def submodules(repo):
         return set()
     with open(path) as f:
         return set(re.findall(r"^\s*path\s*=\s*(\S+)\s*$", f.read(), re.M))
+
+
+def commands(path):
+    """The shell lines of a script, line continuations joined and comments dropped."""
+    with open(path) as f:
+        text = f.read().replace("\\\n", " ")
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", line).strip()
+        if line:
+            lines.append(line)
+    return lines
 
 
 def check(repo, online):
@@ -83,7 +97,7 @@ def check(repo, online):
                 print(f"online: {rel} = {entry['url']}")
 
     for folder, dirs, files in os.walk(os.path.join(repo, "Resources")):
-        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and d != "node_modules"]
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
         for name in files:
             rel = os.path.relpath(os.path.join(folder, name), repo)
             if name.endswith(".min.js") and rel not in listed:
@@ -97,7 +111,7 @@ def check(repo, online):
         if not os.path.isdir(path):
             errors.append(f"{rel}: missing ({entry['name']})")
             continue
-        actual = tree_digest(path)
+        actual = tree_digest(repo, rel)
         if actual != entry["sha256"]:
             errors.append(f"{rel}: content changed, sha256 {actual}, manifest {entry['sha256']} ({entry['name']} "
                           f"{entry['version']}): read the change, then record the new sha256")
@@ -121,20 +135,16 @@ def check(repo, online):
         if not channel or not re.fullmatch(r"\d+\.\d+\.\d+", channel):
             errors.append(f"{crate}: rust-toolchain.toml must name one exact Rust version (found {channel!r})")
         build_path = os.path.join(repo, build)
-        commands = []
-        if os.path.isfile(build_path):
-            with open(build_path) as f:
-                commands = [line.strip() for line in f if re.search(r"\bcargo build\b", line) and not line.lstrip().startswith("#")]
-        if not commands:
+        builds = [line for line in commands(build_path) if CARGO_BUILD.search(line)] if os.path.isfile(build_path) else []
+        if not builds:
             errors.append(f"{build}: no cargo build found for {crate}")
-        for command in commands:
+        for command in builds:
             if "--locked" not in command.split():
                 errors.append(f"{build}: cargo build without --locked: {command}")
 
     for entry in manifest.get("required", []):
         path = os.path.join(repo, entry["file"])
-        text = open(path).read() if os.path.isfile(path) else ""
-        if entry["text"] not in text:
+        if not any(entry["text"] in line for line in (commands(path) if os.path.isfile(path) else [])):
             errors.append(f"{entry['file']}: must hold {entry['text']}")
 
     return errors
