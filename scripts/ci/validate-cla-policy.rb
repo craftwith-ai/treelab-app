@@ -105,6 +105,19 @@ CLA_ACTION_RUNNER_SUCCESSOR_PINS = [
     187d3203758bb8d2ee1e7c80fc1181eba29d405220b9c2c016278e3b3dfa4296
     ad54e9097ec6c429f6d593d429b1b1539642934bb021d2bf05d83d489ef8cd10
   ].freeze,
+  # The lanes-bot allowlist successor of the lander-bot allowlist cla.yml
+  # (2026-12-10, cmux#75674 failed CLA as opened by cmux-agents-lanes[bot]):
+  # the same action, steps, runner guard and runs-on; the only change is
+  # allowlist-ids gaining 358218799, cmux-agents-lanes[bot], the sibling of
+  # cmux-agents-lander[bot], plus the comment that names it. Moving main to
+  # these bytes still needs a trusted exact-head review. Listed before the
+  # owned one-job pin so the transition matrix keeps reading the last two
+  # entries.
+  %w[
+    manaflow-ai/cla-github-action@3b78ca23b6d5da6243e24b0b57baf5dca6ad9085
+    ad54e9097ec6c429f6d593d429b1b1539642934bb021d2bf05d83d489ef8cd10
+    06d79e3aaa7c3eef2b76af46b02a9c6709fa4a60f662c1433f01a2bfcb2b94cb
+  ].freeze,
   # The cmux-need-gate successor of the lander-bot allowlist cla.yml
   # (2026-12-09; Leo: "i thought we were getting rid of the gcp labels. we
   # have proper ones now that are provider agnostic and can simply add them to
@@ -207,6 +220,22 @@ CLA_ACTION_PINNED_SUCCESSORS = [
     ad54e9097ec6c429f6d593d429b1b1539642934bb021d2bf05d83d489ef8cd10
     manaflow-ai/cla-github-action@699ae41df2aa47a9780c4e05b31bf3305b70a726
     b33bf5e31fd6e0b4c7524834e67c446319febad626461b8b4158a1c915d7a6f2
+  ].freeze,
+  # The comment-App successor of main's cla.yml (2026-12-13): action 3f9d87b
+  # (manaflow-ai/cla-github-action#31) writes the CLA comment with
+  # CLA_COMMENT_TOKEN, a pull-requests write token of manaflow-glaeda-route
+  # minted under the read token's condition, instead of GITHUB_TOKEN, whose
+  # shared budget refused POST issues/comments on #82265 and #82293 ("API rate
+  # limit exceeded for installation"; cmuxterm-hq RFD 0006). It trusts markers
+  # from github-actions[bot] and manaflow-glaeda-route[bot] and edits each with
+  # its author's token. Both mints move from app-id to client-id. Listed before
+  # the rate-limit-wait entry so the transition matrix keeps reading the first
+  # and the last.
+  %w[
+    manaflow-ai/cla-github-action@3b78ca23b6d5da6243e24b0b57baf5dca6ad9085
+    06d79e3aaa7c3eef2b76af46b02a9c6709fa4a60f662c1433f01a2bfcb2b94cb
+    manaflow-ai/cla-github-action@3f9d87b2045c388b13e0d5ab0e329a93cb37470f
+    2f66528cf9b44ef474235949c88f682e945aa5db869b2041aaef2b0f7d40652c
   ].freeze,
   # The rate-limit-wait successor (2026-11-25): action 3b78ca2 waits for
   # GitHub's retry-after or x-ratelimit-reset (capped at 420 s, inside the
@@ -421,7 +450,7 @@ EXPECTED_GUARD_WORKFLOW_DIGEST = "7b9c67a121e79df4453f198adbf6db390b584171960536
 # The guard workflow remains pinned to its reviewed immutable bytes. The CLA
 # policy itself is validated structurally, then authorized by an exact-head
 # trusted review.
-EXPECTED_GUARD_SCRIPT_DIGEST = "67045d2ef8970886c7ae5ea29c1cb118fff57bd3d476bf4c15615d8ea8cb5b6f"
+EXPECTED_GUARD_SCRIPT_DIGEST = "5d20dc8cd86f7d352a2ce03bb7e2eccb4b3bbc4b4c84be987f4d56bd37f1c263"
 # Migration marker for the base v2 guard validator. That validator requires
 # the literal EXPECTED_WORKFLOW_DIGEST while it checks this candidate. The v3
 # validator does not use this inert marker for policy authorization.

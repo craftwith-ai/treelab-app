@@ -371,6 +371,7 @@ VERSION_FREE_LABEL = re.compile(
 # pools: slots() leaves them out, and capability_slots() reads their count
 # (machines, one simulator job each) from CI_OWNED_POOL_SLOTS.
 CAPABILITY_LABELS = ("glaeda-ios-sim",)
+PLAIN_SIM_CAPABILITY = "mac-ios-sim"
 # glaeda's sim-first runner (teamleaderleo/glaeda#1983): one per simulator
 # mini, labelled `glaeda-sim-xcode-<version>` (its Xcode, as the pool label
 # names it) without the pool label or `glaeda-ios-sim`. glaeda keeps it online
@@ -406,6 +407,10 @@ OWNED_GCP_LINUX = ("cmux-fleet-linux-x64",)
 OWNED_FREESTYLE_LINUX = ("cmux-freestyle-linux-x64",)
 # Every owned Linux label a RUNNER_POOLS pool may lead with, and the janitor counts per label.
 OWNED_POOL_LEAD_LINUX = OWNED_EPHEMERAL_LINUX + OWNED_GCP_LINUX + OWNED_FREESTYLE_LINUX
+# The sized owned Linux labels a RUNNER_POOLS pool lists after its Blacksmith size (cmux-linux-16vcpu). Standing
+# runners would carry them; on 2026-12-14 no runner of the organization or the repository did, yet a pool moved onto
+# one. The janitor's roster counts them (queue_janitor.owned_linux_idle()) and runner_pools.py skips one with none online.
+OWNED_SIZED_LINUX = re.compile(r"^cmux-linux-\d+vcpu$")
 # A warm key (owned_warm_state.py): a main commit's first 12 hex digits, or
 # `pr-<number>` for a kept build of that pull request.
 WARM_KEY = re.compile(r"[0-9a-f]{12}|pr-[1-9][0-9]{0,8}")
@@ -429,15 +434,16 @@ LIGHT_CLASS = "light"
 # to another mini; a pinned runner (admission's) is never reused across attempts (ci-macos.yml). Its later
 # attempts are the rescue moving a job that was stuck or refused on attempt 2, and every runs-on sends
 # them to retry_runner (Blacksmith), which ends the loop. Anyone else's re-run follows a code or test
-# failure and goes back to the owned pool on any attempt.
-RESCUE_ACTOR = "github-actions[bot]"
+# failure and goes back to the owned pool on any attempt. The bot is the workflow token's and cmux-bot's, the App
+# owned_pool_rescue.py re-runs with: owned_pool_rescue.RESCUE_ACTORS, the same set (tests/test_ci_rerun_bot_actors.py).
+RESCUE_ACTORS = frozenset({"github-actions[bot]", "cmux-bot[bot]"})
 # The last attempt of the bot's re-runs that may take an owned pool (owned_pool_rescue.LAST_OWNED_ATTEMPT).
 LAST_OWNED_ATTEMPT = 2
 
 
 def host_fault_retry(run_attempt: int, triggering_actor: str | None) -> bool:
-    """The bot's re-run past LAST_OWNED_ATTEMPT (see RESCUE_ACTOR): it goes to Blacksmith."""
-    return run_attempt > LAST_OWNED_ATTEMPT and (triggering_actor or "").strip() == RESCUE_ACTOR
+    """The bot's re-run past LAST_OWNED_ATTEMPT (see RESCUE_ACTORS): it goes to Blacksmith."""
+    return run_attempt > LAST_OWNED_ATTEMPT and (triggering_actor or "").strip() in RESCUE_ACTORS
 MAIN_RESERVE_VARIABLE = "CI_OWNED_MAIN_RESERVE"
 # Machines and root runners main's full suite leaves free for pull requests.
 # 0: main takes the minis like a pull request. Its run holds 9 root runners
@@ -572,9 +578,52 @@ def persistent(label: str) -> bool:
     return bool(OWNED_LABEL.fullmatch(label or ""))
 
 
+# The Xcode the plain labels stand for: they name none, a job on one runs the Xcode its lane pins, and the lane pins
+# the one standard Xcode (RFD 0185). A pool label carries it, so mapping a plain label to its pool needs it: the pin
+# of the lane the picker serves (CMUX_CI_XCODE_APP_PR), else this default.
+STANDARD_XCODE = "27.2"
+# Plain label -> the owned pool its jobs count toward (the glaeda pool label with the standard Xcode).
+PLAIN_POOLS = {"mac-std": "glaeda-std-xcode-{v}", "mac-light": "glaeda-light-xcode-{v}",
+               "mac-root-std": "glaeda-root-std-xcode-{v}", "mac-root-xl": "glaeda-root-xl-xcode-{v}",
+               "mac-root-light": "glaeda-root-light-xcode-{v}", "mac-gui": "glaeda-gui-std-xcode-{v}"}
+
+
+def standard_xcode(env: Mapping[str, str] | None = None) -> str:
+    """The standard Xcode version the plain labels stand for (the lane's CMUX_CI_XCODE_APP_PR pin, else STANDARD_XCODE)."""
+    match = XCODE_APP.search((os.environ if env is None else env).get("CMUX_CI_XCODE_APP_PR") or "")
+    return match.group(1) if match else STANDARD_XCODE
+
+
+def pool_form(label: str, env: Mapping[str, str] | None = None) -> str:
+    """The owned pool a label counts toward: a plain label (mac-std, mac-light, mac-root-*, mac-gui) maps to its
+    glaeda pool label with the standard Xcode, any other label comes back unchanged. The picker's reservation
+    markers, the janitor's per-pool counts and the rescue's depth reads are keyed by the pool, so a job on either
+    spelling counts the same (RFD 0185 phase 2)."""
+    template = PLAIN_POOLS.get(label or "")
+    return template.format(v=standard_xcode(env)) if template else label
+
+
+_PLAIN_OF = re.compile(rf"glaeda-(?P<role>root-|side-|gui-)?(?P<klass>xl|std|light)-xcode-{XCODE_VERSION}")
+
+
+def plain_form(label: str) -> str:
+    """The plain label (RFD 0185) an owned pool label's runners answer to: root runners mac-root-<class>, gui runners
+    mac-gui, every other std or xl runner mac-std and every light one mac-light. Any other label (a namespaced pool,
+    an empty one, one already plain) comes back unchanged."""
+    match = _PLAIN_OF.fullmatch(label or "")
+    if not match:
+        return label
+    role, klass = (match["role"] or "").rstrip("-"), match["klass"]
+    if role == "gui":
+        return "mac-gui"
+    if role == "root":
+        return f"mac-root-{klass}"
+    return "mac-light" if klass == "light" else "mac-std"
+
+
 def version_free(label: str) -> bool:
     """One of glaeda's version-free owned Mac labels (VERSION_FREE_LABEL): owned machines, but no pool of this picker."""
-    return bool(VERSION_FREE_LABEL.fullmatch(label or ""))
+    return label in PLAIN_POOLS or bool(VERSION_FREE_LABEL.fullmatch(label or ""))
 
 
 def version_free_class(label: str) -> str:
@@ -586,6 +635,11 @@ def version_free_class(label: str) -> str:
 def sim_first(label: str) -> bool:
     """glaeda's sim-first simulator label (SIM_FIRST_LABEL): not a pool, but a job queued there can wait too."""
     return bool(SIM_FIRST_LABEL.fullmatch(label or ""))
+
+
+def ios_retry_keeps_pool(label: str) -> bool:
+    """Xcode 27.2 iOS jobs need a host Swift runtime missing from the macOS 26 retry image."""
+    return (persistent(label) or sim_first(label)) and label.endswith("-xcode-27.2")
 
 
 def sim_first_label(pr_xcode_app: str | None) -> str:
@@ -1119,6 +1173,10 @@ def capability_slots(raw: str | None) -> dict[str, int]:
         return {}
     if not isinstance(data, Mapping):
         return {}
+    # The iOS picker and janitor share the old accounting key. Prefer the
+    # plain count, even if invalid, so a stale alias cannot restore capacity.
+    if PLAIN_SIM_CAPABILITY in data:
+        data = {**data, SIM_FIRST_CAPABILITY: data[PLAIN_SIM_CAPABILITY]}
     return {str(label): count for label, count in data.items()
             if str(label) in CAPABILITY_LABELS and isinstance(count, int) and not isinstance(count, bool) and count > 0}
 
@@ -1167,9 +1225,9 @@ def _slots(raw: str | None, pr_xcode_app: str | None = None) -> tuple[dict[str, 
             # Side runners are a pool's machines less its root runners (side_runner()), so a count is a mistake.
             problems.append(f"{SLOTS_VARIABLE} entry {label!r} names side runners, which are counted "
                             "as the pool's machines less its root runners")
-        elif label in CAPABILITY_LABELS:
+        elif label in CAPABILITY_LABELS or label == PLAIN_SIM_CAPABILITY:
             continue
-        elif version_free_class(label):
+        elif version_free_class(label) or label in PLAIN_POOLS:
             # A version-free label's runners (mac-std: every std root, side and pool runner): counted as given. It
             # names no Xcode, so it is never one of the pin's pools (owned_pools()) and takes no part in the pin
             # check below; pool() reads it as that label's capacity.
@@ -1188,6 +1246,13 @@ def _slots(raw: str | None, pr_xcode_app: str | None = None) -> tuple[dict[str, 
             problems.append(f"{SLOTS_VARIABLE} entry {label!r} is not an owned pool label "
                             "(glaeda-[root-|gui-]<class>-xcode-<version>), class (std, light, xl, root-std, gui-std, ...) "
                             "or version-free label (mac-std, mac-light, mac-gui, mac-gateway)")
+    # A plain root is a subset of the same machines, just like a versioned root.
+    for label in list(free):
+        if label.startswith("mac-root-"):
+            parent = "mac-light" if label == "mac-root-light" else "mac-std"
+            if free[label] > free.get(parent, 0):
+                problems.append(f"{SLOTS_VARIABLE} gives {label} more root runners than {parent} machines")
+                del free[label]
     # A full label is more specific than its class, so it wins.
     counted = {**by_class, **counted}
     for label, count in list(counted.items()):
