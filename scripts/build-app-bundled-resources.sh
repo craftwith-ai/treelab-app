@@ -199,6 +199,7 @@ fingerprint="$({
   fingerprint_toolchain
   printf 'helper-display=%s\n' "${CMUX_CUA_HELPER_DISPLAY_NAME:-}"
   printf 'ghostty-helper-crash-subdir=%s\n' "${CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR:-}"
+  printf 'ghostty-helper-sentry=%s\n' "${CMUX_GHOSTTY_HELPER_SENTRY:-}"
   printf 'bundle-id=%s\n' "${PRODUCT_BUNDLE_IDENTIFIER:-}"
   hash_git_worktree "${SRCROOT}/ghostty"
   hash_swiftpm_resource_bundles "$DEST"

@@ -7,6 +7,8 @@ LIB_NAME="libcmux_command_palette_nucleo_ffi.dylib"
 BUILD_OUTPUT_DIR="${TARGET_BUILD_DIR:-${CRATE_DIR}/target}/cmux-nucleo-ffi"
 # shellcheck source=scripts/build-phase-caller-path.sh
 . "${ROOT}/scripts/build-phase-caller-path.sh"
+# rustup reads the Rust version from the crate folder's rust-toolchain.toml.
+cd "${CRATE_DIR}"
 
 if ! command -v cargo >/dev/null 2>&1; then
   case "${CMUX_NUCLEO_FFI_REQUIRE_CARGO:-${CI:-0}}" in
@@ -84,7 +86,7 @@ for target in ${requested_targets}; do
   esac
   seen_targets="${seen_targets} ${target}"
   ensure_rust_target "$target"
-  cargo build --manifest-path "${CRATE_DIR}/Cargo.toml" --release --target "$target"
+  cargo build --manifest-path "${CRATE_DIR}/Cargo.toml" --locked --release --target "$target"
   source_lib="${CRATE_DIR}/target/${target}/release/${LIB_NAME}"
   if [ ! -f "${source_lib}" ]; then
     echo "error: expected nucleo FFI library at ${source_lib}" >&2

@@ -41,6 +41,10 @@
 # itself comes before every other check, so an upstream merge that changes what the build runs, committed without its
 # review, turns this red before any of it runs.
 #
+# The third-party guard and its tests (lane audit-moteur), so a bundled library or vendored package that changes or
+# arrives without its manifest entry (third-party.json: version, origin, sha256), a Rust crate of the app built past its
+# Cargo.lock or on a moving Rust version, or a ghostty helper built with its crash reporter turns this red.
+#
 # Usage: scripts/treelab/verify.sh [extra verify-local.py options]
 # Exits 1 at the first red Treelab check, otherwise with verify-local.py's code.
 set -euo pipefail
@@ -77,6 +81,9 @@ TREELAB_CHECKS=(
   "bash scripts/treelab/test-app-doors.sh"
   "bash scripts/treelab/test-build-inputs.sh"
   "bash scripts/treelab/test-merge-upstream.sh"
+  "python3 -I scripts/treelab/check-third-party.py"
+  "python3 scripts/treelab/test-check-third-party.py"
+  "bash scripts/treelab/test-nucleo-build.sh"
 )
 
 cd "$ROOT"

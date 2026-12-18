@@ -87,9 +87,10 @@ CLEAN_ENV=(
   CMUX_GHOSTTYKIT_CACHE_DIR="$GHOSTTYKIT_CACHE"
   CMUX_GHOSTTYKIT_NO_PREBUILT=1
   ZIG_GLOBAL_CACHE_DIR="$ZIG_CACHE"
-  # The ghostty helper bundled in the app keeps Sentry on: a crash of it writes a report under
-  # ~/.local/state/<subdir>, Treelab's folder, never cmux's. It is built, never taken from a cache, which upstream
-  # checks only against a file of that same cache.
+  # The ghostty helper bundled in the app is built without Sentry: it writes no crash report. Were it built with,
+  # reports would go under ~/.local/state/<subdir>, Treelab's folder, never cmux's. It is built, never taken from a
+  # cache, which upstream checks only against a file of that same cache.
+  CMUX_GHOSTTY_HELPER_SENTRY=false
   CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="treelab/crash"
   CMUX_DISABLE_GHOSTTY_HELPER_CACHE=1
   # Upstream's build names the Computer Use helper with it (name, permission prompts); the
@@ -110,9 +111,13 @@ echo "==> Checking tools"
 run xcrun clang --version >/dev/null || { echo "error: Xcode cannot run (license: sudo xcodebuild -license accept)" >&2; exit 1; }
 run xcrun metal --version >/dev/null 2>&1 || { echo "error: Metal toolchain missing (xcodebuild -downloadComponent MetalToolchain)" >&2; exit 1; }
 run cargo --version >/dev/null || { echo "error: cargo not found (rustup default stable)" >&2; exit 1; }
-DIFF_RUST_TOOLCHAIN="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/{print $2; exit}' Native/DiffSidecar/rust-toolchain.toml)"
-run rustup toolchain install "$DIFF_RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt >/dev/null
-run rustup target add --toolchain "$DIFF_RUST_TOOLCHAIN" aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+# Each Rust crate of the app names its exact Rust version in its folder; rustup installs it from its signed channel.
+for toolchain_file in Native/DiffSidecar/rust-toolchain.toml Native/CommandPaletteNucleoFFI/rust-toolchain.toml; do
+  rust_toolchain="$(awk -F '"' '/^[[:space:]]*channel[[:space:]]*=/{print $2; exit}' "$toolchain_file")"
+  [[ -n "$rust_toolchain" ]] || { echo "error: no Rust version in $toolchain_file" >&2; exit 1; }
+  run rustup toolchain install "$rust_toolchain" --profile minimal --component clippy,rustfmt >/dev/null
+  run rustup target add --toolchain "$rust_toolchain" aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+done
 
 echo "==> Computer Use helper source (cmux-cua without its PostHog telemetry)"
 # Upstream compiles the Computer Use helper from cmux-cua, whose binary carries a PostHog capture URL

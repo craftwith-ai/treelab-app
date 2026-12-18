@@ -7,7 +7,11 @@
 #   B. with CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR=treelab/crash, it is built with treelab/crash;
 #   C. a helper cached for cmux/crash is never reused for another folder: Zig builds again;
 #   D. scripts/treelab/build.sh hands the build treelab/crash and no helper cache;
-#   E. the bundled-resources phase rebuilds when the folder changes (it is in its fingerprint).
+#   E. the bundled-resources phase rebuilds when the folder changes (it is in its fingerprint);
+#   F. with CMUX_GHOSTTY_HELPER_SENTRY=false the helper is built without Sentry (-Dsentry=false), which
+#      writes no crash report at all; without the variable, upstream's build is unchanged;
+#   G. a helper cached with Sentry is never reused without it;
+#   H. scripts/treelab/build.sh builds it without Sentry, and the bundled-resources phase rebuilds when it changes.
 # A fake Zig records its arguments and writes an empty helper: nothing is compiled.
 # Usage: scripts/treelab/test-ghostty-helper-crash-dir.sh   (exit 0 = all pass)
 set -euo pipefail
@@ -38,10 +42,11 @@ chmod +x "$prefix/bin/ghostty"
 SH
 chmod +x "$FAKE_ZIG"
 
-# build_helper <log> <cache dir> [crash subdir]: runs the helper build in a clean environment.
+# build_helper <log> <cache dir> [crash subdir or ""] [sentry]: runs the helper build in a clean environment.
 build_helper() {
   local log="$1" cache="$2" vars=()
-  (($# > 2)) && vars+=(CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="$3")
+  (($# > 2)) && [[ -n "$3" ]] && vars+=(CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR="$3")
+  (($# > 3)) && vars+=(CMUX_GHOSTTY_HELPER_SENTRY="$4")
   : >"$log"
   env -i HOME="$WORK/home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$WORK" \
     CMUX_ZIG="$FAKE_ZIG" ZIG_REQUIRED="0.0.0-fake" FAKE_ZIG_LOG="$log" \
@@ -94,8 +99,42 @@ else
   fail "E build-app-bundled-resources.sh ignores CMUX_GHOSTTY_HELPER_CRASH_REPORT_SUBDIR"
 fi
 
+# F
+if ! grep -q -- '-Dsentry' "$WORK/a.log"; then
+  pass "F without the variable, upstream's build is unchanged"
+else
+  fail "F without the variable, Zig received a Sentry option: $(cat "$WORK/a.log")"
+fi
+build_helper "$WORK/f.log" "$WORK/cache-f" treelab/crash false
+if grep -q -- ' -Dsentry=false' "$WORK/f.log"; then
+  pass "F CMUX_GHOSTTY_HELPER_SENTRY=false builds the helper without Sentry"
+else
+  fail "F Zig did not receive -Dsentry=false: $(cat "$WORK/f.log" "$WORK/f.log.out")"
+fi
+
+# G
+build_helper "$WORK/g1.log" "$WORK/cache-g" treelab/crash
+build_helper "$WORK/g2.log" "$WORK/cache-g" treelab/crash false
+if grep -q -- ' -Dsentry=false' "$WORK/g2.log"; then
+  pass "G a helper cached with Sentry is not reused without it"
+else
+  fail "G Zig did not build without Sentry (cached helper reused): $(cat "$WORK/g2.log.out")"
+fi
+
+# H
+if grep -qE '^[[:space:]]*CMUX_GHOSTTY_HELPER_SENTRY=false$' "$BUILD"; then
+  pass "H build.sh builds the helper without Sentry"
+else
+  fail "H build.sh does not set CMUX_GHOSTTY_HELPER_SENTRY=false"
+fi
+if grep -q 'CMUX_GHOSTTY_HELPER_SENTRY' "$REPO/scripts/build-app-bundled-resources.sh"; then
+  pass "H the bundled-resources fingerprint includes the Sentry choice"
+else
+  fail "H build-app-bundled-resources.sh ignores CMUX_GHOSTTY_HELPER_SENTRY"
+fi
+
 if ((failures > 0)); then
   echo "$failures test(s) failed" >&2
   exit 1
 fi
-echo "all ghostty helper crash folder tests passed"
+echo "all ghostty helper crash report tests passed"
