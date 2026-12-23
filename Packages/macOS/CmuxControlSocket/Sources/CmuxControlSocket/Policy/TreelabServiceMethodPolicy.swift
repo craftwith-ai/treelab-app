@@ -23,6 +23,13 @@ public struct TreelabServiceMethodPolicy: Sendable {
             || !Self.servicePrefixes.contains { method.hasPrefix($0) }
     }
 
+    /// The CodeRouter handoff request of a raw socket line when this brand refuses it, else `nil`.
+    /// The socket answers it before its dispatchers, with the request's own id.
+    public func refusedHandoff(line: String) -> ControlRequest? {
+        guard !branding.offersManaflowServices, CodeRouterHandoffRoute(line: line) != nil else { return nil }
+        return ControlRequestParser().lenientRequest(fromLine: SocketClientCapabilityCommand(line)?.command ?? line)
+    }
+
     /// What a refused caller reads.
     public var refusalMessage: String {
         "\(branding.displayName) has no online account, billing, CodeRouter or feedback service."

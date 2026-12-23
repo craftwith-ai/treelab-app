@@ -2558,7 +2558,8 @@ class TerminalController {
             let receivedHandoffRoute = CodeRouterHandoffRoute(line: receivedCommand)
             // Answered here: `begin` and `arm` never reach the dispatchers, where the other methods are refused.
             if receivedHandoffRoute != nil,
-               let refusal = Self.serviceRefusalResponse(method: "coderouter.handoff", id: nil) {
+               let refused = TreelabServiceMethodPolicy().refusedHandoff(line: receivedCommand),
+               let refusal = Self.serviceRefusalResponse(method: refused.method, id: refused.id.map(\.foundationObject)) {
                 _ = await writer.writeAll(Data((refusal + "\n").utf8))
                 return
             }
