@@ -511,6 +511,8 @@ extension TerminalController {
         if !ChiefSettings.isEnabled {
             methods.removeAll { $0.hasPrefix("chief.") }
         }
+        let services = TreelabServiceMethodPolicy()
+        methods.removeAll { !services.allows(method: $0) }
 
         return [
             "protocol": "cmux-socket",

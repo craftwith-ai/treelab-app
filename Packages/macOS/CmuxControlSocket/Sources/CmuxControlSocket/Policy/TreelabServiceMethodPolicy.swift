@@ -7,6 +7,8 @@ public struct TreelabServiceMethodPolicy: Sendable {
     /// The error code of a refused method.
     public static let refusalCode = "service_unavailable"
 
+    private static let servicePrefixes = ["auth.", "billing.", "vm.billing_", "coderouter.", "feedback."]
+
     private let branding: AppBranding
 
     /// Creates the policy for `branding` (the running app's brand by default).
@@ -16,7 +18,9 @@ public struct TreelabServiceMethodPolicy: Sendable {
 
     /// Whether this brand answers `method`.
     public func allows(method: String) -> Bool {
-        true
+        branding.offersManaflowServices
+            || method == "auth.login"
+            || !Self.servicePrefixes.contains { method.hasPrefix($0) }
     }
 
     /// What a refused caller reads.
