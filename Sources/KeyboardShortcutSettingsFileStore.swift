@@ -8,7 +8,7 @@ nonisolated private let cmuxSettingsFileStoreLogger = Logger(subsystem: "com.cmu
 
 final class CmuxSettingsFileStore {
     static let currentSchemaVersion = 1
-    static let schemaURLString = "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json"
+    static let schemaURLString = TreelabConfigSchemaFile.current.address
     private static let legacySchemaURLString = "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux-settings.schema.json"
     private static let backupsDefaultsKey = "cmux.settingsFile.backups.v1"
     private static let importedManagedDefaultsDefaultsKey = "cmux.settingsFile.importedManagedDefaults.v1"
@@ -109,6 +109,7 @@ final class CmuxSettingsFileStore {
         self.onConfigurationIssue = onConfigurationIssue
         importedManagedDefaults = Self.loadImportedManagedDefaults(defaults: userDefaults)
         bootstrapPrimaryTemplateIfNeeded()
+        installSchemaFile()
         reload(applyLiveDefaultSideEffects: false)
         guard startWatching else { return }
         watchers = ([primaryPath] + fallbackPaths).map { FileWatcher(path: $0) }
@@ -257,6 +258,19 @@ final class CmuxSettingsFileStore {
             try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         } catch {
             cmuxSettingsFileStoreLogger.warning("failed to bootstrap \(self.primaryPath, privacy: .private(mask: .hash)): \(String(describing: error), privacy: .private(mask: .hash))")
+        }
+    }
+
+    /// Treelab: `$schema` names a file on this Mac. Only for the user's own settings file.
+    private func installSchemaFile() {
+        guard primaryPath == Self.defaultPrimaryPath else { return }
+        do {
+            try TreelabConfigSchemaFile.current.install(
+                configURL: URL(fileURLWithPath: primaryPath),
+                fileManager: fileManager
+            )
+        } catch {
+            cmuxSettingsFileStoreLogger.warning("failed to install the settings schema: \(String(describing: error), privacy: .private(mask: .hash))")
         }
     }
 

@@ -51,6 +51,18 @@ struct TreelabConfigSchemaFileTests {
         #expect(try String(contentsOf: config, encoding: .utf8).contains(file.address))
     }
 
+    /// JSONSerialization writes `/` as `\/`; the schema had another name before `cmux.json`.
+    @Test(arguments: [
+        #"https:\/\/raw.githubusercontent.com\/manaflow-ai\/cmux\/main\/web\/data\/cmux.schema.json"#,
+        "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux-settings.schema.json",
+    ]) func otherSpellingsMoveToo(_ address: String) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write("{\"$schema\": \"\(address)\"}")
+        let file = TreelabConfigSchemaFile(branding: .treelab, directory: directory)
+        try file.install(configURL: config)
+        #expect(try String(contentsOf: config, encoding: .utf8) == "{\"$schema\": \"\(file.address)\"}")
+    }
+
     @Test func anotherSchemaAndCmuxStayUntouched() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let own = "{\"$schema\": \"https://example.com/mine.json\"}"
