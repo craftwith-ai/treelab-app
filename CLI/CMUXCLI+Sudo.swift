@@ -1,9 +1,19 @@
+import CmuxFoundation
 import CmuxSudoBroker
 import Darwin
 import Foundation
 
 extension CMUXCLI {
+    /// Refuses before anything is written when the brand brokers no `sudo` (Treelab): nobody would
+    /// answer the request.
+    private func refusesSudo() -> Bool {
+        guard !AppBranding.current.brokersSudo else { return false }
+        writeSudoError("sudo: \(AppBranding.current.displayName) does not broker sudo; run sudo in a terminal")
+        return true
+    }
+
     func runSudoCommand(commandArgs: [String]) throws -> Int32 {
+        if refusesSudo() { return 1 }
         let context = try sudoCLIContext()
         let requesterProcessIdentifier = getpid()
         guard let requesterIdentity = sudoRequesterIdentity(
@@ -39,6 +49,7 @@ extension CMUXCLI {
     }
 
     func runHiddenSudoRunner(commandArgs: [String]) -> Int32 {
+        if refusesSudo() { return 1 }
         guard commandArgs.count == 2,
               let expectedManifestData = Data(base64Encoded: commandArgs[1]) else {
             return 2
@@ -67,7 +78,8 @@ extension CMUXCLI {
     }
 
     func runHiddenSudoPrivilegedExecutor(commandArgs: [String]) -> Int32 {
-        SudoPrivilegedExecutor().run(arguments: commandArgs)
+        if refusesSudo() { return 1 }
+        return SudoPrivilegedExecutor().run(arguments: commandArgs)
     }
 
     private func sudoCLIContext() throws -> SudoCLIContext {

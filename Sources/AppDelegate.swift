@@ -1522,7 +1522,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         cloudBannerDismissalStore = CloudBannerDismissalStore(defaults: .standard)
         sshClipboardWriteTrustStore = SSHClipboardWriteTrustStore(defaults: .standard)
         let fileManager = FileManager.default
-        if let bundleIdentifier = Bundle.main.bundleIdentifier,
+        if AppBranding.current.brokersSudo,
+           let bundleIdentifier = Bundle.main.bundleIdentifier,
            !bundleIdentifier.isEmpty,
            let applicationSupportDirectory = fileManager.urls(
                for: .applicationSupportDirectory,
