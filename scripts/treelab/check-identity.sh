@@ -50,6 +50,8 @@ feed="$(key SUFeedURL)"
 ok "Sparkle feed inert ($feed), automatic checks off"
 [[ -z "$(key SUPublicEDKey)" ]] || fail "SUPublicEDKey is set: updates signed with someone else's key would be accepted"
 ok "no update signing key"
+[[ ! -e "$APP/Contents/Resources/bin/submit-cmux-profile" ]] || fail "submit-cmux-profile is bundled: it mails profiles to Manaflow"
+ok "no profile mailed to Manaflow"
 
 # No browser, "Open With", Services menu, link, AppleScript nor extension: every door is listed before failing.
 python3 -I "$ROOT/scripts/treelab/app-doors.py" check "$APP" || fail "doors open to macOS"
