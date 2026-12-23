@@ -1,3 +1,4 @@
+import CmuxFoundation
 import AppKit
 import Foundation
 
@@ -274,8 +275,7 @@ extension AppDelegate {
             // workspace-layout customization.
             openWorkspaceLayoutsCustomization()
         case .alertSecondButtonReturn:
-            guard let url = URL(string: "https://cmux.com/docs/custom-commands") else { return }
-            NSWorkspace.shared.open(url)
+            NSWorkspace.shared.open(AppBranding.current.docsPage("https://cmux.com/docs/custom-commands"))
         default:
             break
         }

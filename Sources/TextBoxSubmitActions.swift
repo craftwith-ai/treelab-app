@@ -1,3 +1,4 @@
+import CmuxFoundation
 import AppKit
 import CmuxAppKitSupportUI
 import CmuxWorkspaces
@@ -628,9 +629,8 @@ extension TextBoxInputContainer {
     }
 
     func openSubmitActionsDocumentation() {
-        guard let url = URL(string: "https://github.com/manaflow-ai/cmux/blob/main/docs/configuration.md#terminaltextboxsubmitactions") else {
-            return
-        }
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.open(AppBranding.current.docsPage(
+            "https://github.com/manaflow-ai/cmux/blob/main/docs/configuration.md#terminaltextboxsubmitactions"
+        ))
     }
 }

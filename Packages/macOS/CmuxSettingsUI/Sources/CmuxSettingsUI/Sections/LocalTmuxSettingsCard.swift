@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import SwiftUI
 
@@ -42,12 +43,14 @@ struct LocalTmuxSettingsCard: View {
                     .disabled(model.phase != .idle)
                     .accessibilityIdentifier("SettingsTerminalLocalTmuxRefreshButton")
 
-                    Link(
-                        String(localized: "settings.terminal.localTmux.details", defaultValue: "Details", bundle: .module),
-                        destination: URL(string: "https://github.com/manaflow-ai/cmux/blob/main/docs/local-tmux.md")!
-                    )
-                    .cmuxFont(.caption)
-                    .accessibilityIdentifier("SettingsTerminalLocalTmuxDocsLink")
+                    if let docs = AppBranding.current.page("https://github.com/manaflow-ai/cmux/blob/main/docs/local-tmux.md") {
+                        Link(
+                            String(localized: "settings.terminal.localTmux.details", defaultValue: "Details", bundle: .module),
+                            destination: docs
+                        )
+                        .cmuxFont(.caption)
+                        .accessibilityIdentifier("SettingsTerminalLocalTmuxDocsLink")
+                    }
                 }
             }
 

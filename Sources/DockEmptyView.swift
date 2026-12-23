@@ -88,12 +88,11 @@ struct DockEmptyView: View {
     }
 
     private func openDockDocs() {
-        guard let url = URL(string: "https://cmux.com/docs/dock") else { return }
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.open(AppBranding.current.docsPage("https://cmux.com/docs/dock"))
     }
 
     private var agentPrompt: String {
-        AppBranding.current.withOwnFolders(String(
+        AppBranding.current.withOwnPages(AppBranding.current.withOwnFolders(String(
             localized: "dock.empty.agentPrompt",
             defaultValue: """
             Set up cmux Dock controls for the current context.
@@ -151,6 +150,6 @@ struct DockEmptyView: View {
             - Validate that the JSON parses.
             - Summarize what each control does and any commands the user should review before trusting the Dock config.
             """
-        ))
+        )))
     }
 }

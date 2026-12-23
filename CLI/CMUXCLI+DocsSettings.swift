@@ -2,8 +2,8 @@ import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
-    static let settingsDocsURL = "https://cmux.com/docs/configuration#cmux-json"
-    static let settingsSchemaURL = "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json"
+    static let settingsDocsURL = AppBranding.current.docsPage("https://cmux.com/docs/configuration#cmux-json").absoluteString
+    static let settingsSchemaURL = TreelabConfigSchemaFile.current.address
     // The app's own settings files (`CmuxConfigLocation`): the CLI also reads them through these paths.
     static let primarySettingsDisplayPath = "\(AppBranding.current.configDirectoryDisplayPath)/cmux.json"
     static let legacySettingsDisplayPath = "\(AppBranding.current.configDirectoryDisplayPath)/settings.json"
@@ -24,14 +24,15 @@ extension CMUXCLI {
         let rawResources: [DocsResource]
         let commands: [String]
 
-        /// This reference with `transform` applied to the texts it shows (summary, commands).
+        /// This reference with `transform` applied to the texts it shows (summary, commands), and
+        /// only the pages the running brand opens.
         func mapTexts(_ transform: (String) -> String) -> DocsReference {
             DocsReference(
                 topic: topic,
                 aliases: aliases,
                 summary: transform(summary),
-                webURL: webURL,
-                rawResources: rawResources,
+                webURL: AppBranding.current.docsPage(webURL).absoluteString,
+                rawResources: rawResources.filter { AppBranding.current.page($0.url) != nil },
                 commands: commands.map(transform)
             )
         }
@@ -68,7 +69,9 @@ extension CMUXCLI {
         }
     }
 
-    private static let workflowExamplesURL = "https://github.com/manaflow-ai/cmux/blob/main/skills/cmux-customization/references/examples.md"
+    private static let workflowExamplesURL = AppBranding.current.docsPage(
+        "https://github.com/manaflow-ai/cmux/blob/main/skills/cmux-customization/references/examples.md"
+    ).absoluteString
 
     /// Uses the existing CLI bundle and language lookup for workflow prose.
     static func workflowText(_ key: String, _ defaultValue: String) -> String {

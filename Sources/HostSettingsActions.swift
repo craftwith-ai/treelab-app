@@ -466,8 +466,8 @@ final class HostSettingsActions: SettingsHostActions {
     }
 
     func sendFeedback() {
-        guard let url = URL(string: "https://github.com/manaflow-ai/cmux/issues/new") else { return }
-        NSWorkspace.shared.open(url)
+        let branding = AppBranding.current
+        NSWorkspace.shared.open(branding.page("https://github.com/manaflow-ai/cmux/issues/new") ?? branding.helpLinks.support)
     }
 
     func sendTestNotification() {

@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 extension CMUXCLI {
@@ -30,7 +31,7 @@ extension CMUXCLI {
             throw CLIError(message: usage, exitCode: 2)
         }
 
-        let content = cloud ? Self.cloudGuide : Self.overviewGuide
+        let content = AppBranding.current.withOwnPages(cloud ? Self.cloudGuide : Self.overviewGuide)
         if jsonOutput {
             print(jsonString(["topic": cloud ? "cloud" : "cmux", "format": "markdown", "content": content]))
         } else {

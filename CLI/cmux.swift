@@ -46210,14 +46210,22 @@ export default {
         print()
         print(shortcuts)
         print()
-        print("  \(bold)Docs\(reset)\(subdued)                https://cmux.com/docs\(reset)")
-        print("  \(bold)Discord\(reset)\(subdued)             https://discord.gg/xsgFEVrWCZ\(reset)")
-        print("  \(bold)GitHub\(reset)\(subdued)              https://github.com/manaflow-ai/cmux (please leave a star ⭐)\(reset)")
-        print("  \(bold)Email\(reset)\(subdued)               founders@cmux.com\(reset)")
+        let branding = AppBranding.current
+        if branding.offersManaflowServices {
+            print("  \(bold)Docs\(reset)\(subdued)                https://cmux.com/docs\(reset)")
+            print("  \(bold)Discord\(reset)\(subdued)             https://discord.gg/xsgFEVrWCZ\(reset)")
+            print("  \(bold)GitHub\(reset)\(subdued)              https://github.com/manaflow-ai/cmux (please leave a star ⭐)\(reset)")
+            print("  \(bold)Email\(reset)\(subdued)               founders@cmux.com\(reset)")
+        } else {
+            print("  \(bold)Docs\(reset)\(subdued)                \(branding.helpLinks.docs.absoluteString)\(reset)")
+            print("  \(bold)Support\(reset)\(subdued)             \(branding.helpLinks.support.absoluteString)\(reset)")
+        }
         print()
         print("  \(subdued)Run \(reset)\(bold)cmux --help\(reset)\(subdued) for all commands.\(reset)")
         print("  \(subdued)Run \(reset)\(bold)cmux shortcuts\(reset)\(subdued) to edit shortcuts.\(reset)")
-        print("  \(subdued)Run \(reset)\(bold)cmux feedback\(reset)\(subdued) to report a bug.\(reset)")
+        if branding.offersManaflowServices {
+            print("  \(subdued)Run \(reset)\(bold)cmux feedback\(reset)\(subdued) to report a bug.\(reset)")
+        }
         print()
     }
 
