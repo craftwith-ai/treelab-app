@@ -206,6 +206,8 @@ if plutil -extract SUPublicEDKey raw "$PLIST" >/dev/null 2>&1; then plutil -remo
 plutil -replace LSUIElement -bool YES "$PLIST"
 # No door open to macOS: no link, "Open With", Services menu nor AppleScript (the terminal is reached from Treelab).
 python3 -I "$ROOT/scripts/treelab/app-doors.py" close "$APP"
+# start-cmux-profiling hands its captures to this helper, which mails them to Manaflow; without it they stay on this Mac.
+rm -f "$APP/Contents/Resources/bin/submit-cmux-profile"
 
 echo "==> Brand: texts, icons, terminal themes"
 BRAND="$ROOT/scripts/treelab/brand"

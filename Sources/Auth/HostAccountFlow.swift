@@ -264,6 +264,7 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     /// account. The browser may still hold a cmux session; the page's chooser
     /// offers "continue as" that account or a different one.
     func switchAccount() async {
+        guard AppBranding.current.offersManaflowServices else { return }
         // Clicking again while a switch's window is open (it may be behind
         // other windows) replaces that attempt with a fresh window; the
         // sign-out already happened, so it is not repeated. A click while the

@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 struct AboutLicenseContent {
@@ -6,7 +7,7 @@ struct AboutLicenseContent {
 
     init(
         bundle: Bundle,
-        repositoryURL: URL = URL(string: "https://github.com/manaflow-ai/cmux")!
+        repositoryURL: URL = AppBranding.current.helpLinks.source
     ) {
         self.bundle = bundle
         self.repositoryURL = repositoryURL

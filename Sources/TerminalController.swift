@@ -2556,6 +2556,12 @@ class TerminalController {
             // Treelab: one classification of the line answers every handoff gate below (the three
             // checks decoded the whole JSON line again at each gate; same rule, CodeRouterHandoffRoute).
             let receivedHandoffRoute = CodeRouterHandoffRoute(line: receivedCommand)
+            // Answered here: `begin` and `arm` never reach the dispatchers, where the other methods are refused.
+            if receivedHandoffRoute != nil,
+               let refusal = Self.serviceRefusalResponse(method: "coderouter.handoff", id: nil) {
+                _ = await writer.writeAll(Data((refusal + "\n").utf8))
+                return
+            }
             // Arm, begin, and complete use an exact JSON frame. Do not let
             // Foundation trimming turn a surrounding-whitespace frame into a
             // valid proof-bearing request.
