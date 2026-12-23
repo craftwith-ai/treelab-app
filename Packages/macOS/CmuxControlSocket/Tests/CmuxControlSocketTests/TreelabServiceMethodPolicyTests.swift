@@ -21,6 +21,18 @@ struct TreelabServiceMethodPolicyTests {
         #expect(TreelabServiceMethodPolicy(branding: .cmux).allows(method: method))
     }
 
+    /// The handoff is refused before the dispatchers: its refusal keeps the request's id, or the
+    /// client reports a mismatched response instead of the reason.
+    @Test(arguments: ["begin", "arm", "complete"]) func aRefusedHandoffKeepsItsRequest(_ step: String) {
+        let line = #"{"id":"r-1","method":"coderouter.handoff.\#(step)","params":{}}"#
+        let refused = TreelabServiceMethodPolicy(branding: .treelab).refusedHandoff(line: line)
+        #expect(refused?.id == .string("r-1"))
+        #expect(refused?.method == "coderouter.handoff.\(step)")
+        #expect(TreelabServiceMethodPolicy(branding: .cmux).refusedHandoff(line: line) == nil)
+        let other = #"{"id":"r-1","method":"system.ping","params":{}}"#
+        #expect(TreelabServiceMethodPolicy(branding: .treelab).refusedHandoff(line: other) == nil)
+    }
+
     @Test(arguments: local) func localMethodsStay(_ method: String) {
         #expect(TreelabServiceMethodPolicy(branding: .treelab).allows(method: method))
     }
