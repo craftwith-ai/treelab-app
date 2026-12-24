@@ -89,12 +89,13 @@ extension cmuxApp {
         helpResourceButton(.changelog)
     }
 
+    @ViewBuilder
     private var agentIntegrationsHelpMenu: some View {
-        Menu(String(localized: "menu.help.agentIntegrations", defaultValue: "Agent Integrations")) {
-            helpResourceButton(.claudeCodeTeams)
-            helpResourceButton(.ohMyOpenCode)
-            helpResourceButton(.ohMyCodex)
-            helpResourceButton(.ohMyClaudeCode)
+        let resources: [CmuxHelpResource] = [.claudeCodeTeams, .ohMyOpenCode, .ohMyCodex, .ohMyClaudeCode]
+        if resources.contains(where: { Self.helpResourceDestination($0) != nil }) {
+            Menu(String(localized: "menu.help.agentIntegrations", defaultValue: "Agent Integrations")) {
+                ForEach(resources, id: \.self) { helpResourceButton($0) }
+            }
         }
     }
 
@@ -108,9 +109,8 @@ extension cmuxApp {
     }
 
     /// Where a Help menu entry leads for the running brand. Treelab sends its guide, release
-    /// notes and support entries to treelab.sh and has no community chat (`nil` hides the entry);
-    /// the detailed docs pages stay on cmux.com, which documents the same features. Upstream
-    /// cmux is unchanged.
+    /// notes and support entries to treelab.sh; it has no community chat and opens none of
+    /// Manaflow's detailed docs pages (`nil` hides the entry). Upstream cmux is unchanged.
     static func helpResourceDestination(
         _ resource: CmuxHelpResource,
         branding: AppBranding = .current
@@ -122,7 +122,7 @@ extension cmuxApp {
         case .changelog: return (resource.title, links.changelog)
         case .githubIssues: return (branding.supportMenuTitle ?? resource.title, links.support)
         case .discord: return links.community.map { (title: resource.title, url: $0) }
-        default: return (resource.title, resource.url)
+        default: return branding.page(resource.url.absoluteString).map { (title: resource.title, url: $0) }
         }
     }
 

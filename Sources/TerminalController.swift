@@ -445,6 +445,22 @@ class TerminalController {
         return focusIntentV1Commands.contains(commandKey)
     }
 
+    /// Returns the encoded error when the brand offers no service behind `method`
+    /// (``TreelabServiceMethodPolicy``); otherwise returns `nil`.
+    nonisolated static func serviceRefusalResponse(method: String, id: Any?) -> String? {
+        let policy = TreelabServiceMethodPolicy()
+        guard !policy.allows(method: method) else { return nil }
+        guard let idValue = v2WireId(id) else {
+            return ControlResponseEncoder.encodeFailureResponse
+        }
+        return v2Encoder.error(
+            id: idValue,
+            code: TreelabServiceMethodPolicy.refusalCode,
+            message: policy.refusalMessage,
+            data: nil
+        )
+    }
+
     /// Returns the encoded error when task-local automation policy suppresses
     /// a focus-oriented v2 command; otherwise returns `nil`.
     nonisolated static func focusSuppressionResponse(
@@ -2540,6 +2556,13 @@ class TerminalController {
             // Treelab: one classification of the line answers every handoff gate below (the three
             // checks decoded the whole JSON line again at each gate; same rule, CodeRouterHandoffRoute).
             let receivedHandoffRoute = CodeRouterHandoffRoute(line: receivedCommand)
+            // Answered here: `begin` and `arm` never reach the dispatchers, where the other methods are refused.
+            if receivedHandoffRoute != nil,
+               let refused = TreelabServiceMethodPolicy().refusedHandoff(line: receivedCommand),
+               let refusal = Self.serviceRefusalResponse(method: refused.method, id: refused.id.map(\.foundationObject)) {
+                _ = await writer.writeAll(Data((refusal + "\n").utf8))
+                return
+            }
             // Arm, begin, and complete use an exact JSON frame. Do not let
             // Foundation trimming turn a surrounding-whitespace frame into a
             // valid proof-bearing request.
@@ -3066,6 +3089,9 @@ class TerminalController {
             }
             let request = relayAuthorization.request
             let automationOrigin = CmuxAutomationInvocationContext.eventOrigin
+            if let refusal = Self.serviceRefusalResponse(method: request.method, id: request.id.map(\.foundationObject)) {
+                return refusal
+            }
             if let focusError = Self.focusSuppressionResponse(
                 method: request.method,
                 id: request.id.map(\.foundationObject),
@@ -3400,6 +3426,9 @@ class TerminalController {
     /// the calling thread; only the command body crosses to the main actor,
     /// via a single `v2MainSync` hop.
     private nonisolated func processParsedV2Command(_ request: ControlRequest) -> String {
+        if let refusal = Self.serviceRefusalResponse(method: request.method, id: request.id.map(\.foundationObject)) {
+            return refusal
+        }
         if let focusError = Self.focusSuppressionResponse(
             method: request.method,
             id: request.id.map(\.foundationObject),

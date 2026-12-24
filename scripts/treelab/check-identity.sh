@@ -48,6 +48,10 @@ feed="$(key SUFeedURL)"
 [[ "$feed" == https://127.0.0.1:9/* ]] || fail "SUFeedURL is '$feed', expected the inert loopback feed"
 [[ "$(key SUEnableAutomaticChecks)" == "false" ]] || fail "SUEnableAutomaticChecks is not false"
 ok "Sparkle feed inert ($feed), automatic checks off"
+[[ -z "$(key SUPublicEDKey)" ]] || fail "SUPublicEDKey is set: updates signed with someone else's key would be accepted"
+ok "no update signing key"
+[[ ! -e "$APP/Contents/Resources/bin/submit-cmux-profile" ]] || fail "submit-cmux-profile is bundled: it mails profiles to Manaflow"
+ok "no profile mailed to Manaflow"
 
 # No browser, "Open With", Services menu, link, AppleScript nor extension: every door is listed before failing.
 python3 -I "$ROOT/scripts/treelab/app-doors.py" check "$APP" || fail "doors open to macOS"
@@ -58,6 +62,34 @@ ok "entitlements do not name com.cmuxterm.app"
 
 [[ -x "$APP/Contents/Resources/bin/cmux" ]] || fail "bundled CLI missing (Contents/Resources/bin/cmux)"
 ok "bundled CLI present"
+
+# The bundled CLI, run in an empty home without any app: it leads to none of Manaflow's services.
+CLI_HOME="$(mktemp -d "${TMPDIR:-/tmp}/treelab-identity.XXXXXX")"
+trap 'rm -rf "$CLI_HOME"' EXIT
+bundled_cli() { # at most 20 s, output and errors together
+  env -i HOME="$CLI_HOME" CFFIXED_USER_HOME="$CLI_HOME" PATH=/usr/bin:/bin LANG=en_US.UTF-8 \
+    /usr/bin/perl -e 'alarm 20; exec @ARGV' "$APP/Contents/Resources/bin/cmux" "$@" 2>&1 < /dev/null
+}
+names_manaflow() { grep -E -i -m1 'cmux\.com|manaflow-ai' <<< "$1"; }
+status=0; output="$(bundled_cli cr --version)" || status=$?
+[[ "$status" == 127 ]] || fail "cmux cr without CodeRouter exits $status, expected 127"
+if grep -E -q 'https?://|curl' <<< "$output"; then fail "cmux cr offers a download: $output"; fi
+ok "cmux cr downloads nothing"
+status=0; output="$(bundled_cli sudo run -c true)" || status=$?
+[[ "$status" == 1 ]] || fail "cmux sudo exits $status, expected a refusal (1): $output"
+[[ -z "$(find "$CLI_HOME" -path '*sudo*' -print -quit)" ]] || fail "cmux sudo left a request"
+ok "cmux sudo refuses, no request left"
+topics="$(bundled_cli docs --json | python3 -c 'import json, sys; print(*[t["topic"] for t in json.load(sys.stdin)["topics"]])')"
+[[ -n "$topics" ]] || fail "cmux docs lists no topic"
+commands=("settings path" "config path --json" "config doctor" "guide" "cloud guide" "welcome" "docs --json")
+for topic in $topics; do commands+=("docs $topic"); done
+for arguments in "${commands[@]}"; do
+  # shellcheck disable=SC2086
+  output="$(bundled_cli $arguments)" || true
+  [[ -n "$output" ]] || fail "cmux $arguments prints nothing"
+  if line="$(names_manaflow "$output")"; then fail "cmux $arguments names Manaflow: $line"; fi
+done
+ok "cmux docs, settings, config, guide and welcome name none of Manaflow's pages"
 
 # No measurement tool ships: no PostHog or Sentry file (CmuxSentryScrubbing has no SDK and may
 # stay), and no executable anywhere in the bundle (helpers in Contents/Library included) names

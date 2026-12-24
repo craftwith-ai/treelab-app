@@ -1,3 +1,4 @@
+public import CmuxFoundation
 public import Foundation
 
 /// Resolves links that explicitly request a full browser pane in cmux.
@@ -11,9 +12,11 @@ public struct BrowserAppLinkOpenRequest: Equatable, Sendable {
     /// The destination with the native-only query item removed.
     public let destinationURL: URL
 
-    /// Resolves an allowed same-origin web link into a browser destination.
-    public init?(url: URL, webOrigin: URL) {
-        guard BrowserAppWebOrigin(webOrigin).contains(url),
+    /// Resolves an allowed same-origin web link into a browser destination. A brand without
+    /// Manaflow's account (Treelab) has none: the handoff would open its sign-in.
+    public init?(url: URL, webOrigin: URL, branding: AppBranding = .current) {
+        guard branding.offersManaflowServices,
+              BrowserAppWebOrigin(webOrigin).contains(url),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false),

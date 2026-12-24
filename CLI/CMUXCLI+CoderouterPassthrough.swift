@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Darwin
 import Foundation
 
@@ -86,6 +87,9 @@ extension CMUXCLI {
     /// stderr so stdout stays CodeRouter's; the answer comes from stdin, so
     /// both must be terminals.
     func bootstrapCoderouter(environment: [String: String]) throws -> String {
+        guard AppBranding.current.offersManaflowServices else {
+            throw Self.coderouterUnavailable("CodeRouter CLI is not installed, and \(AppBranding.current.displayName) does not install it.")
+        }
         let installCommand = Self.coderouterInstallCommand
         guard isatty(STDIN_FILENO) == 1, isatty(STDERR_FILENO) == 1 else {
             throw Self.coderouterUnavailable(String(

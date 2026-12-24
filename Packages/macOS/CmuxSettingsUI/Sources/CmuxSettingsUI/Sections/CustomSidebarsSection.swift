@@ -177,7 +177,7 @@ public struct CustomSidebarsSection: View {
             ) {
                 Link(
                     String(localized: "settings.settingsJSON.docsButton", defaultValue: "Open Docs"),
-                    destination: URL(string: "https://cmux.com/docs/custom-sidebars")!
+                    destination: AppBranding.current.docsPage("https://cmux.com/docs/custom-sidebars")
                 )
                 .cmuxFont(.caption)
                 .accessibilityIdentifier("SettingsCustomSidebarsDocsLink")

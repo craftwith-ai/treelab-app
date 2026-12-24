@@ -111,6 +111,9 @@ extension TerminalController {
         }
         let authorizedRequest = relayAuthorization.request
         let automationOrigin = CmuxAutomationInvocationContext.eventOrigin
+        if let refusal = Self.serviceRefusalResponse(method: authorizedRequest.method, id: authorizedRequest.id.map(\.foundationObject)) {
+            return refusal
+        }
         if let focusError = Self.focusSuppressionResponse(
             method: authorizedRequest.method,
             id: authorizedRequest.id.map(\.foundationObject),

@@ -178,11 +178,13 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     }
 
     func startSignIn() {
+        guard AppBranding.current.offersManaflowServices else { return }
         noteSignInStarted()
         browserSignIn.beginSignIn()
     }
 
     func startSignInForPane() -> URL? {
+        guard AppBranding.current.offersManaflowServices else { return nil }
         noteSignInStarted()
         browserSignIn.beginSignIn()
         return activeSignInURL
@@ -195,8 +197,9 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     }
 
     /// Runs the same hosted Stack sign-in used by every UI entrypoint, while
-    /// allowing socket callers to await a bounded result.
+    /// allowing socket callers to await a bounded result. `false` for a brand without an account.
     func signIn(timeout: TimeInterval) async -> Bool {
+        guard AppBranding.current.offersManaflowServices else { return false }
         noteSignInStarted()
         return await browserSignIn.signIn(timeout: timeout)
     }
@@ -261,6 +264,7 @@ final class HostAccountFlow: AccountFlow, AccountSignInFlow {
     /// account. The browser may still hold a cmux session; the page's chooser
     /// offers "continue as" that account or a different one.
     func switchAccount() async {
+        guard AppBranding.current.offersManaflowServices else { return }
         // Clicking again while a switch's window is open (it may be behind
         // other windows) replaces that attempt with a fresh window; the
         // sign-out already happened, so it is not repeated. A click while the

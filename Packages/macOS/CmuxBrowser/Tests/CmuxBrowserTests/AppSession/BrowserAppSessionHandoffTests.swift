@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import Testing
 @testable import CmuxBrowser
@@ -13,7 +14,7 @@ struct BrowserAppSessionHandoffTests {
 
         let request = try #require(BrowserAppLinkOpenRequest(
             url: url,
-            webOrigin: origin
+            webOrigin: origin, branding: .cmux
         ))
 
         #expect(
@@ -30,8 +31,8 @@ struct BrowserAppSessionHandoffTests {
         ))
         let unmarked = try #require(URL(string: "https://cmux.test/dashboard/testflight"))
 
-        #expect(BrowserAppLinkOpenRequest(url: offOrigin, webOrigin: origin) == nil)
-        #expect(BrowserAppLinkOpenRequest(url: unmarked, webOrigin: origin) == nil)
+        #expect(BrowserAppLinkOpenRequest(url: offOrigin, webOrigin: origin, branding: .cmux) == nil)
+        #expect(BrowserAppLinkOpenRequest(url: unmarked, webOrigin: origin, branding: .cmux) == nil)
     }
 
     @Test("handoff posts a coherent credential pair and preserves the destination path")

@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 
 /// Persists saved workspace layout results into the global cmux.json,
@@ -33,7 +34,7 @@ enum CmuxConfigActionSaver {
 
     static let emptyConfigTemplate = """
     {
-      "$schema": "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json"
+      "$schema": "\(TreelabConfigSchemaFile.current.address)"
     }
 
     """

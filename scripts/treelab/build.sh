@@ -199,11 +199,15 @@ set_string CFBundleIdentifier "$BUNDLE_ID"
 TREELAB_FEED_URL="https://127.0.0.1:9/treelab-appcast.xml"
 plutil -replace SUFeedURL -string "$TREELAB_FEED_URL" "$PLIST"
 plutil -replace SUEnableAutomaticChecks -bool NO "$PLIST"
+# Upstream's update signing key: without it, an archive Manaflow signed is not a valid update of Treelab.
+if plutil -extract SUPublicEDKey raw "$PLIST" >/dev/null 2>&1; then plutil -remove SUPublicEDKey "$PLIST"; fi
 # Starts with no Dock icon: a hidden launch (the private app's `open -g -j … --hidden`) never flashes one. The app
 # sets its own policy from `applicationDidFinishLaunching`: a visible launch and "Always Visible" get the icon back.
 plutil -replace LSUIElement -bool YES "$PLIST"
 # No door open to macOS: no link, "Open With", Services menu nor AppleScript (the terminal is reached from Treelab).
 python3 -I "$ROOT/scripts/treelab/app-doors.py" close "$APP"
+# start-cmux-profiling hands its captures to this helper, which mails them to Manaflow; without it they stay on this Mac.
+rm -f "$APP/Contents/Resources/bin/submit-cmux-profile"
 
 echo "==> Brand: texts, icons, terminal themes"
 BRAND="$ROOT/scripts/treelab/brand"
